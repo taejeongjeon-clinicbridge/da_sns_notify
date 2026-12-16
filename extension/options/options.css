@@ -244,6 +244,17 @@ details.more ul li { margin-bottom: 6px; }
 .counts { margin: 12px 0 0; font-weight: 600; }
 .counts.error { color: var(--err); }
 
+/* ---- 로그인·기록 ---- */
+.btn.lg { height: 36px; font-size: 14px; padding: 0 14px; }
+.card h2 + .alert { margin-top: 12px; }
+.acct { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.acct .av { width: 36px; height: 36px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); display: grid; place-items: center; font-weight: 700; flex: none; }
+.acct .who { flex: 1; min-width: 160px; }
+.acct .who b { display: block; overflow-wrap: anywhere; }
+.acct .who small { color: var(--t2); font-size: 13px; }
+.gbtn { display: inline-flex; align-items: center; gap: 8px; }
+.gbtn .gm { width: 18px; height: 18px; border-radius: 50%; background: #fff; color: var(--blue); display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+
 /* ---- 도움말 ---- */
 .faq details { border-top: 1px solid var(--line); padding: 12px 0; }
 .faq details:first-of-type { border-top: 0; padding-top: 0; }

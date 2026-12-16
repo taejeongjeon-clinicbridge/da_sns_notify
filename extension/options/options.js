@@ -170,11 +170,12 @@
   let lastStatus = null;
 
   const STEP_TEXT = {
-    permissions: { done: '네 곳 모두 허용돼 있습니다.', todo: '번역과 Slack 알림이 동작하려면 네 곳 모두 허용돼 있어야 합니다.' },
+    permissions: { done: '다섯 곳이 모두 허용되어 있습니다.', todo: '번역, Slack 알림, 로그인이 동작하려면 다섯 곳 모두 허용돼 있어야 합니다.' },
     webhook: { done: '저장됨', todo: 'Slack 알림 메뉴에서 Webhook 주소를 넣으세요.', skip: 'Slack 알림 사용 안 함' },
     account: { done: '지정됨', todo: '수신함 탭을 연 뒤 Slack 알림 메뉴에서 지정하세요.', skip: 'Slack 알림 사용 안 함' },
     deepl: { done: '저장됨', todo: '번역 메뉴에서 DeepL API 키를 넣으세요.' },
-    slackTest: { done: '지금 Webhook 주소로 전송 성공', todo: '아직 지금 Webhook 주소로 성공한 기록이 없습니다.', skip: 'Slack 알림 사용 안 함' }
+    slackTest: { done: '지금 Webhook 주소로 전송 성공', todo: '아직 지금 Webhook 주소로 성공한 기록이 없습니다.', skip: 'Slack 알림 사용 안 함' },
+    login: { done: '', todo: '' } // 글은 renderSteps 가 H.loginStepText 로 넣는다
   };
   const STATE_LABEL = { done: '완료', todo: '미완료', skip: '사용 안 함' };
 
@@ -187,7 +188,7 @@
   }
 
   function renderSteps(st, now) {
-    const steps = MBX.startSteps(st).filter(function (s) { return $('step-' + s.id); }); // 아직 자리가 없는 로그인 단계를 그리지도 세지도 않는다. 6단계를 그리면 이 거르기를 지운다
+    const steps = MBX.startSteps(st);
     let done = 0;
     steps.forEach(function (s, i) {
       const li = $('step-' + s.id);
@@ -201,6 +202,7 @@
       if (s.id === 'account' && s.state === 'done') desc += ' · ' + st.assetId;
       if (s.id === 'deepl' && s.state === 'done' && st.deepl && st.deepl.free) desc += ' · 무료 키';
       if (s.id === 'slackTest' && s.state === 'done') desc += ' · ' + H.fmtTime(st.slackTestOkAt, now);
+      if (s.id === 'login') desc = H.loginStepText(st.server);
       li.querySelector('.desc').textContent = desc;
       const go = li.querySelector('.step-act [data-go]');
       if (go) go.hidden = s.state !== 'todo';
@@ -215,7 +217,7 @@
   function renderHosts(st) {
     const box = $('hosts');
     box.textContent = '';
-    MBX.HOST_ORIGINS.forEach(function (o) {
+    MBX.siteOrigins().forEach(function (o) {
       const on = !!(st.permissions && st.permissions[o] === true);
       const row = el('div', 'host ' + (on ? 'on' : 'off'));
       row.appendChild(dot(on ? 'green' : 'red'));
@@ -223,7 +225,7 @@
       row.appendChild(el('span', 'st', on ? '허용' : '꺼짐'));
       box.appendChild(row);
     });
-    const missing = H.missingOrigins(st.permissions, MBX.HOST_ORIGINS);
+    const missing = H.missingOrigins(st.permissions, MBX.siteOrigins());
     $('btn-grant').hidden = missing.length === 0;
     $('nav-start-badge').hidden = missing.length === 0;
     if (!missing.length) { $('perm-help').hidden = true; if ($('perm-result').classList.contains('error')) setMsg($('perm-result'), ''); }
@@ -249,6 +251,8 @@
     const e = st.lastError;
     if (e) setDd('st-error', 'red', (e.at ? H.fmtTime(e.at, now) + ' · ' : '') + (e.message || e.code || '오류'));
     else setDd('st-error', null, '없음');
+    const lr = H.loginRowText(st.server);
+    setDd('st-login', lr.tone, lr.text);
   }
 
   function renderSlackSide(st, now) {
@@ -284,18 +288,52 @@
     renderChip('chip-detect', '감지', MBX.detectStatus(st, now));
     renderChip('chip-slack', 'Slack', MBX.slackStatus(st));
     renderChip('chip-translate', '번역', MBX.translateStatus(st));
+    const sv = MBX.serverStatus(st);
+    renderChip('chip-server', '서버', sv);
+    $('nav-server-badge').hidden = sv.tone !== 'red';
     renderHosts(st);
     renderSteps(st, now);
     renderNow(st, now);
     renderSlackSide(st, now);
     renderDeeplSide(st, now);
+    if (serverCard) serverCard.render(st.server);
+    if (loginFocusBack) {
+      loginFocusBack = false;
+      // 사용자가 다른 곳으로 옮긴 focus 는 빼앗지 않는다.
+      if (document.activeElement === document.body) ($('acct-in').hidden ? $('btn-login') : $('btn-logout')).focus();
+    }
+  }
+
+  // 읽지 못하면 null. 실패 응답을 그대로 쓰면 "모름"이 "로그인 안 됨"으로 보인다.
+  async function readServerStatus() {
+    try {
+      const sv = await chrome.runtime.sendMessage({ type: 'GET_SERVER_STATUS' });
+      return sv && sv.ok === true ? sv : null;
+    } catch (e) {
+      console.debug('server status read failed');
+      return null;
+    }
+  }
+
+  // 서버 주소의 사이트 액세스. 물을 수 없으면 허용으로 본다.
+  async function readServerAccess() {
+    try {
+      return await chrome.permissions.contains({ origins: [MBX.SERVER_ORIGIN_PATTERN] });
+    } catch (e) {
+      console.debug('server access read failed');
+      return true;
+    }
   }
 
   async function refreshStatus() {
     const r = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
     if (!r || r.ok === false) return null;
-    renderStatus(r);
-    return r;
+    const sv = await readServerStatus();
+    let allowed;
+    if (!sv && typeof MBX.SERVER_ORIGIN_PATTERN === 'string') allowed = await readServerAccess();
+    const st = H.withServer(r, sv, MBX.SERVER_ORIGIN_PATTERN, allowed);
+    renderStatus(st);
+    return st;
   }
 
   let refreshTimer = null;
@@ -304,26 +342,49 @@
     refreshTimer = setTimeout(function () { refreshStatus().catch(function () { console.debug('status render failed'); }); }, 250);
   }
 
+  // ---- 로그인 카드. 그리기와 누름은 options/server.js 가 한다. ----
+  let serverCard = null;
+  let loginFocusBack = false; // 로그인·로그아웃이 끝나 다음 그리기에서 키보드 focus 를 돌려줄 때만 true
+
+  function initServerCard() {
+    if (!self.MBX_OPT_SERVER) return;
+    serverCard = self.MBX_OPT_SERVER.createServerCard({
+      els: {
+        expired: $('login-expired'), sub: $('login-sub'),
+        boxIn: $('acct-in'), av: $('acct-av'), email: $('acct-email'), role: $('acct-role'), logout: $('btn-logout'),
+        boxOut: $('acct-out'), login: $('btn-login'), loginText: $('btn-login-text'), result: $('login-result')
+      },
+      send: function (m) { return chrome.runtime.sendMessage(m); },
+      H: H,
+      onChanged: function () { loginFocusBack = true; refreshSoon(); }
+    });
+  }
+
   function initStatus() {
-    const tick = function () { refreshStatus().catch(function () { console.debug('status render failed'); }); };
+    // 카드는 첫 상태 응답이 끝난 뒤에 보인다(실패했어도). 그 전에는 "불러오지 못했습니다"가 그려져 있다.
+    const tick = function () {
+      refreshStatus().catch(function () { console.debug('status render failed'); })
+        .then(function () { $('card-login').hidden = false; });
+    };
     tick();
     setInterval(tick, STATUS_REFRESH_MS);
     chrome.storage.onChanged.addListener(function (changes, area) {
       if (area !== 'local') return;
-      if (changes.lastError || changes.settings || changes.statusInfo || changes.lastSend || changes.slackQueue) refreshSoon();
+      if (changes.lastError || changes.settings || changes.statusInfo || changes.lastSend || changes.slackQueue ||
+          changes.auth || changes.inboundState) refreshSoon(); // 바뀌었다는 신호로만 쓴다. 값은 읽지 않는다
     });
   }
 
   // ---- 7-1 [권한 허용]. 사용자 클릭 안에서 바로 요청해야 하므로 await 전에 부른다. ----
   function initPermissions() {
     $('btn-grant').addEventListener('click', function () {
-      const missing = H.missingOrigins(lastStatus && lastStatus.permissions, MBX.HOST_ORIGINS);
+      const missing = H.missingOrigins(lastStatus && lastStatus.permissions, MBX.siteOrigins());
       let p;
       try { p = chrome.permissions.request({ origins: missing }); } catch (e) { p = Promise.reject(e); }
       Promise.resolve(p).then(function (g) { return g === true; }, function () { return false; }).then(async function (granted) {
         let st = null;
         try { st = await refreshStatus(); } catch (e) { console.debug('status render failed'); }
-        const still = H.missingOrigins(st ? st.permissions : null, MBX.HOST_ORIGINS);
+        const still = H.missingOrigins(st ? st.permissions : null, MBX.siteOrigins());
         if (granted && st && !still.length) {
           $('perm-help').hidden = true;
           setMsg($('perm-result'), '허용했습니다', 'ok');
@@ -1046,6 +1107,7 @@
     initSlackTest();
     initSetAsset();
     initPermissions();
+    initServerCard();
     initStatus();
     initSettings().catch(function () { console.debug('settings init failed'); });
   }
