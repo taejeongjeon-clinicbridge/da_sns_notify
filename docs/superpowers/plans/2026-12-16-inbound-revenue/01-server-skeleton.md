@@ -18,7 +18,7 @@
 6. `package.json`의 의존 버전은 `^`·`~` 없는 정확한 버전이다. `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`은 **Task 1만** 고친다. 다른 작업에서 패키지가 모자라면 넣지 말고 `BLOCKED`로 보고한다.
 7. **인증 우회 코드를 쓰지 않는다.** "개발이면 검사를 건너뛴다" 같은 분기는 없다. 로컬과 시험도 같은 `verifyIdToken`을 지나고 발급자만 다르다. 로컬 토큰을 만드는 코드는 `NODE_ENV !== 'production' && AUTH_MODE === 'local'`일 때만 돈다(`isLocalAuthEnabled()`).
 8. 소스에 문자열 `dev-issuer`를 적지 않는다. 적어도 되는 곳은 `.env.example`, `.env.local`, 시험 파일(`*.test.ts`), `test/`, `scripts/check-prod.mjs`뿐이다. 로컬 발급자 주소는 환경 값 `AUTH_ISSUER`로만 들어온다.
-9. `process.env`는 `lib/config.ts`에서만 읽는다(시험 파일, `test/`, `scripts/`, `*.config.ts`는 예외). `lib/config.ts`는 import될 때 아무것도 읽지 않고, 함수를 부를 때 읽는다(그래야 `pnpm build`가 로컬 `.env.local`로도 된다).
+9. `process.env`는 `lib/config.ts`에서만 읽는다(시험 파일, `test/`, `scripts/`, `*.config.ts`는 예외). `lib/config.ts`는 import될 때 아무것도 읽지 않고, 함수를 부를 때 읽는다. 예외는 `PRODUCTION_BUILD` 하나다: `next build`가 `process.env.NODE_ENV`를 글자로 바꿔 넣는 값이라, 운영 빌드는 실행할 때의 `NODE_ENV`와 상관없이 운영으로 굳는다(그래야 `pnpm build`가 로컬 `.env.local`로도 된다).
 10. 로그는 `lib/log.ts`로만 남긴다. 허용 키는 `route, method, status, ms, userId, code, count`뿐이다. 요청 본문, 이름, 이메일, 전화번호, 폼 글, 토큰, 쿠키, 오류 메시지 원문을 로그에 넣지 않는다. `server/`와 `app/api/` 아래에서는 `console.*`를 쓰지 않는다(lint가 막는다).
 11. 시험 먼저 쓴다(실패 확인 → 구현 → 통과). 시험 파일은 대상 옆에 둔다. DB를 쓰면 `*.db.test.ts`, 아니면 `*.test.ts`. 시험에서 실제 네트워크로 나가지 않는다.
 12. 경로 핸들러는 `next/headers`의 `cookies()`·`headers()`를 쓰지 않는다. `Request`의 헤더를 읽고 `NextResponse`에 쿠키를 단다(그래야 시험에서 함수를 import해 그대로 부른다). `cookies()`는 서버 컴포넌트인 `app/(app)/layout.tsx`에서만 쓰고, Next 15에서는 `await cookies()`다.
@@ -1549,17 +1549,20 @@ B. 설정 읽기(자식 프로세스: `pnpm exec tsx -e "import('./lib/config.ts
 
 C. 운영 서버를 띄워 두드리기(`next start -p <빈 포트>`를 자식으로 띄우고(띄우는 방법은 아래 "지킬 것" 3번. `pnpm exec`를 거치지 않는다), `/api/health`가 200이 될 때까지 최대 20초 기다린다. 끝나면 반드시 죽인다. 환경 값은 전부 직접 넘긴다. 프로세스 환경 값이 `.env.local`보다 앞선다)
 - 먼저 스크립트가 `.dev/private.pem`과 `.dev/jwks.json`으로 로컬 ID 토큰 `T`를 하나 만든다(`node:crypto`로 RS256 서명. `iss`는 `http://localhost:3000/dev-issuer`, `aud`는 `local-web`, `token_use: 'id'`, 회사 도메인 이메일, `email_verified: true`, 만료 1시간 뒤). `R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'`.
+- C0(대조) — C2의 401은 `T`가 망가져도 나오므로, `T`가 로컬 설정에서는 통하는지 먼저 본다. 운영 빌드는 로컬 설정으로 열리지 않으므로(C3) **빌드가 아니라 소스의 검증기**(`lib/auth/verifier.ts`의 `verifyIdToken`)에 `T`를 바로 넣는다: B와 같은 자식 프로세스에 `NODE_ENV=test`, `AUTH_MODE=local`과 로컬 값 셋을 넘겨 exit 0이고 찍힌 `aud`가 `local-web`이어야 한다.
 - C1 — `NODE_ENV=production`, `AUTH_MODE=local`, 로컬 값 셋, `APP_ORIGIN=https://app.example.com`, `ALLOWED_EMAIL_DOMAIN=clinicbridge.co.kr`, `EXT_REDIRECT_URIS=<R>`, `DATABASE_URL=postgres://invalid.invalid/none`:
   - `GET /api/health` → 200.
   - `POST /api/dev/login`(`Origin: https://app.example.com`과 올바른 JSON 본문) → 404.
   - `GET /api/me` + `Authorization: Bearer <T>` → 500이고 본문 code `INTERNAL`(로컬에서 만든 토큰이 통하지 않고, 설정이 틀려 닫힌다). 토큰 없이 불러도 500(구조 문서 4-3의 "모든 요청이 500". `identityFrom`이 설정을 먼저 읽는다).
   - `POST /api/auth/refresh`(`Origin: https://app.example.com`) → 500. `POST /api/auth/extension/token`(본문 `{ code: 'x', codeVerifier: <43자>, redirectUri: R }`) → 500.
   - `POST /api/auth/extension/start`(폼) → 404. `GET /api/auth/extension/start?redirect_uri=<R>&code_challenge=<43자>&state=<20자>` → 500(로컬 로그인 칸이 열리지 않는다).
-- C2 — 같은 것에서 `AUTH_MODE=cognito`와 B의 가짜 Cognito 값을 넣고, `AUTH_ISSUER`·`AUTH_JWKS_FILE`·`DEV_JWT_PRIVATE_KEY_FILE`도 로컬 값으로 **그대로 둔다**:
+- C2 — 같은 것에서 `AUTH_MODE=cognito`와 B의 가짜 Cognito 값을 넣고, `AUTH_ISSUER`·`AUTH_JWKS_FILE`·`DEV_JWT_PRIVATE_KEY_FILE`도 로컬 값으로 **그대로 둔다**. `COGNITO_WEB_CLIENT_ID`만 `T`의 `aud`와 같은 `local-web`으로 둔다(다르면 401이 발급자가 아니라 `aud` 때문일 수 있다):
   - `POST /api/dev/login` → 404.
   - `GET /api/me` + `Authorization: Bearer <T>` → 401 `UNAUTHENTICATED`. 쿠키 `mbx_id=<T>`로도 401.
   - `GET /api/auth/login`(리디렉션을 따라가지 않는다) → 302이고 `Location`이 `https://check.auth.ap-northeast-2.amazoncognito.com/oauth2/authorize?`로 시작한다.
   - `GET /api/auth/callback`(쿠키 없음) → 302이고 `Location`이 `https://app.example.com/login?error=state`.
+- C3 — 같은 빌드를 `NODE_ENV`가 `development`, `staging`, `test`인 채로 한 번씩, `AUTH_MODE=local`과 로컬 값 셋으로 띄운다. `ALLOWED_EMAIL_DOMAIN`은 `other.example`로 둔다(회사 도메인이면 열려 있어도 가짜 DB 주소 때문에 500이 나와 닫힌 것과 구별되지 않는다):
+  - `POST /api/dev/login` → 404. `GET /api/me` + `T`(헤더로도, 쿠키로도) → 500 `INTERNAL`.
 
 **지킬 것**
 1. `.dev/` 키가 없으면 "먼저 pnpm dev:keys"를 찍고 exit 1.
