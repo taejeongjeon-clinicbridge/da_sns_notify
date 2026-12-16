@@ -1,0 +1,22 @@
+name: inbound-dashboard
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: inbound_dev
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - inbound_pg17:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d inbound_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  inbound_pg17:
