@@ -1,11 +1,17 @@
-// 구조 문서 4-1 "데이터는 핸들러로만 나간다"를 지키는 곳. 소스의 import 와 export 를 훑어 셋을 본다.
+// 구조 문서 4-1 "데이터는 핸들러로만 나간다"를 지키는 곳. 소스의 import 와 export 를 훑어 본다.
 // ① app/**, components/**, lib/** 는 db/ 를 import 하지 않는다(lib/auth/identity.ts 만 예외)
 // ② app/(app)/**, components/** 는 server/handlers/ 를 import 하지 않는다
 // ③ app/ 아래의 모든 route 파일은 server/http.ts 의 route() 로 감싼 것만 메서드로 export 한다
 //    (예외는 아래 PUBLIC_ROUTES 와 health). app/** 는 createRouteKit 으로 감싸개를 새로 만들지 않는다
+// ④ 화면(app/** 의 page·layout 등)과 components/** 에서 import 를 끝까지 따라가도 db/, server/handlers/, pg, kysely 에
+//    닿지 않는다(예외는 아래 REACH_ALLOWED). 중간에 파일을 하나 끼워 ①②를 비켜 가는 것을 막는다
+// ⑤ 'use server' 를 쓰지 않는다: 서버 액션은 route() 를 지나지 않는 데이터의 문이다
+// ⑥ next/headers 는 app/(app)/layout.tsx 만 쓴다(경로는 Request 의 헤더를 읽는다)
+// ⑦ pages/ 를 두지 않는다: pages/api 는 route() 없이 열린다
 // 정규식이 아니라 typescript 의 구문 트리로 읽는다. 주석·글자 속의 import 에 속거나 가려지지 않는다.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +30,17 @@ const DB_ALLOWED = 'lib/auth/identity.ts';
 const ROUTE_FILE = /^app\/(?:.+\/)?route\.[jt]sx?$/;
 const PUBLIC_ROUTES = [/^app\/api\/auth\//, /^app\/api\/dev\/login\/route\.ts$/, /^app\/api\/jobs\/auto-visit\/route\.ts$/];
 const UNWRAPPED_ROUTE = 'app/api/health/route.ts';
+// Next 가 화면으로 그리는 파일. page·layout 이 아닌 것도 서버에서 돌 수 있다.
+const SCREEN_FILE = /^app\/(?:.+\/)?(?:page|layout|template|default|loading|error|global-error|not-found)\.[jt]sx?$/;
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
+const REACH_BLOCKED_PACKAGE = /^(?:pg|kysely)(?:\/|$)/;
+/** 따라가지 않는 import. 화면을 그릴지 정하거나 순수 함수만 가져오고, 데이터는 화면에 넘기지 않는다. */
+const REACH_ALLOWED = new Set([
+  'app/(app)/layout.tsx → server/errors',
+  'app/(app)/layout.tsx → lib/auth/identity',
+  'app/(auth)/login/page.tsx → server/auth-web',
+]);
+const HEADERS_ALLOWED = 'app/(app)/layout.tsx';
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
 const isUnder = (file: string, ...dirs: string[]): boolean =>
@@ -55,6 +72,55 @@ function moduleSpecifierOf(node: ts.Node): ts.Node | undefined {
   return undefined;
 }
 
+/** `import type`, `export type … from`, import('…') 타입. 빌드에서 지워진다. `import { type X }` 는 값으로 본다(더 막는 쪽). */
+function isTypeOnlyImport(node: ts.Node): boolean {
+  if (ts.isImportDeclaration(node)) return node.importClause?.isTypeOnly === true;
+  return ts.isImportTypeNode(node) || (ts.isExportDeclaration(node) && node.isTypeOnly);
+}
+
+/** import 로 이어진 다음 자리. file 은 files 안의 소스, 나머지는 거기서 멈춘다. */
+type Step = { to: string; kind: 'file' | 'blocked' | 'unknown' };
+
+function stepsFrom({ path: file, source }: SourceFile, isSource: (file: string) => boolean): Step[] {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  return [...nodesIn(tree)].flatMap((node): Step[] => {
+    const spec = moduleSpecifierOf(node);
+    if (spec === undefined || isTypeOnlyImport(node)) return [];
+    if (!ts.isStringLiteralLike(spec)) return [{ to: `import(${spec.getText(tree)})`, kind: 'unknown' }];
+
+    const target = resolveImport(file, spec.text);
+    if (target === null) return REACH_BLOCKED_PACKAGE.test(spec.text) ? [{ to: spec.text, kind: 'blocked' }] : [];
+    if (isUnder(target, 'db', 'server/handlers')) return [{ to: target, kind: 'blocked' }];
+    if (target.endsWith('.css') || REACH_ALLOWED.has(`${file} → ${target}`)) return [];
+    const found = [target, ...SOURCE_EXTENSIONS.flatMap((ext) => [`${target}${ext}`, `${target}/index${ext}`])].find(isSource);
+    return [found === undefined ? { to: target, kind: 'unknown' } : { to: found, kind: 'file' }];
+  });
+}
+
+/** 화면마다 import 를 끝까지 따라가, 막은 곳에 닿거나 더 따라갈 수 없는 길을 `화면: ④ 지난 파일들` 로 적는다. */
+function findReached(files: SourceFile[]): string[] {
+  const sources = new Map(files.map((file) => [file.path, file]));
+  const screens = files.filter((file) => SCREEN_FILE.test(file.path) || isUnder(file.path, 'components'));
+
+  return screens.flatMap((screen) => {
+    const violations: string[] = [];
+    const seen = new Set([screen.path]);
+    const queue = [[screen.path]];
+    for (const trail of queue) {
+      for (const { to, kind } of stepsFrom(sources.get(trail.at(-1)!)!, (file) => sources.has(file))) {
+        if (kind !== 'file') {
+          const chain = [...trail, to].join(' → ');
+          violations.push(`${screen.path}: ④ ${chain}${kind === 'unknown' ? ' (따라갈 수 없다)' : ''}`);
+        } else if (!seen.has(to)) {
+          seen.add(to);
+          queue.push([...trail, to]);
+        }
+      }
+    }
+    return violations;
+  });
+}
+
 function importReasons(file: string, tree: ts.SourceFile): string[] {
   const noDb = isUnder(file, 'app', 'components', 'lib') && file !== DB_ALLOWED;
   const noHandlers = isUnder(file, 'app/(app)', 'components');
@@ -66,6 +132,9 @@ function importReasons(file: string, tree: ts.SourceFile): string[] {
       // import('@/db/' + name) 처럼 어디에 닿는지 여기서 알 수 없는 것은 막는다.
       if (noDb) reasons.push(`① import() 의 경로는 글자 그대로 적는다(${spec.getText(tree)})`);
       continue;
+    }
+    if (/^next\/headers(?:\.js)?$/.test(spec.text) && file !== HEADERS_ALLOWED) {
+      reasons.push(`⑥ next/headers 는 ${HEADERS_ALLOWED} 만 쓴다`);
     }
     const target = resolveImport(file, spec.text);
     if (target === null) continue;
@@ -132,26 +201,37 @@ function exportReasons(file: string, tree: ts.SourceFile): string[] {
   return reasons;
 }
 
-/** 어긴 곳마다 `경로: 이유`. */
+function otherDoorReasons(file: string, tree: ts.SourceFile): string[] {
+  const reasons: string[] = [];
+  if (isUnder(file, 'pages')) reasons.push('⑦ pages/ 아래에 소스를 두지 않는다');
+  for (const node of nodesIn(tree)) {
+    if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server') {
+      reasons.push(`⑤ 'use server' 를 쓰지 않는다`);
+    }
+  }
+  return reasons;
+}
+
+/** 어긴 곳마다 `경로: 이유`. 파일 하나만 보고 알 수 있는 것들이다. ④는 findReached 가 본다. */
 function findViolations(files: SourceFile[]): string[] {
   return files.flatMap(({ path: file, source }) => {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
-    return [...importReasons(file, tree), ...exportReasons(file, tree)].map((reason) => `${file}: ${reason}`);
+    return [...importReasons(file, tree), ...exportReasons(file, tree), ...otherDoorReasons(file, tree)].map((reason) => `${file}: ${reason}`);
   });
 }
 
-/** 시험 파일과 test/ 를 뺀 소스 전부. */
-function readSources(dir = ''): SourceFile[] {
-  return readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+/** root 아래에서 시험 파일과 test/ 를 뺀 소스 전부. */
+function readSources(root = ROOT, dir = ''): SourceFile[] {
+  return readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const file = path.posix.join(dir, entry.name);
-    if (entry.isDirectory()) return SKIPPED_DIRS.has(entry.name) || file === 'test' ? [] : readSources(file);
+    if (entry.isDirectory()) return SKIPPED_DIRS.has(entry.name) || file === 'test' ? [] : readSources(root, file);
     if (!/\.[jt]sx?$/.test(file) || /\.test\.[jt]sx?$/.test(file)) return [];
-    return [{ path: file, source: readFileSync(path.join(ROOT, file), 'utf8') }];
+    return [{ path: file, source: readFileSync(path.join(root, file), 'utf8') }];
   });
 }
 
 describe('파일 경계', () => {
-  it('12. 실제 소스 전체가 ①②③을 지킨다', () => {
+  it('12. 실제 소스 전체가 ①–⑦을 지킨다', () => {
     const files = readSources();
     const paths = files.map((file) => file.path);
 
@@ -160,6 +240,36 @@ describe('파일 경계', () => {
     );
     expect(paths.filter((p) => /node_modules|\.test\.|^test\//.test(p))).toEqual([]);
     expect(findViolations(files)).toEqual([]);
+    expect(findReached(files)).toEqual([]);
+  });
+
+  it('12. 따라가지 않는 import(REACH_ALLOWED)는 모두 지금 쓰인다', () => {
+    const used = readSources().flatMap(({ path: file, source }) =>
+      [...nodesIn(ts.createSourceFile(file, source, ts.ScriptTarget.Latest))].flatMap((node) => {
+        const spec = moduleSpecifierOf(node);
+        return spec !== undefined && ts.isStringLiteralLike(spec) ? [`${file} → ${resolveImport(file, spec.text)}`] : [];
+      }),
+    );
+
+    expect(used).toEqual(expect.arrayContaining([...REACH_ALLOWED]));
+  });
+
+  it('12. .js 와 .jsx 도 훑고, 시험 파일과 node_modules·.next·test/ 는 빼놓는다', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'boundaries-test-'));
+    const scanned = ['app/a/route.js', 'app/b/page.jsx', 'app/c/page.tsx', 'lib/d.ts', 'lib/test/e.ts'];
+    const skipped = ['lib/d.test.ts', 'app/b/page.test.jsx', 'test/x.ts', 'node_modules/p/i.js', 'lib/node_modules/p/i.js', '.next/s.js', 'README.md'];
+    try {
+      for (const file of [...scanned, ...skipped]) {
+        mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+        writeFileSync(path.join(root, file), `// ${file}`);
+      }
+      const found = readSources(root);
+
+      expect(found.map((f) => f.path).sort()).toEqual(scanned);
+      expect(found.every((f) => f.source === `// ${f.path}`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const thing = 'app/api/things/route.ts';
@@ -237,6 +347,17 @@ describe('파일 경계', () => {
     ['③', 'app/api/auth/x/route.ts', `${HTTP}export const POST = route('counselor', null, h);`],
     ['③', visit, `${HTTP}export const POST = route('counselor', null, h);`],
     ['③', visit, `export async function POST() {}`],
+    ['⑤', 'app/(app)/z/actions.ts', `'use server';\nexport async function save() {}`],
+    ['⑤', 'server/save.ts', `"use server";\nexport async function save() {}`],
+    ['⑤', 'components/x.tsx', `export function F() {\n  async function save() {\n    'use server';\n  }\n  return <form action={save} />;\n}`],
+    ['⑤', 'components/x.jsx', `const save = async () => { 'use server'; };`],
+    ['⑥', thing, `import { cookies } from 'next/headers';\n${WRAPPED}`],
+    ['⑥', 'app/(app)/z/page.tsx', `import { cookies } from 'next/headers';`],
+    ['⑥', 'app/(app)/z/layout.tsx', `const { headers } = await import('next/headers');`],
+    ['⑥', 'lib/y.ts', `export { cookies } from 'next/headers.js';`],
+    ['⑥', 'server/y.ts', `import * as h from 'next/headers';`],
+    ['⑦', 'pages/index.tsx', `export default function Page() {}`],
+    ['⑦', 'pages/api/things.js', `export default function handler() {}`],
   ])('13. 어김을 잡는다: %s %s %j', (rule, file, source) => {
     const found = findViolations([{ path: file, source }]);
 
@@ -263,7 +384,113 @@ describe('파일 경계', () => {
     [visit, `${HTTP}export const POST = publicRoute(h);`],
     ['app/api/health/route.ts', `export async function GET() {}`],
     ['app/api/things/reroute.ts', `export function GET() {}`],
+    ['app/(app)/layout.tsx', `import { cookies } from 'next/headers';`],
+    ['components/x.tsx', `'use client';\n// 'use server'\nexport const text = 'use server';`],
+    ['lib/pages/x.ts', `export const x = 1;`],
   ])('13. 통과시킨다: %s %j', (file, source) => {
     expect(findViolations([{ path: file, source }])).toEqual([]);
+  });
+
+  /** 파일 이름 → 소스. */
+  const reached = (files: Record<string, string>): string[] =>
+    findReached(Object.entries(files).map(([file, source]) => ({ path: file, source })));
+  const PAGE = 'app/(app)/z/page.tsx';
+  const DB = { 'db/client.ts': `import pg from 'pg';` };
+
+  it.each<[string, Record<string, string>, string]>([
+    [
+      'lib 를 거쳐 server 를 지나 db/',
+      {
+        'components/x.tsx': `import { a } from '@/lib/a';`,
+        'lib/a.ts': `export { b as a } from '../server/b';`,
+        'server/b.ts': `import { getDb } from '@/db/client';`,
+        ...DB,
+      },
+      'components/x.tsx: ④ components/x.tsx → lib/a.ts → server/b.ts → db/client',
+    ],
+    [
+      'domain 을 거쳐 kysely',
+      { [PAGE]: `import { q } from '@/domain/q';`, 'domain/q.ts': `import { sql } from 'kysely';` },
+      `${PAGE}: ④ ${PAGE} → domain/q.ts → kysely`,
+    ],
+    [
+      '패키지 안쪽 경로',
+      { [PAGE]: `import '@/lib/a';`, 'lib/a.js': `import x from 'pg/lib/client';` },
+      `${PAGE}: ④ ${PAGE} → lib/a.js → pg/lib/client`,
+    ],
+    [
+      '핸들러, index 파일, 동적 import',
+      {
+        'app/layout.jsx': `const m = await import('@/lib/things');`,
+        'lib/things/index.ts': `import { meHandler } from '@/server/handlers/me';`,
+      },
+      'app/layout.jsx: ④ app/layout.jsx → lib/things/index.ts → server/handlers/me',
+    ],
+    [
+      'page·layout 이 아닌 화면 파일',
+      { 'app/(app)/template.tsx': `import '@/lib/a';`, 'lib/a.ts': `import '@/db/client';`, ...DB },
+      'app/(app)/template.tsx: ④ app/(app)/template.tsx → lib/a.ts → db/client',
+    ],
+    [
+      '순환이 있어도 끝난다',
+      { [PAGE]: `import '@/lib/a';`, 'lib/a.ts': `import './b';`, 'lib/b.ts': `import './a';\nimport 'pg';` },
+      `${PAGE}: ④ ${PAGE} → lib/a.ts → lib/b.ts → pg`,
+    ],
+    [
+      '안쪽에만 type 이 붙은 import',
+      { [PAGE]: `import { type A } from '@/server/a';`, 'server/a.ts': `import '@/db/client';`, ...DB },
+      `${PAGE}: ④ ${PAGE} → server/a.ts → db/client`,
+    ],
+    [
+      '예외는 그 파일의 그 import 하나뿐이다',
+      { [PAGE]: `import { identityFromToken } from '@/lib/auth/identity';`, 'lib/auth/identity.ts': `import '@/db/client';`, ...DB },
+      `${PAGE}: ④ ${PAGE} → lib/auth/identity.ts → db/client`,
+    ],
+    [
+      '소스에서 찾을 수 없는 파일',
+      { [PAGE]: `import '@/lib/a.mjs';` },
+      `${PAGE}: ④ ${PAGE} → lib/a.mjs (따라갈 수 없다)`,
+    ],
+    [
+      '글자가 아닌 경로',
+      { [PAGE]: `import '@/server/a';`, 'server/a.ts': `await import(name);` },
+      `${PAGE}: ④ ${PAGE} → server/a.ts → import(name) (따라갈 수 없다)`,
+    ],
+  ])('14. 화면에서 따라가 잡는다: %s', (_name, files, expected) => {
+    expect(reached(files)).toEqual([expected]);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      '타입만 가져온다',
+      {
+        [PAGE]: `import type { Role } from '@/lib/auth/identity';\nexport type { Out } from '@/server/out';\nlet c: import('@/server/out').C;`,
+        'lib/auth/identity.ts': `import '@/db/client';`,
+        'server/out.ts': `import '@/db/client';`,
+        ...DB,
+      },
+    ],
+    [
+      '예외로 둔 import',
+      {
+        'app/(app)/layout.tsx': `import { identityFromToken } from '@/lib/auth/identity';\nimport { log } from '@/lib/log';`,
+        'app/(auth)/login/page.tsx': `import { safeNextPath } from '@/server/auth-web';`,
+        'lib/auth/identity.ts': `import '@/db/client';`,
+        'lib/log.ts': `export const log = 1;`,
+        'server/auth-web.ts': `import '@/lib/auth/identity';`,
+        ...DB,
+      },
+    ],
+    [
+      '화면이 아닌 파일, 스타일, 다른 패키지',
+      {
+        'app/layout.tsx': `import './globals.css';\nimport x from 'pg-like';`,
+        'app/api/me/route.ts': `import { meHandler } from '@/server/handlers/me';`,
+        'server/handlers/me.ts': `import '@/db/client';`,
+        ...DB,
+      },
+    ],
+  ])('14. 통과시킨다: %s', (_name, files) => {
+    expect(reached(files)).toEqual([]);
   });
 });

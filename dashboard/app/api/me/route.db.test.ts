@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_SEGMENT, type RouteFn } from '@/server/http';
+import { EMPTY_SEGMENT, route, type RouteFn } from '@/server/http';
 import { useLocalAuthEnv } from '@/test/local-auth';
 import { getTestDb } from '@/test/setup-db';
 
@@ -99,5 +99,34 @@ describe('GET /api/me', () => {
     const { user } = (await res.json()) as Me;
     const rows = await getTestDb().selectFrom('users').select('id').execute();
     expect(rows).toEqual([{ id: user.id }]);
+  });
+});
+
+// 쿠키로 쓰는 경로가 아직 없다. server/http.ts 가 내보내는 route 를 그대로 감싸 APP_ORIGIN 을 읽는 기본 배선을 본다.
+describe('기본 route: 쿠키로 쓰는 요청의 Origin', () => {
+  const handler = vi.fn(() => ({ ok: true }));
+  const POST = route('counselor', null, handler);
+  const postWithCookie = (origin?: string): Promise<Response> => {
+    const headers = new Headers({ cookie: `mbx_id=${env.tokensFor().idToken}` });
+    if (origin !== undefined) headers.set('origin', origin);
+    return POST(new Request(API_URL, { method: 'POST', headers }), EMPTY_SEGMENT);
+  };
+  beforeEach(() => {
+    handler.mockClear();
+  });
+
+  it('APP_ORIGIN 과 같으면 200', async () => {
+    const res = await postWithCookie('http://localhost:3000');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it.each(['http://localhost:3001', 'https://localhost:3000', 'null', '', undefined])('%j 이면 403, 핸들러를 부르지 않는다', async (origin) => {
+    const res = await postWithCookie(origin);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: 'FORBIDDEN' } });
+    expect(handler).not.toHaveBeenCalled();
   });
 });
