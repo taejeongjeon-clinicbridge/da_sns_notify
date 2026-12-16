@@ -3,6 +3,7 @@
 
 export const DEFAULT_TEST_DATABASE_URL = 'postgres://postgres:postgres@localhost:54329/inbound_test';
 
+const SCHEMES = new Set(['postgres:', 'postgresql:']);
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 export function assertTestDatabaseUrl(url: string): void {
@@ -12,7 +13,12 @@ export function assertTestDatabaseUrl(url: string): void {
   } catch {
     throw new Error('시험 DB 주소가 올바른 URL 이 아닙니다.');
   }
-  // pg 는 쿼리의 host·dbname 같은 키로 주소의 호스트와 DB 를 바꾼다. 그래서 쿼리가 있으면 막는다.
+  // pg 는 socket:// 같은 다른 scheme 을 unix socket 폴더로 읽는다.
+  if (!SCHEMES.has(parsed.protocol)) {
+    throw new Error('시험 DB 주소는 postgres:// 또는 postgresql:// 여야 합니다.');
+  }
+  // pg(pg-connection-string)는 쿼리의 host 키를 주소의 호스트보다 먼저 쓴다. 그러면 아래 호스트 검사를 비켜 간다.
+  // 어느 키가 무엇을 바꾸는지 따지지 않고, 쿼리가 있으면 막는다.
   if (parsed.search !== '') {
     throw new Error('시험 DB 주소에는 쿼리(?…)를 붙일 수 없습니다.');
   }

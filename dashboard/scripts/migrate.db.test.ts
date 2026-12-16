@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,31 @@ import { getTestDb } from '../test/setup-db';
 import { runMigrations } from './migrate';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../db/migrations', import.meta.url));
+const DASHBOARD_DIR = fileURLToPath(new URL('..', import.meta.url));
+const MIGRATE_SCRIPT = fileURLToPath(new URL('./migrate.ts', import.meta.url));
 const TMP_TABLE = 'schema_migrations_tmp';
+
+interface CliResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** 실제 CLI(scripts/migrate.ts 직접 실행)를 시험 DB 로만 돌린다. */
+function runCli(args: string[]): Promise<CliResult> {
+  const url = testUrl();
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      ['--import', 'tsx', MIGRATE_SCRIPT, ...args],
+      { cwd: DASHBOARD_DIR, env: { ...process.env, DATABASE_URL: url, DATABASE_URL_TEST: url }, timeout: 20_000 },
+      (err, stdout, stderr) => {
+        const exitCode = err === null ? 0 : typeof err.code === 'number' ? err.code : null;
+        resolve({ exitCode, stdout, stderr });
+      },
+    );
+  });
+}
 
 // setup-db 가 DATABASE_URL 을 시험 DB 주소로 덮어썼다.
 const testUrl = () => loadDbConfig().url;
@@ -42,7 +67,7 @@ describe('runMigrations', () => {
   }
 
   afterEach(async () => {
-    await sql`drop table if exists tmp_a, tmp_b, schema_migrations_tmp`.execute(getTestDb());
+    await sql`drop table if exists tmp_a, tmp_b, tmp_cli, schema_migrations_tmp`.execute(getTestDb());
     await Promise.all(tmpDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
@@ -100,5 +125,56 @@ describe('runMigrations', () => {
     const result = await runMigrations({ connectionString: testUrl(), dir, table: TMP_TABLE, log: (line) => lines.push(line) });
     expect(result).toEqual({ applied: ['0001_ok.sql'], skipped: [] });
     expect(lines).toEqual(['applied 0001_ok.sql']);
+  });
+});
+
+describe('migrate CLI', () => {
+  const SECRET = 'secret-value-123';
+  const tmpDirs: string[] = [];
+
+  /** db/migrations 를 그대로 옮기고(이미 적용됨) 그 뒤에 실패하는 파일 하나를 둔 임시 폴더. */
+  async function failingDir(): Promise<string> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'inbound-migrate-cli-'));
+    tmpDirs.push(dir);
+    for (const name of await migrationFiles()) await copyFile(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
+    await writeFile(path.join(dir, '9999_cli_fail.sql'), `create table tmp_cli (id int);\nselect '${SECRET}'::date;\n`);
+    return dir;
+  }
+
+  afterEach(async () => {
+    await sql`drop table if exists tmp_cli`.execute(getTestDb());
+    await Promise.all(tmpDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it('prints only the file, SQLSTATE and position of a failing migration, and rolls it back', { timeout: 30_000 }, async () => {
+    const dir = await failingDir();
+    const { exitCode, stdout, stderr } = await runCli(['--test', `--dir=${dir}`]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/^migrate failed: .*9999_cli_fail\.sql.*SQLSTATE 22007, position \d+/);
+    expect(stdout + stderr).not.toContain(SECRET);
+    expect(stdout + stderr).not.toContain('invalid input syntax');
+    expect(stdout + stderr).not.toContain(testUrl());
+    expect(await regclass('public.tmp_cli')).toBeNull();
+    const { rows } = await sql<{ name: string }>`select name from schema_migrations order by name`.execute(getTestDb());
+    expect(rows.map((row) => row.name)).toEqual(await migrationFiles());
+  });
+
+  it('prints the Postgres message as well with --verbose, still without the address', { timeout: 30_000 }, async () => {
+    const dir = await failingDir();
+    const { exitCode, stdout, stderr } = await runCli(['--test', '--verbose', `--dir=${dir}`]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/^migrate failed: .*9999_cli_fail\.sql.*SQLSTATE 22007, position \d+/);
+    expect(stderr).toContain(SECRET);
+    expect(stdout + stderr).not.toContain(testUrl());
+    expect(await regclass('public.tmp_cli')).toBeNull();
+  });
+
+  it('refuses an argument it does not know, before connecting', { timeout: 30_000 }, async () => {
+    const dir = await failingDir();
+    const { exitCode, stdout, stderr } = await runCli(['--tset', `--dir=${dir}`]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/^migrate failed: /);
+    expect(stdout + stderr).not.toContain('--tset');
+    expect(await regclass('public.tmp_cli')).toBeNull();
   });
 });

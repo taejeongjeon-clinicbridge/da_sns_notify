@@ -2,7 +2,7 @@
 // 시험 DB 가 아니면 접속하기 전에 멈추고, 시험 사이 격리는 truncate 로 한다(트랜잭션 되돌리기를 쓰지 않는다).
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
-import { closeDb, type Db, getDb } from '../db/client';
+import { closeDb, createDb, type Db } from '../db/client';
 import { runMigrations } from '../scripts/migrate';
 import { assertTestDatabaseUrl, DEFAULT_TEST_DATABASE_URL } from './db-guard';
 
@@ -11,9 +11,14 @@ assertTestDatabaseUrl(url);
 // 시험 안의 코드가 getDb() 를 불러도 개발 DB 에 닿지 않게 한다.
 process.env.DATABASE_URL = url;
 
-/** 시험이 쓰는 접속. 대상 코드가 부르는 getDb() 와 같은 pool 이다. */
+// 검사를 지난 url 로만 만든 도우미 자신의 접속. 시험이 closeDb() 를 부르고 DATABASE_URL 을 바꿔도
+// 마이그레이션·truncate 는 이 접속으로만 나간다. 대상 코드의 getDb() pool 과는 따로다(격리는 truncate 라 상관없다).
+let testDb: Db | null = null;
+
+/** 시험이 쓰는 접속. 검사를 지난 시험 DB 주소로 만든 것이다. */
 export function getTestDb(): Db {
-  return getDb();
+  testDb ??= createDb(url);
+  return testDb;
 }
 
 beforeAll(async () => {
@@ -37,5 +42,9 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  const db = testDb;
+  testDb = null;
+  await db?.destroy();
+  // 대상 코드가 getDb() 로 만든 pool 도 닫는다.
   await closeDb();
 });

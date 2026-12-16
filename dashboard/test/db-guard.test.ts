@@ -5,6 +5,7 @@ describe('assertTestDatabaseUrl', () => {
   it('passes a local database whose name ends with _test', () => {
     expect(() => assertTestDatabaseUrl(DEFAULT_TEST_DATABASE_URL)).not.toThrow();
     expect(() => assertTestDatabaseUrl('postgres://u:p@127.0.0.1:5432/x_test')).not.toThrow();
+    expect(() => assertTestDatabaseUrl('postgresql://u:p@localhost:5432/x_test')).not.toThrow();
   });
 
   it('throws for a non-test name, a remote host or a value that is not a URL', () => {
@@ -14,9 +15,14 @@ describe('assertTestDatabaseUrl', () => {
     expect(() => assertTestDatabaseUrl('not a url')).toThrow();
   });
 
-  it('throws when a query could replace the host or the database (pg reads query keys into its config)', () => {
+  it('throws for a scheme other than postgres: and postgresql: (pg reads socket:// as a socket folder)', () => {
+    expect(() => assertTestDatabaseUrl('socket://localhost/x_test')).toThrow();
+    expect(() => assertTestDatabaseUrl('http://localhost:5432/x_test')).toThrow();
+  });
+
+  it('throws when the URL has a query string (pg takes ?host= over the host in the URL)', () => {
     expect(() => assertTestDatabaseUrl('postgres://u:p@localhost:5432/x_test?host=db.example.com')).toThrow();
-    expect(() => assertTestDatabaseUrl('postgres://u:p@localhost:5432/x_test?dbname=prod')).toThrow();
+    expect(() => assertTestDatabaseUrl('postgres://u:p@localhost:5432/x_test?sslmode=disable')).toThrow();
   });
 
   it('keeps the address out of the error, also when the URL does not parse', () => {

@@ -1,5 +1,7 @@
 // 순수 SQL 마이그레이션 실행기. Kysely 의 Migrator 는 TS 파일만 다뤄서 직접 쓴다.
 // pnpm db:migrate → DATABASE_URL, pnpm db:migrate:test(--test) → DATABASE_URL_TEST. 접속 주소는 찍지 않는다.
+// 실패하면 파일 이름·SQLSTATE·position 만 찍는다. Postgres 오류 글까지 보려면 운영자가 --verbose 를 붙인다.
+// --dir=<폴더> 는 db/migrations 대신 읽을 폴더다.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,9 +33,12 @@ export async function runMigrations(opts: MigrateOptions): Promise<{ applied: st
   const files = await migrationFiles(dir);
 
   const client = new pg.Client({ connectionString: opts.connectionString });
+  // 질의 사이에 연결이 끊기면 pg 가 client 에 error 를 낸다. 리스너가 없으면 프로세스가 죽으므로 받아만 두고,
+  // 다음 질의의 실패로 정해 둔 길(rollback·던지기)을 간다.
+  client.on('error', () => {});
   const table = client.escapeIdentifier(opts.table ?? DEFAULT_TABLE);
-  await client.connect();
   try {
+    await client.connect();
     // 두 실행이 겹치지 않게 한다. 연결이 닫히면 잠금도 풀린다.
     await client.query('select pg_advisory_lock(727001)');
     try {
@@ -110,33 +115,71 @@ async function quietly(promise: Promise<unknown>): Promise<void> {
   }
 }
 
-/** 찍어도 되는 글만 고른다. Node 의 접속·URL 오류는 주소(비밀번호 포함)를 들고 있어 code 만 찍는다. */
-function errorText(err: unknown): string {
+const SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+const POSITION_RE = /^\d{1,9}$/;
+
+/**
+ * 찍어도 되는 글만 고른다. 접속 주소는 어느 경우에도 찍지 않는다.
+ * - Postgres 오류: SQLSTATE 와 position 만. 글(message)에는 데이터 값이 들 수 있어 --verbose 일 때만 붙이고, detail 은 찍지 않는다.
+ * - Node 의 접속·URL 오류: 주소(비밀번호 포함)를 들고 있어 code 만.
+ */
+function errorText(err: unknown, verbose: boolean): string {
   if (err instanceof ConfigError) return err.message;
-  if (err instanceof pg.DatabaseError) return `${err.code ?? ''} ${err.message}`.trim();
   if (err instanceof MigrationError) {
-    return err.cause === undefined ? err.message : `${err.message} (${errorText(err.cause)})`;
+    return err.cause === undefined ? err.message : `${err.message} (${errorText(err.cause, verbose)})`;
+  }
+  if (err instanceof pg.DatabaseError) {
+    const parts = [`SQLSTATE ${err.code !== undefined && SQLSTATE_RE.test(err.code) ? err.code : '?'}`];
+    if (err.position !== undefined && POSITION_RE.test(err.position)) parts.push(`position ${err.position}`);
+    if (verbose) parts.push(err.message);
+    return parts.join(', ');
   }
   const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
   return typeof code === 'string' ? code : '알 수 없는 오류';
 }
 
-async function main(): Promise<void> {
+interface CliArgs {
+  test: boolean;
+  verbose: boolean;
+  dir: string | undefined;
+}
+
+/**
+ * --test, --verbose, --dir=<폴더> 만 받는다(pnpm 이 넘기는 -- 는 건너뛴다).
+ * 모르는 인자는 값을 찍지 않고 던진다. --tset 같은 오타가 개발 DB 로 가지 않게 한다.
+ */
+function parseArgs(args: string[]): CliArgs {
+  const parsed: CliArgs = { test: false, verbose: false, dir: undefined };
+  for (const arg of args) {
+    if (arg === '--') continue;
+    if (arg === '--test') parsed.test = true;
+    else if (arg === '--verbose') parsed.verbose = true;
+    else if (arg.startsWith('--dir=') && arg.length > '--dir='.length) parsed.dir = path.resolve(arg.slice('--dir='.length));
+    else throw new MigrationError('인자는 --test, --verbose, --dir=<폴더> 만 받습니다.');
+  }
+  return parsed;
+}
+
+async function main(args: CliArgs): Promise<void> {
   const config = loadDbConfig();
   let connectionString = config.url;
-  if (process.argv.includes('--test')) {
+  if (args.test) {
     if (config.testUrl === null) throw new ConfigError('DATABASE_URL_TEST: 값이 필요합니다.');
     connectionString = config.testUrl;
   }
-  const { applied } = await runMigrations({ connectionString, log: (line) => console.log(line) });
+  const { applied } = await runMigrations({ connectionString, dir: args.dir, log: (line) => console.log(line) });
   if (applied.length === 0) console.log('nothing to apply');
 }
 
 // 직접 실행했을 때만 돈다(시험이 import 해도 돌지 않는다).
 const entry = process.argv[1];
 if (entry !== undefined && path.resolve(entry) === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(`migrate failed: ${errorText(err)}`);
-    process.exitCode = 1;
-  });
+  const argv = process.argv.slice(2);
+  const verbose = argv.includes('--verbose');
+  Promise.resolve()
+    .then(() => main(parseArgs(argv)))
+    .catch((err: unknown) => {
+      console.error(`migrate failed: ${errorText(err, verbose)}`);
+      process.exitCode = 1;
+    });
 }
