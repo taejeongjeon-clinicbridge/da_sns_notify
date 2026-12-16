@@ -3,9 +3,9 @@ importScripts('lib/constants.js', 'lib/settings.js', 'lib/serial.js', 'lib/deepl
 const MBX = self.MBX;
 const runSerial = MBX.createSerialQueue();
 
-// 직렬 큐를 거치지 않는 핸들러. 저장소를 읽고 쓰지 않고 오래 걸리는 외부 호출만 하는 것에 한해 쓴다.
+// 직렬 큐를 거치지 않는 핸들러. 오래 걸리는 외부 호출을 하는 것에 한해 쓴다. 저장소에 쓸 때는 runSerial 안에서만 짧게 쓴다.
 // sender 검사와 isAllowed 검사는 큐를 쓰는 핸들러와 똑같이 거친다.
-const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK'];
+const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK', 'AUTH_LOGIN', 'AUTH_LOGOUT'];
 
 // handlers[type] = async (msg, sender) => response. 이후 Task는 여기에 핸들러만 추가한다.
 const handlers = {};
@@ -30,7 +30,17 @@ function defaultState() {
     sentKeys: [],
     recentCountAlerts: [],
     lastError: null,
-    statusInfo: defaultStatusInfo() // 설정 화면 상태 표시용(UI 수정 기획서 7-2). 본문, 키, Webhook 주소는 넣지 않는다
+    statusInfo: defaultStatusInfo(), // 설정 화면 상태 표시용(UI 수정 기획서 7-2). 본문, 키, Webhook 주소는 넣지 않는다
+    // 서버 로그인과 인입 기록(구조 문서 7-3). auth 의 토큰은 service worker 밖으로 내보내지 않는다.
+    auth: { state: 'out' },
+    inboundQueue: [],
+    inboundState: {
+      attempts: 0, nextTryAt: 0, lastOkAt: 0, lastFailAt: 0, lastFailCode: null, sentNamed: 0, sentUnnamed: 0,
+      dropped: 0, rejected: 0, clockSkewMs: 0, seen: { date: '', keys: [] }, lastBeatAt: 0, lastBeatOkAt: 0
+    },
+    inboundLedger: { entries: [], pending: [] },
+    priceCache: { items: [], fetchedAt: 0 },
+    uiPrefs: { sidebarOpen: false }
   };
 }
 
@@ -114,7 +124,7 @@ handlers.GET_THREAD_LANG = async function (msg) {
 
 // 설정 화면의 특정 메뉴 열기(UI 수정 기획서 7-3). openOptionsPage 는 해시를 붙일 수 없으므로
 // 메뉴를 storage.session 에 적어 두면 설정 화면이 읽고 지운다. 이미 열린 설정 탭은 앞으로 온다.
-const OPTIONS_SECTIONS = ['start', 'slack', 'translate', 'quick', 'help'];
+const OPTIONS_SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help'];
 handlers.OPEN_OPTIONS = async function (msg) {
   const section = OPTIONS_SECTIONS.indexOf(msg && msg.section) >= 0 ? msg.section : 'start';
   try { await chrome.storage.session.set({ pendingOptionsSection: section }); } catch (e) { console.debug('pending section failed'); }
@@ -201,7 +211,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       console.debug('handler failed', type);
       sendResponse({ ok: false, code: 'INTERNAL' });
     })
-    .then(releaseAndFlush) // 처리한 메시지마다 보류 해제와 전송 대기 항목을 확인한다(응답은 이미 보냈다)
+    // 처리한 메시지마다 보류 해제와 전송 대기 항목을 확인한다(응답은 이미 보냈다). hook 은 그 끝을 기다리지 않고 부른다.
+    .then(function () { const p = releaseAndFlush(); runHooks('onHandled', type); return p; })
     .catch(function () { console.debug('flush after message failed'); });
   return true;
 });
@@ -232,6 +243,24 @@ async function readFullSettings() {
 }
 
 function readTabs(v) { return Array.isArray(v) ? v.filter(function (t) { return t && typeof t.tabId === 'number'; }) : []; }
+
+async function slackReady() {
+  return MBX.slackConfigState(await readFullSettings()) === 'ok';
+}
+
+// 알림 대상 계정의 살아 있는 수신함 탭 경로(중복 없이). 읽기만 한다. 살아 있다는 기준은 recomputeOwner 와 같다.
+async function liveInboxPaths(now) {
+  const st = await loadState(['settings', 'tabsSeen']);
+  const target = targetOf(Object.assign({}, MBX.DEFAULT_SETTINGS, st.settings));
+  if (!target) return [];
+  const connected = new Set();
+  ports.forEach(function (info) { if (info.tabId !== null) connected.add(info.tabId); });
+  const paths = readTabs(st.tabsSeen).filter(function (t) {
+    return t.assetId === target && typeof t.path === 'string' && t.path.indexOf('/latest/inbox') === 0 &&
+      (connected.has(t.tabId) || now - (t.lastSeen || 0) <= MBX.OWNER_TIMEOUT_MS);
+  }).map(function (t) { return t.path; });
+  return Array.from(new Set(paths));
+}
 
 // 이하 tabsSeen·담당 함수는 모두 직렬 큐 안에서 부른다.
 // alive 가 false(실패 신호)면 계정·경로만 갱신하고 lastSeen 은 그대로 둔다(처음 보는 탭이면 now).
@@ -398,6 +427,12 @@ chrome.storage.onChanged.addListener(function (changes, area) {
     });
     await recomputeOwner(Date.now());
   }).catch(function () { console.debug('settings push failed'); });
+});
+
+// 로그인 상태가 바뀌면 아이콘 배지와 풍선말이 따라간다.
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area !== 'local' || !changes.auth) return;
+  setAuthExpired(!!(changes.auth.newValue && changes.auth.newValue.state === 'expired'));
 });
 
 // ---- 배지 기준값 판단(기획서 6-1 신호 1) ----
@@ -608,8 +643,30 @@ function newItemId() {
   return (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 }
 
+// 아이콘 배지는 Slack 쪽 값이 먼저이고, 그 값이 비었을 때만 로그인 만료를 "!" 로 보인다.
+const TITLE_DEFAULT = 'Meta Inbox Helper';
+const TITLE_LOGIN = 'Meta Inbox Helper · 로그인 필요';
+let slackBadge = ''; // Slack 쪽이 마지막으로 원한 값
+let authExpired = false;
+let shownTitle = null;
+
 function setActionBadge(text) {
-  try { chrome.action.setBadgeText({ text: text }); } catch (e) { console.debug('badge failed'); }
+  slackBadge = text;
+  paintBadge();
+}
+
+function setAuthExpired(v) {
+  if (v === authExpired) return;
+  authExpired = v;
+  paintBadge();
+}
+
+function paintBadge() {
+  try { chrome.action.setBadgeText({ text: slackBadge || (authExpired ? '!' : '') }); } catch (e) { console.debug('badge failed'); }
+  const title = authExpired ? TITLE_LOGIN : TITLE_DEFAULT;
+  if (title === shownTitle) return;
+  shownTitle = title;
+  try { chrome.action.setTitle({ title: title }); } catch (e) { console.debug('title failed'); }
 }
 
 // 오류 기록에는 Webhook 주소와 메시지 본문을 넣지 않는다.
@@ -842,6 +899,19 @@ function releaseAndFlush() {
     .catch(function () { console.debug('flush after release failed'); });
 }
 
+// MBX.sw 의 onHandled·onTick 에 걸린 함수를 부른다. 직렬 큐 밖에서 부르고 기다리지 않으며, 실패는 여기서 삼킨다.
+function runHooks(name, arg) {
+  const hooks = MBX.sw && MBX.sw[name];
+  if (!Array.isArray(hooks)) return;
+  hooks.slice().forEach(function (fn) {
+    try {
+      Promise.resolve(fn(arg)).catch(function () { console.debug('hook rejected', name); });
+    } catch (e) {
+      console.debug('hook failed', name);
+    }
+  });
+}
+
 // 타이머는 service worker 가 종료되면 사라진다. 그래서 시작 시, 모든 메시지, 알람에서도 해제한다.
 function scheduleHoldRelease() {
   setTimeout(releaseAndFlush, MBX.HOLD_MS + 50);
@@ -859,18 +929,27 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
   if (alarm.name !== ALARM_NAME) return;
   runSerial(alarmTick)
     .catch(function () { console.debug('alarm tick failed'); })
-    .then(releaseAndFlush);
+    .then(function () { const p = releaseAndFlush(); runHooks('onTick', Date.now()); return p; });
 });
 ensureAlarm();
-// 저장된 lastError 로 아이콘 배지를 맞춘다(service worker 가 다시 떠도 '!' 가 유지된다).
+// 저장된 lastError 와 로그인 만료로 아이콘 배지를 맞춘다(service worker 가 다시 떠도 '!' 가 유지된다).
 // 더는 맞지 않는 설정 필요 상태(Slack 끔, 주소 입력됨)는 여기서 지운다(Ruling 13).
 runSerial(async function () {
-  const st = await loadState(['lastError', 'settings']);
+  const st = await loadState(['lastError', 'settings', 'auth']);
   let lastError = st.lastError;
   if (MBX.staleNotConfigured(lastError, Object.assign({}, MBX.DEFAULT_SETTINGS, st.settings))) {
     lastError = null;
     await saveState({ lastError: null });
   }
+  authExpired = !!(st.auth && st.auth.state === 'expired');
   setActionBadge(lastError ? '!' : '');
 }).catch(function () { console.debug('badge sync failed'); });
 releaseAndFlush();
+
+// ---- 서버 기능이 끼어드는 자리(구조 문서 7-5) ----
+// 아래 파일은 하나씩 따로 읽는다. 없거나 던지는 파일이 있어도 나머지 파일과 위의 Slack 경로는 그대로 돈다.
+MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] };
+const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js'];
+SW_EXTRA_FILES.forEach(function (f) {
+  try { importScripts(f); } catch (e) { console.debug('extra script failed', f); }
+});
