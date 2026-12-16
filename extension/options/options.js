@@ -290,7 +290,7 @@
     renderChip('chip-translate', '번역', MBX.translateStatus(st));
     const sv = MBX.serverStatus(st);
     renderChip('chip-server', '서버', sv);
-    $('nav-server-badge').hidden = sv.tone !== 'red';
+    $('nav-server-badge').hidden = sv.tone !== 'red' || sv.section !== 'server'; // 사이트 액세스만 꺼진 것은 시작하기에서 고친다
     renderHosts(st);
     renderSteps(st, now);
     renderNow(st, now);
@@ -299,8 +299,9 @@
     if (serverCard) serverCard.render(st.server);
     if (loginFocusBack) {
       loginFocusBack = false;
+      // 실패했으면(결과 글이 있으면) 다시 누를 버튼으로, 성공했으면 화면 제목으로 보낸다(로그인 직후 Space 를 눌러 로그아웃되지 않게).
       // 사용자가 다른 곳으로 옮긴 focus 는 빼앗지 않는다.
-      if (document.activeElement === document.body) ($('acct-in').hidden ? $('btn-login') : $('btn-logout')).focus();
+      if (document.activeElement === document.body) (!$('login-result').textContent ? $('h-server') : $('acct-in').hidden ? $('btn-login') : $('btn-logout')).focus();
     }
   }
 

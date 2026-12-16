@@ -1,8 +1,11 @@
-// 설정 화면의 "로그인·기록" 메뉴, 서버 칩, 시작하기 6단계·다섯 곳(구조 문서 2.5). 파일의 글자를 읽는 정적 시험이다.
+// 설정 화면의 "로그인·기록" 메뉴, 서버 칩, 시작하기 6단계·다섯 곳(구조 문서 2.5).
+// 파일의 글자를 읽는 정적 시험이고, 배선(시험 8)만 가짜 DOM에서 실제 options.html 과 스크립트를 돌려 본다.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const { install } = require('./fakedom.js');
 const H = require('../options/helpers.js');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '../options', name), 'utf8');
@@ -23,6 +26,89 @@ const tagOf = (id) => {
   return html.slice(html.lastIndexOf('<', i), html.indexOf('>', i) + 1);
 };
 const isHidden = (id) => / hidden[ >]/.test(tagOf(id));
+
+// fakedom.js 에는 dataset 이 없다. data-* 속성을 읽고 쓰는 것만 흉내 낸다.
+function addDataset(proto) {
+  if ('dataset' in proto) return;
+  const attr = (k) => 'data-' + String(k).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+  Object.defineProperty(proto, 'dataset', {
+    get() {
+      const el = this;
+      return new Proxy({}, {
+        get: (_, k) => { const v = el.getAttribute(attr(k)); return v === null ? undefined : v; },
+        set: (_, k, v) => { el.setAttribute(attr(k), v); return true; },
+        deleteProperty: (_, k) => { el.removeAttribute(attr(k)); return true; }
+      });
+    }
+  });
+}
+
+// options.html 의 <body> 를 그대로 읽어 가짜 요소로 만든다.
+function buildBody(doc) {
+  const src = html.slice(html.indexOf('<body>') + '<body>'.length, html.indexOf('<script'));
+  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z0-9]+)((?:\s+[a-zA-Z-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+  const stack = [doc.body];
+  for (const [, close, tag, attrs, selfClose, text] of src.matchAll(re)) {
+    const top = stack[stack.length - 1];
+    if (text) { if (text.trim()) top.appendChild(doc.createTextNode(text)); continue; }
+    if (!tag) continue; // 주석
+    if (close) { stack.pop(); continue; }
+    const el = doc.createElement(tag);
+    for (const [, k, v] of attrs.matchAll(/([a-zA-Z-]+)(?:="([^"]*)")?/g)) el.setAttribute(k, v === undefined ? '' : v);
+    top.appendChild(el);
+    if (!selfClose && !/^(input|br|img|hr)$/i.test(tag)) stack.push(el);
+  }
+}
+
+// 실제 options.html 과 그 스크립트를 가짜 chrome 과 함께 돌린다. 응답은 reply 를 바꿔 정한다(Error 면 reject).
+async function openPage({ status, server, access = true }) {
+  let soon = null; // refreshSoon 이 건 타이머
+  const g = {
+    console: { debug() {} }, URL, Blob, navigator: {}, location: { hash: '#server' }, history: { pushState() {}, replaceState() {} },
+    setTimeout: (f, ms) => { if (ms === 250) soon = f; return 1; }, clearTimeout() {}, setInterval() {}
+  };
+  g.self = g;
+  const { doc } = install(g);
+  doc.defaultView.scrollTo = () => {};
+  addDataset(Object.getPrototypeOf(doc.body));
+  buildBody(doc);
+  const byId = {};
+  doc.querySelectorAll('[id]').forEach((el) => { byId[el.id] = el; });
+  doc.getElementById = (id) => byId[id] || null;
+
+  const reply = { GET_STATUS: status, GET_SERVER_STATUS: server };
+  const sent = [];      // 보낸 메시지 종류
+  const requested = []; // [권한 허용]이 요청한 주소
+  const listeners = [];
+  g.chrome = {
+    runtime: {
+      id: 'x', getManifest: () => ({ version: '0' }),
+      sendMessage: (m) => { sent.push(m.type); const r = reply[m.type]; return r instanceof Error ? Promise.reject(r) : Promise.resolve(r); }
+    },
+    storage: {
+      local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}), remove: async () => {} },
+      onChanged: { addListener: (f) => listeners.push(f) }
+    },
+    permissions: { contains: async () => access, request: async (q) => { requested.push([...q.origins]); return true; } }
+  };
+  vm.createContext(g);
+  all(html, /<script src="([^"]*)">/g).forEach((src) => vm.runInContext(read(src), g, { filename: src }));
+
+  const settle = async () => {
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+  };
+  await settle();
+  return {
+    doc, byId, reply, sent, requested, settle,
+    text: (id) => byId[id].textContent,
+    chip: (id) => byId[id].querySelector('.v').textContent,
+    // 저장소의 변경 알림. 다시 읽기를 걸었으면 true
+    change: (key) => { soon = null; listeners.forEach((f) => f({ [key]: {} }, 'local')); return soon !== null; },
+    // 걸려 있는 다시 읽기를 지금 돌린다
+    refresh: async () => { const f = soon; soon = null; assert.ok(f, 'no refresh is scheduled'); f(); await settle(); }
+  };
+}
 
 test('options page: every new id is there exactly once', () => {
   [
@@ -86,7 +172,7 @@ test('options page: scripts load in dependency order', () => {
   ]);
 });
 
-test('options page: login data comes only from the status reply and the card is wired to it', () => {
+test('options page: login data comes only from the status reply and the card is wired to it', async () => {
   [['options.js', js], ['helpers.js', read('helpers.js')], ['server.js', read('server.js')]].forEach(([name, src]) => {
     ['fetch(', 'XMLHttpRequest', 'idToken', 'refreshToken', 'launchWebAuthFlow'].forEach((word) => {
       assert.ok(!src.includes(word), name + ' must not contain ' + word);
@@ -101,6 +187,85 @@ test('options page: login data comes only from the status reply and the card is 
     'expired:', 'sub:', 'boxIn:', 'av:', 'email:', 'role:', 'logout:', 'boxOut:', 'login:', 'loginText:', 'result:'
   ].forEach((part) => assert.ok(js.includes(part), 'missing in options.js: ' + part));
   assert.ok(!js.includes('MBX.startSteps(st).filter('));
+
+  // ---- 배선: 실제 화면을 돌려 본다 ----
+  const SERVER = 'https://inbound.invalid/*';
+  const permissions = {
+    'https://business.facebook.com/*': true, 'https://hooks.slack.com/*': true, 'https://api.deepl.com/*': true, 'https://api-free.deepl.com/*': true
+  };
+  const status = { assetId: '1', permissions, slackEnabled: true, webhookSet: true, slackTestOkAt: 1, deepl: { hasKey: true }, detect: {} };
+  const IN = { ok: true, auth: 'in', email: 'a@b', role: 'admin', permission: true };
+  const OUT = { ok: true, auth: 'out', permission: true };
+
+  // 로그인됨
+  let p = await openPage({ status, server: IN });
+  assert.equal(p.chip('chip-server'), '로그인됨');
+  assert.equal(p.byId['nav-server-badge'].hidden, true);
+  assert.equal(p.text('st-login'), 'a@b');
+  assert.equal(p.text('acct-email'), 'a@b');
+  assert.equal(p.byId['acct-in'].hidden, false);
+  assert.equal(p.byId['card-login'].hidden, false);
+  assert.equal(p.byId['setup-done'].hidden, false);
+  assert.equal(p.byId['step-login'].querySelector('.desc').textContent, 'a@b · 관리자');
+
+  // 변경 알림을 받으면 다시 읽는다 → 로그인 안 됨
+  p.reply.GET_SERVER_STATUS = OUT;
+  ['auth', 'inboundState'].forEach((key) => assert.ok(p.change(key), key));
+  await p.refresh();
+  assert.equal(p.chip('chip-server'), '로그인 필요');
+  assert.equal(p.byId['nav-server-badge'].hidden, false);
+  assert.equal(p.text('prog-text'), '5 / 6 완료');
+
+  // 누른 버튼이 꺼져 focus 가 body 로 떨어졌을 때. from 에 focus 가 있던 채로 누르고, 끝난 뒤 focus 가 간 곳을 돌려준다.
+  const press = async (button, type, reply, server, from = p.doc.body) => {
+    p.reply[type] = reply;
+    p.reply.GET_SERVER_STATUS = server;
+    p.doc.activeElement = from;
+    const before = p.sent.length;
+    p.byId[button].click();
+    await p.settle();
+    assert.equal(p.sent[before], type);
+    await p.refresh();
+    return p.doc.activeElement.id;
+  };
+  // 실패하면 다시 누를 버튼으로, 성공하면 제목으로 간다
+  assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: false, code: 'FORBIDDEN' }, OUT), 'btn-login');
+  assert.equal(p.text('login-result'), '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.');
+  assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN), 'h-server');
+  assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: false }, IN), 'btn-logout');
+  assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: true }, OUT), 'h-server');
+  // 한 번만 돌려준다
+  p.doc.activeElement = p.doc.body;
+  p.change('auth');
+  await p.refresh();
+  assert.equal(p.doc.activeElement, p.doc.body);
+  // 사용자가 옮긴 focus 는 빼앗지 않는다
+  assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN, p.byId['chip-slack']), 'chip-slack');
+
+  // 로그인했는데 서버 주소의 사이트 액세스만 꺼짐: 고칠 곳인 시작하기에만 점이 붙는다
+  p = await openPage({ status, server: Object.assign({}, IN, { permission: false }) });
+  assert.equal(p.chip('chip-server'), '권한 필요');
+  assert.equal(p.byId['chip-server'].getAttribute('data-go'), 'start');
+  assert.equal(p.byId['nav-server-badge'].hidden, true);
+  assert.equal(p.byId['nav-start-badge'].hidden, false);
+
+  // 서버 상태를 읽지 못했고 서버 주소의 사이트 액세스가 꺼짐
+  for (const server of [{ ok: false, code: 'INTERNAL' }, new Error('x'), undefined]) {
+    p = await openPage({ status, server, access: false });
+    assert.equal(p.chip('chip-server'), '확인 불가');
+    assert.equal(p.chip('chip-slack'), '테스트 필요');
+    assert.equal(p.text('st-login'), '확인 불가');
+    assert.equal(p.text('prog-text'), '4 / 6 완료');
+    p.byId['btn-grant'].click();
+    assert.deepEqual(p.requested, [[SERVER]]);
+  }
+
+  // GET_STATUS 가 실패해도 카드는 보이고 칩은 그대로다
+  for (const failed of [new Error('x'), { ok: false }]) {
+    p = await openPage({ status: failed, server: IN });
+    assert.equal(p.byId['card-login'].hidden, false);
+    assert.equal(p.chip('chip-slack'), '확인 중');
+  }
 });
 
 test('options page: expired notice, login row, first visibility and styles', () => {
@@ -113,4 +278,6 @@ test('options page: expired notice, login row, first visibility and styles', () 
   ['.acct {', '.gbtn {', '.btn.lg {'].forEach((rule) => assert.ok(css.includes(rule), rule));
   // 좁은 창에서 메뉴 줄이 안에서만 가로로 밀린다. 둘 중 하나라도 빠지면 페이지 전체가 넓어진다.
   ['nav { min-width: 0; }', 'nav .badge { position: relative; }'].forEach((rule) => assert.ok(css.includes(rule), rule));
+  // 키보드로 옮긴 메뉴가 다 보이게 한다. 가장 넓은 메뉴보다 커야 한다.
+  assert.ok(css.includes('nav ul { scroll-padding-inline: 120px; }'));
 });

@@ -56,6 +56,8 @@ nav .badge { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; bac
 /* 좁은 창에서 메뉴 줄이 페이지를 넓히지 않고 안에서 가로로 밀리게 한다. 배지의 숨은 글(.vh)도 그 안에 가둔다. */
 nav { min-width: 0; }
 nav .badge { position: relative; }
+/* 키보드로 옮긴 메뉴가 일부만 보이면 다 보일 때까지 밀게 한다. 가장 넓은 메뉴(배지가 붙은 로그인·기록)보다 커야 한다. */
+nav ul { scroll-padding-inline: 120px; }
 
 h1 { font-size: 20px; font-weight: 700; margin: 2px 0 16px; }
 h1:focus { outline: none; }
