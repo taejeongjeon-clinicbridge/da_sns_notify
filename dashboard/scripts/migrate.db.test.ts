@@ -13,6 +13,8 @@ const MIGRATIONS_DIR = fileURLToPath(new URL('../db/migrations', import.meta.url
 const DASHBOARD_DIR = fileURLToPath(new URL('..', import.meta.url));
 const MIGRATE_SCRIPT = fileURLToPath(new URL('./migrate.ts', import.meta.url));
 const TMP_TABLE = 'schema_migrations_tmp';
+// 열리지 않는 포트. CLI 가 이 주소로 접속을 시도하면 ECONNREFUSED 가 찍힌다.
+const CLOSED_PORT_URL = 'postgres://nobody:nopw@127.0.0.1:1/not_a_db';
 
 interface CliResult {
   exitCode: number | null;
@@ -20,9 +22,8 @@ interface CliResult {
   stderr: string;
 }
 
-/** 실제 CLI(scripts/migrate.ts 직접 실행)를 시험 DB 로만 돌린다. */
-function runCli(args: string[]): Promise<CliResult> {
-  const url = testUrl();
+/** 실제 CLI(scripts/migrate.ts 직접 실행)를 돌린다. 주소 둘은 시험 DB 이거나, 시험이 준 열리지 않는 주소다. */
+function runCli(args: string[], url: string = testUrl()): Promise<CliResult> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -130,19 +131,24 @@ describe('runMigrations', () => {
 
 describe('migrate CLI', () => {
   const SECRET = 'secret-value-123';
+  const DIR_NEEDS_TEST = /^migrate failed: --dir=<폴더> 는 --test 와 함께일 때만 받습니다\./;
   const tmpDirs: string[] = [];
 
-  /** db/migrations 를 그대로 옮기고(이미 적용됨) 그 뒤에 실패하는 파일 하나를 둔 임시 폴더. */
-  async function failingDir(): Promise<string> {
+  /** db/migrations 를 그대로 옮기고(이미 적용됨) 그 뒤에 파일 하나를 더 둔 임시 폴더. */
+  async function dirWithExtra(name: string, text: string): Promise<string> {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'inbound-migrate-cli-'));
     tmpDirs.push(dir);
-    for (const name of await migrationFiles()) await copyFile(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
-    await writeFile(path.join(dir, '9999_cli_fail.sql'), `create table tmp_cli (id int);\nselect '${SECRET}'::date;\n`);
+    for (const file of await migrationFiles()) await copyFile(path.join(MIGRATIONS_DIR, file), path.join(dir, file));
+    await writeFile(path.join(dir, name), text);
     return dir;
   }
 
+  const failingDir = () => dirWithExtra('9999_cli_fail.sql', `create table tmp_cli (id int);\nselect '${SECRET}'::date;\n`);
+
   afterEach(async () => {
+    // 거부가 깨지면 9999_cli_ok.sql 이 진짜 schema_migrations 에 남아 뒤 시험 파일이 모두 멈춘다.
     await sql`drop table if exists tmp_cli`.execute(getTestDb());
+    await sql`delete from schema_migrations where name = '9999_cli_ok.sql'`.execute(getTestDb());
     await Promise.all(tmpDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
@@ -170,11 +176,31 @@ describe('migrate CLI', () => {
   });
 
   it('refuses an argument it does not know, before connecting', { timeout: 30_000 }, async () => {
-    const dir = await failingDir();
-    const { exitCode, stdout, stderr } = await runCli(['--tset', `--dir=${dir}`]);
+    // --dir 를 함께 주면 --dir 의 거부가 대신 막으므로 오타만 준다.
+    const { exitCode, stdout, stderr } = await runCli(['--tset'], CLOSED_PORT_URL);
     expect(exitCode).toBe(1);
-    expect(stderr).toMatch(/^migrate failed: /);
+    expect(stderr).toMatch(/^migrate failed: 인자는 --test, --verbose, --dir=<폴더> 만 받습니다\./);
     expect(stdout + stderr).not.toContain('--tset');
-    expect(await regclass('public.tmp_cli')).toBeNull();
+  });
+
+  it('refuses --dir without --test and writes nothing to the DATABASE_URL database', { timeout: 30_000 }, async () => {
+    // 거부하지 않으면 그대로 적용되어 표와 기록이 남는 파일이다.
+    const dir = await dirWithExtra('9999_cli_ok.sql', 'create table tmp_cli (id int);\n');
+    const { exitCode, stdout, stderr } = await runCli([`--dir=${dir}`]);
+    const { rows } = await sql<{ name: string }>`select name from schema_migrations order by name`.execute(getTestDb());
+    expect({ table: await regclass('public.tmp_cli'), applied: rows.map((row) => row.name) }).toEqual({
+      table: null,
+      applied: await migrationFiles(),
+    });
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(DIR_NEEDS_TEST);
+    expect(stdout + stderr).not.toContain(dir);
+  });
+
+  it('refuses --dir without --test before connecting', { timeout: 30_000 }, async () => {
+    const dir = await dirWithExtra('9999_cli_ok.sql', 'create table tmp_cli (id int);\n');
+    const { exitCode, stderr } = await runCli([`--dir=${dir}`], CLOSED_PORT_URL);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(DIR_NEEDS_TEST);
   });
 });

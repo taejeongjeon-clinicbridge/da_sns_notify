@@ -1,7 +1,7 @@
 // 순수 SQL 마이그레이션 실행기. Kysely 의 Migrator 는 TS 파일만 다뤄서 직접 쓴다.
 // pnpm db:migrate → DATABASE_URL, pnpm db:migrate:test(--test) → DATABASE_URL_TEST. 접속 주소는 찍지 않는다.
 // 실패하면 파일 이름·SQLSTATE·position 만 찍는다. Postgres 오류 글까지 보려면 운영자가 --verbose 를 붙인다.
-// --dir=<폴더> 는 db/migrations 대신 읽을 폴더다.
+// --dir=<폴더> 는 db/migrations 대신 읽을 폴더다. 임시 폴더로 시험하려는 것이라 --test 와 함께일 때만 받는다.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +147,7 @@ interface CliArgs {
 /**
  * --test, --verbose, --dir=<폴더> 만 받는다(pnpm 이 넘기는 -- 는 건너뛴다).
  * 모르는 인자는 값을 찍지 않고 던진다. --tset 같은 오타가 개발 DB 로 가지 않게 한다.
+ * --test 없는 --dir 도 던진다. 다른 폴더의 파일 이름이 DATABASE_URL 의 schema_migrations 에 적히면 다음 실행이 멈춘다.
  */
 function parseArgs(args: string[]): CliArgs {
   const parsed: CliArgs = { test: false, verbose: false, dir: undefined };
@@ -156,6 +157,9 @@ function parseArgs(args: string[]): CliArgs {
     else if (arg === '--verbose') parsed.verbose = true;
     else if (arg.startsWith('--dir=') && arg.length > '--dir='.length) parsed.dir = path.resolve(arg.slice('--dir='.length));
     else throw new MigrationError('인자는 --test, --verbose, --dir=<폴더> 만 받습니다.');
+  }
+  if (parsed.dir !== undefined && !parsed.test) {
+    throw new MigrationError('--dir=<폴더> 는 --test 와 함께일 때만 받습니다.');
   }
   return parsed;
 }
