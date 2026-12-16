@@ -104,19 +104,13 @@ async function readInput<I>(req: Request, seg: Segment, schema: z.ZodType<I> | n
   if (schema === null) return undefined as I;
   const raw = QUERY_METHODS.has(req.method)
     ? Object.fromEntries(new URL(req.url).searchParams)
-    : parseJsonObject(await req.text());
-  const parsed = schema.safeParse({ ...raw, ...(await seg.params) });
-  if (parsed.success) return parsed.data;
-
-  const fields = new Map<string, string>();
-  for (const issue of parsed.error.issues) {
-    const key = issue.path.join('.') || '_';
-    if (!fields.has(key)) fields.set(key, issue.message);
-  }
-  throw appError('VALIDATION', undefined, Object.fromEntries(fields));
+    : await readJsonObject(req);
+  return parseInput(schema, { ...raw, ...(await seg.params) });
 }
 
-function parseJsonObject(text: string): object {
+/** 본문을 JSON 객체로 읽는다. JSON 이 아니거나 객체가 아니면 VALIDATION. 안의 모양은 parseInput 이 본다. */
+export async function readJsonObject(req: Request): Promise<object> {
+  const text = await req.text();
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -125,6 +119,19 @@ function parseJsonObject(text: string): object {
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw appError('VALIDATION');
   return value;
+}
+
+/** 틀리면 항목마다 첫 글을 fields 에 모아 VALIDATION 으로 던진다. 키는 path 를 점으로 이은 것, path 가 없으면(모르는 키) `_`. */
+export function parseInput<I>(schema: z.ZodType<I>, raw: unknown): I {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+
+  const fields = new Map<string, string>();
+  for (const issue of parsed.error.issues) {
+    const key = issue.path.join('.') || '_';
+    if (!fields.has(key)) fields.set(key, issue.message);
+  }
+  throw appError('VALIDATION', undefined, Object.fromEntries(fields));
 }
 
 /** Cache-Control 이 없으면 no-store 를 단다. Response.redirect 처럼 헤더가 잠긴 응답은 새로 만든다. */

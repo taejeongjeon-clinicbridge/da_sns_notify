@@ -1,17 +1,41 @@
 // 익스텐션 로그인 쪽 경로의 본문(구조 문서 4-2, 5-1). 경로 파일은 이것을 publicRoute 로 감싸기만 한다.
 // 익스텐션은 launchWebAuthFlow 로 start 를 열고 redirect_uri(https://<확장 ID>.chromiumapp.org/auth)에서 code 를 받는다.
 // 보내는 곳은 언제나 EXT_REDIRECT_URIS 에 글자 그대로 있는 주소다. 로컬이든 중계든 이 검사를 지난다.
-// code·state·code_challenge 는 로그에 넣지 않고, CORS 헤더를 달지 않는다.
+// 그 code 를 service worker 가 token 으로 바꾸고, refresh 로 이어 쓰고, logout 으로 끝낸다. 이 셋은 JSON 만 주고받는다:
+// 쿠키를 쓰지 않으므로 Origin 을 보지 않는다.
+// code·state·code_challenge·토큰은 로그에 넣지 않고, CORS 헤더를 달지 않는다.
 
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { clearFlowCookie, EXT_COOKIE, readCookie, setFlowCookie } from '@/lib/auth/cookies';
-import { issueLocalCode, loadLocalSigner, type LocalSigner } from '@/lib/auth/dev-token';
+import {
+  issueLocalCode,
+  issueLocalTokens,
+  loadLocalSigner,
+  redeemLocalCode,
+  refreshLocalTokens,
+  type LocalSigner,
+} from '@/lib/auth/dev-token';
 import { identityFromToken } from '@/lib/auth/identity';
-import { buildAuthorizeUrl, extRelayRedirectUri, type FetchLike } from '@/lib/auth/oauth';
-import { isLocalAuthEnabled, loadAppConfig, loadAuthConfig, type AppConfig, type AuthConfig } from '@/lib/config';
+import {
+  buildAuthorizeUrl,
+  exchangeCode,
+  extRelayRedirectUri,
+  refreshTokens,
+  revokeRefreshToken,
+  type FetchLike,
+  type TokenSet,
+} from '@/lib/auth/oauth';
+import {
+  isLocalAuthEnabled,
+  loadAppConfig,
+  loadAuthConfig,
+  LOCAL_EXT_CLIENT_ID,
+  type AppConfig,
+  type AuthConfig,
+} from '@/lib/config';
 import { appError, toErrorBody } from './errors';
-import { assertSameOrigin, type RouteFn } from './http';
+import { assertSameOrigin, parseInput, readJsonObject, type RouteFn } from './http';
 
 export interface ExtAuthDeps {
   authConfig: () => AuthConfig;
@@ -20,7 +44,7 @@ export interface ExtAuthDeps {
   localSigner: () => LocalSigner;
   /** Cognito 호출. 없으면 oauth.ts 의 기본값. */
   fetchImpl?: FetchLike;
-  /** token 이 토큰을 돌려주기 전에 부른다(Task 13). 받을 수 없는 사람이면 던진다. */
+  /** token 이 토큰을 돌려주기 전에 부른다. 받을 수 없는 사람이면 던진다. */
   checkIdentity: (idToken: string) => Promise<void>;
   now: () => Date;
 }
@@ -28,6 +52,9 @@ export interface ExtAuth {
   start: RouteFn;
   startLocalSubmit: RouteFn;
   callback: RouteFn;
+  token: RouteFn;
+  refresh: RouteFn;
+  logout: RouteFn;
 }
 
 // 경로 파일이 import 될 때 만들어진다. 설정과 키는 요청이 올 때 읽는다.
@@ -46,12 +73,13 @@ const START_PATH = '/api/auth/extension/start';
 const LOCAL_LOGIN_TITLE = '로컬 개발용 로그인 (익스텐션)';
 
 const BAD_FORMAT = '형식이 올바르지 않습니다.';
+const URI_NOT_ALLOWED = '허용하지 않은 주소입니다.';
 const State = z.string(BAD_FORMAT).regex(/^[A-Za-z0-9_-]{16,128}$/, BAD_FORMAT);
 
 /** start 의 쿼리와 로컬 폼이 함께 쓰는 값. 주소는 앞부분이 아니라 글자 전체가 목록의 것과 같아야 한다. */
 const startParams = (app: AppConfig) =>
   z.object({
-    redirect_uri: z.string(BAD_FORMAT).refine((uri) => app.extRedirectUris.includes(uri), '허용하지 않은 주소입니다.'),
+    redirect_uri: z.string(BAD_FORMAT).refine((uri) => app.extRedirectUris.includes(uri), URI_NOT_ALLOWED),
     code_challenge: z.string(BAD_FORMAT).regex(/^[A-Za-z0-9_-]{43}$/, BAD_FORMAT),
     state: State,
   });
@@ -69,15 +97,38 @@ const localForm = (app: AppConfig) =>
 const RelayFlow = z.object({ state: State, redirectUri: z.string() });
 type RelayFlow = z.infer<typeof RelayFlow>;
 
+const TokenBody = z.strictObject({
+  code: z.string(BAD_FORMAT).min(1, BAD_FORMAT).max(4096, BAD_FORMAT),
+  codeVerifier: z.string(BAD_FORMAT).regex(/^[A-Za-z0-9._~-]{43,128}$/, BAD_FORMAT),
+  redirectUri: z.string(BAD_FORMAT),
+});
+type TokenBody = z.infer<typeof TokenBody>;
+
+/** refresh 와 logout 이 함께 쓴다. */
+const RefreshTokenBody = z.strictObject({
+  refreshToken: z.string(BAD_FORMAT).min(1, BAD_FORMAT).max(8192, BAD_FORMAT),
+});
+
 export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
   const d: ExtAuthDeps = { ...defaultDeps, ...deps };
+
+  async function redeemCode(cfg: AuthConfig, app: AppConfig, body: TokenBody): Promise<TokenSet> {
+    if (cfg.mode === 'local') {
+      const signer = d.localSigner();
+      const profile = await redeemLocalCode(signer, body);
+      return issueLocalTokens(signer, { audience: LOCAL_EXT_CLIENT_ID, profile, now: d.now() });
+    }
+    // start 가 Cognito 에 보낸 주소와 같아야 한다.
+    const redirectUri = app.extAuthRelay ? extRelayRedirectUri(app.appOrigin) : body.redirectUri;
+    return exchangeCode(cfg, { ...body, client: 'ext', redirectUri }, d.fetchImpl);
+  }
 
   return {
     /** Cognito 로 보낸다. 로컬이면 같은 주소가 개발용 로그인 칸을 보여 준다. */
     async start(req) {
       const cfg = d.authConfig();
       const app = d.appConfig();
-      const params = parse(startParams(app), new URL(req.url).searchParams);
+      const params = parseInput(startParams(app), Object.fromEntries(new URL(req.url).searchParams));
 
       if (cfg.mode === 'local') return localLoginPage(app, params);
 
@@ -101,7 +152,7 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       const app = d.appConfig();
       assertSameOrigin(req, app.appOrigin);
 
-      const form = parse(localForm(app), new URLSearchParams(await req.text()));
+      const form = parseInput(localForm(app), Object.fromEntries(new URLSearchParams(await req.text())));
       const code = issueLocalCode(d.localSigner(), {
         profile: { email: form.email, name: null, emailVerified: true, groups: form.role === 'admin' ? ['admin'] : [] },
         redirectUri: form.redirect_uri,
@@ -127,6 +178,41 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       const res = NextResponse.redirect(target, 302);
       clearFlowCookie(res, EXT_COOKIE);
       return res;
+    },
+
+    /** 받을 수 없는 사람(회사 밖 이메일 등)이면 토큰을 돌려주지 않는다. */
+    async token(req) {
+      const cfg = d.authConfig();
+      const body = parseInput(TokenBody, await readJsonObject(req));
+      const app = d.appConfig();
+      if (!app.extRedirectUris.includes(body.redirectUri)) {
+        throw appError('VALIDATION', undefined, { redirectUri: URI_NOT_ALLOWED });
+      }
+
+      const { idToken, refreshToken, expiresIn } = await redeemCode(cfg, app, body);
+      if (refreshToken === undefined) throw appError('INTERNAL');
+      await d.checkIdentity(idToken);
+      return NextResponse.json({ idToken, refreshToken, expiresIn });
+    },
+
+    /** 웹의 갱신 토큰은 받지 않는다(client 와 aud 가 다르다). */
+    async refresh(req) {
+      const cfg = d.authConfig();
+      const { refreshToken } = parseInput(RefreshTokenBody, await readJsonObject(req));
+      const renewed: TokenSet =
+        cfg.mode === 'local'
+          ? await refreshLocalTokens(d.localSigner(), { refreshToken, audience: LOCAL_EXT_CLIENT_ID, now: d.now() })
+          : await refreshTokens(cfg, { client: 'ext', refreshToken }, d.fetchImpl);
+      // 새 갱신 토큰은 회전이 켜졌을 때만 온다. 없으면 키도 없다.
+      return NextResponse.json(renewed);
+    },
+
+    async logout(req) {
+      const cfg = d.authConfig();
+      const { refreshToken } = parseInput(RefreshTokenBody, await readJsonObject(req));
+      // 시도만 한다: 폐기가 실패해도 revokeRefreshToken 은 던지지 않는다.
+      if (cfg.mode === 'cognito') await revokeRefreshToken(cfg, { client: 'ext', refreshToken }, d.fetchImpl);
+      return new NextResponse(null, { status: 204 });
     },
   };
 }
@@ -163,14 +249,6 @@ function withQuery(redirectUri: string, params: Record<string, string>): URL {
   const url = new URL(redirectUri);
   for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
   return url;
-}
-
-/** 어긋난 이름을 모두 fields 에 모아 VALIDATION 으로 던진다. 모르는 이름은 `_`. */
-function parse<T>(schema: z.ZodType<T>, params: URLSearchParams): T {
-  const parsed = schema.safeParse(Object.fromEntries(params));
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.map((issue) => [issue.path.join('.') || '_', issue.message]);
-  throw appError('VALIDATION', undefined, Object.fromEntries(fields));
 }
 
 function localLoginPage(app: AppConfig, params: StartParams): NextResponse {

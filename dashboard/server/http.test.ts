@@ -4,7 +4,15 @@ import type { Db } from '@/db/client';
 import type { Identity } from '@/lib/auth/identity';
 import { createLogger } from '@/lib/log';
 import { AppError, appError } from './errors';
-import { assertSameOrigin, createRouteKit, EMPTY_SEGMENT, type Ctx, type RouteDeps } from './http';
+import {
+  assertSameOrigin,
+  createRouteKit,
+  EMPTY_SEGMENT,
+  parseInput,
+  readJsonObject,
+  type Ctx,
+  type RouteDeps,
+} from './http';
 
 const APP_ORIGIN = 'http://localhost:3000';
 const API_URL = `${APP_ORIGIN}/api/x`;
@@ -274,6 +282,39 @@ describe('route: 입력', () => {
 
     expect(res.status).toBe(200);
     expect(req.bodyUsed).toBe(false);
+  });
+});
+
+// publicRoute 의 핸들러가 본문을 읽을 때 route() 와 같은 규칙을 쓴다.
+describe('readJsonObject, parseInput', () => {
+  it('JSON 객체를 그대로 돌려준다', async () => {
+    expect(await readJsonObject(post({ a: 1, b: { c: [2] } }))).toEqual({ a: 1, b: { c: [2] } });
+  });
+
+  it.each(['{"count":', '', '[1]', 'null', '"x"', '1'])('객체가 아닌 본문 %j → VALIDATION', async (body) => {
+    const read = readJsonObject(request('POST', { body }));
+
+    await expect(read).rejects.toBeInstanceOf(AppError);
+    await expect(read).rejects.toMatchObject({ code: 'VALIDATION', fields: undefined });
+  });
+
+  it('맞으면 schema 가 바꾼 값을 돌려준다', () => {
+    const schema = z.strictObject({ role: z.enum(['counselor', 'admin']).default('counselor') });
+    expect(parseInput(schema, {})).toEqual({ role: 'counselor' });
+  });
+
+  it('틀리면 VALIDATION 이고 fields 에 항목마다 첫 글만 있다. 모르는 키는 `_`', () => {
+    const schema = z.strictObject({ name: z.string().min(3, '첫째').regex(/^[a-z]+$/, '둘째'), n: z.number('숫자') });
+
+    let thrown: unknown;
+    try {
+      parseInput(schema, { name: '1', n: 'x', extra: 1 });
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(AppError);
+    expect(thrown).toMatchObject({ code: 'VALIDATION', fields: { name: '첫째', n: '숫자', _: expect.any(String) } });
   });
 });
 
