@@ -27,6 +27,14 @@ describe('kstDateOf', () => {
   it('4. Invalid Date 는 RangeError', () => {
     expect(() => kstDateOf(new Date(NaN))).toThrow(RangeError);
   });
+
+  it('KST 23:59:59.999 도 그날이다', () => {
+    expect(kstDateOf(new Date('2026-12-15T14:59:59.999Z'))).toBe('2026-12-15');
+  });
+
+  it('KST 로 옮겨 Date 범위를 넘으면 RangeError', () => {
+    expect(() => kstDateOf(new Date(8.64e15))).toThrow(RangeError);
+  });
 });
 
 describe('kstStartOf', () => {
@@ -44,6 +52,11 @@ describe('kstStartOf', () => {
     for (const d of ['2026-01-01', '2026-12-31', '2028-02-29']) {
       expect(kstDateOf(kstStartOf(d))).toBe(d);
     }
+  });
+
+  it('0000–0099년도 실제 날짜로 읽는다', () => {
+    expect(() => kstStartOf('0099-12-31')).not.toThrow();
+    expect(kstDateOf(kstStartOf('0001-01-01'))).toBe('0001-01-01');
   });
 });
 
@@ -79,6 +92,11 @@ describe('addDays', () => {
     expect(() => addDays('2026-12-16', Infinity)).toThrow(RangeError);
     expect(() => addDays('2026-02-30', 1)).toThrow(RangeError);
   });
+
+  it('결과는 0000–9999년이다', () => {
+    expect(addDays('0100-01-01', -1)).toBe('0099-12-31');
+    expect(() => addDays('9999-12-31', 1)).toThrow(RangeError);
+  });
 });
 
 describe('kstHourOf', () => {
@@ -88,8 +106,9 @@ describe('kstHourOf', () => {
     expect(kstHourOf(new Date('2026-12-16T05:00:00.000Z'))).toBe(14);
   });
 
-  it('Invalid Date 는 RangeError', () => {
+  it('Invalid Date 와 KST 로 옮겨 Date 범위를 넘는 순간은 RangeError', () => {
     expect(() => kstHourOf(new Date(NaN))).toThrow(RangeError);
+    expect(() => kstHourOf(new Date(8.64e15))).toThrow(RangeError);
   });
 });
 
@@ -114,6 +133,10 @@ describe('ageOn', () => {
     expect(ageOn('2000-02-29', '2026-03-01')).toBe(26);
     expect(ageOn('2026-12-16', '2026-12-16')).toBe(0);
     expect(() => ageOn('2027-01-01', '2026-12-16')).toThrow(RangeError);
+  });
+
+  it('1970년 이전 생년월일', () => {
+    expect(ageOn('1955-03-10', '2026-03-09')).toBe(70);
   });
 
   it('없는 날짜는 RangeError', () => {

@@ -19,14 +19,14 @@ function instantMs(i: Date): number {
 }
 
 // 날짜 글자를 읽고, 실제로 있는 날짜인지 UTC getter 로 되읽어 확인한다.
-// Date.UTC 는 0–99년을 19xx년으로 바꾸므로 0000–0099년도 여기서 걸린다.
+// Date.UTC 는 0–99년을 19xx년으로 바꾸므로 setUTCFullYear 로 만든다(0000–9999년을 그대로 읽는다).
 function parseDate(date: string): Ymd & { utcMs: number } {
   const match = DATE_RE.exec(date);
   if (!match) throw new RangeError('Invalid date');
   const y = Number(match[1]);
   const m = Number(match[2]);
   const d = Number(match[3]);
-  const utcMs = Date.UTC(y, m - 1, d);
+  const utcMs = new Date(0).setUTCFullYear(y, m - 1, d);
   const back = new Date(utcMs);
   if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) {
     throw new RangeError('Invalid date');
