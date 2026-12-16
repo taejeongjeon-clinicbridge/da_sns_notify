@@ -1,0 +1,66 @@
+// 인입 표에 저장하는 곳(구조 문서 3.1, 5-2). 같은 인입이 여러 브라우저에서 동시에, 여러 번 온다.
+// 함수 하나가 문 하나다. 먼저 읽어 보고 넣으면 그 사이에 다른 요청이 끼어든다.
+// DB 오류는 그대로 던진다.
+import { sql } from 'kysely';
+import type { Channel, NamedKey } from '../../domain/inbound';
+import type { Db } from '../client';
+
+export type SaveResult = 'accepted' | 'duplicate';
+
+export interface SaveNamedInput extends NamedKey {
+  at: Date;
+  reportedBy: string;
+}
+
+/** 이름 있는 인입. 같은 열쇠가 다시 오면 더 이른 시각만 남기고 처음 알린 사람은 바꾸지 않는다. */
+export async function saveNamed(db: Db, input: SaveNamedInput): Promise<SaveResult> {
+  const row = await db
+    .insertInto('inbound_named')
+    .values({
+      kst_date: input.kstDate,
+      asset_id: input.assetId,
+      channel: input.channel,
+      sender_name: input.name,
+      first_detected_at: input.at,
+      reported_by: input.reportedBy,
+    })
+    .onConflict((oc) =>
+      oc
+        .columns(['kst_date', 'asset_id', 'channel', 'sender_name'])
+        .doUpdateSet((eb) => ({ first_detected_at: eb.ref('excluded.first_detected_at') }))
+        .whereRef('inbound_named.first_detected_at', '>', 'excluded.first_detected_at'),
+    )
+    // xmax 가 0 이면 지금 넣은 행이고, 아니면 시각을 고친 행이다. 고칠 것이 없는 충돌은 행을 돌려주지 않는다.
+    .returning(sql<boolean>`xmax = 0`.as('inserted'))
+    .executeTakeFirst();
+  return row?.inserted ? 'accepted' : 'duplicate';
+}
+
+export interface SaveUnnamedInput {
+  clientId: string;
+  kstDate: string;
+  assetId: string;
+  channel: Channel;
+  count: number;
+  at: Date;
+  reportedBy: string;
+}
+
+/** 이름 미확인 인입. 같은 clientId 가 다시 오면 처음 값을 그대로 둔다. */
+export async function saveUnnamed(db: Db, input: SaveUnnamedInput): Promise<SaveResult> {
+  const row = await db
+    .insertInto('inbound_unnamed')
+    .values({
+      client_id: input.clientId,
+      kst_date: input.kstDate,
+      asset_id: input.assetId,
+      channel: input.channel,
+      count: input.count,
+      detected_at: input.at,
+      reported_by: input.reportedBy,
+    })
+    .onConflict((oc) => oc.column('client_id').doNothing())
+    .returning('id')
+    .executeTakeFirst();
+  return row ? 'accepted' : 'duplicate';
+}
