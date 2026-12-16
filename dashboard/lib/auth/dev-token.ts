@@ -1,5 +1,7 @@
 // 로컬 개발용 토큰을 만드는 유일한 모듈(구조 문서 4-3).
-// 토큰을 만드는 것은 isLocalAuthEnabled() 일 때 loadLocalSigner 가 돌려준 서명자로만 한다.
+// 서명자를 읽는 loadLocalSigner 와 토큰을 만드는 issueLocalTokens·refreshLocalTokens 는 저마다 requireLocalAuth 로
+// 시작한다: 서명자를 손으로 만들어 넘겨도 로컬 인증이 꺼져 있으면 ConfigError 다.
+// generateDevKeyPair(pnpm dev:keys 가 쓴다)와 signDevJwt(위 함수들과 시험이 쓴다)에는 관문이 없다.
 // 검증은 여기서 하지 않는다: 로컬 ID 토큰도 운영과 같은 verifier.ts 를 지난다.
 // 키 글은 node:crypto 의 export·createPrivateKey 에만 맡기고 이 파일에 PEM 머리글을 적지 않는다(Task 14 check:prod).
 
@@ -10,6 +12,7 @@ import { SimpleJwksCache, assertIsJwks } from 'aws-jwt-verify/jwk';
 import type { JwtPayload } from 'aws-jwt-verify/jwt-model';
 import { ConfigError, isLocalAuthEnabled, type AuthConfig, type Env } from '@/lib/config';
 import { appError } from '@/server/errors';
+import { localNeverFetches } from './verifier';
 
 export const LOCAL_ID_TOKEN_TTL_SEC = 3600;
 export const LOCAL_REFRESH_TOKEN_TTL_SEC = 2592000; // 30일
@@ -57,10 +60,8 @@ export function devSubOf(email: string): string {
 
 /** 로컬 인증이 켜진 로컬 설정에서만 키 파일 두 개를 읽는다. 아니면 ConfigError. */
 export function loadLocalSigner(cfg: AuthConfig, env?: Env): LocalSigner {
-  // env 를 주지 않으면 isLocalAuthEnabled 가 lib/config.ts 안에서 process.env 를 읽는다.
-  if (cfg.mode !== 'local' || cfg.local === null || !isLocalAuthEnabled(env)) {
-    throw new ConfigError('AUTH_MODE: 로컬 토큰은 운영이 아닌 AUTH_MODE=local 에서만 만듭니다.');
-  }
+  requireLocalAuth(env);
+  if (cfg.mode !== 'local' || cfg.local === null) throw localAuthOff();
 
   let privateKeyPem: string;
   try {
@@ -88,11 +89,13 @@ export function loadLocalSigner(cfg: AuthConfig, env?: Env): LocalSigner {
   return { kid, privateKeyPem, jwks, issuer: cfg.issuer };
 }
 
-/** 시각은 p.now 에서만 얻는다. */
+/** 로컬 인증이 꺼져 있으면 ConfigError. 시각은 p.now 에서만 얻는다. */
 export function issueLocalTokens(
   signer: LocalSigner,
   p: { audience: string; profile: DevProfile; now: Date },
+  env?: Env,
 ): LocalTokens {
+  requireLocalAuth(env);
   const iat = epochSec(p.now);
   const person: Record<string, unknown> = {
     sub: devSubOf(p.profile.email),
@@ -118,13 +121,16 @@ export function issueLocalTokens(
 }
 
 /**
+ * 로컬 인증이 꺼져 있으면 토큰을 보기 전에 ConfigError(REFRESH_INVALID 로 바꾸지 않는다).
  * 갱신 토큰의 서명·iss·aud·만료·token_use 는 aws-jwt-verify 가 본다(만료는 실제 시계).
  * 어느 하나라도 어긋나면 REFRESH_INVALID. 새 ID 토큰의 시각만 p.now 에서 얻는다.
  */
 export async function refreshLocalTokens(
   signer: LocalSigner,
   p: { refreshToken: string; audience: string; now: Date },
+  env?: Env,
 ): Promise<{ idToken: string; expiresIn: number }> {
+  requireLocalAuth(env);
   const verifier = JwtVerifier.create(
     {
       issuer: signer.issuer,
@@ -134,7 +140,7 @@ export async function refreshLocalTokens(
       },
     },
     // 로컬은 JWKS 를 받으러 나가지 않는다: kid 가 없으면 이 fetcher 가 던진다.
-    { jwksCache: new SimpleJwksCache({ fetcher: { fetch: refuseJwksFetch } }) },
+    { jwksCache: new SimpleJwksCache({ fetcher: localNeverFetches }) },
   );
   const parsed = JSON.parse(JSON.stringify(signer.jwks));
   assertIsJwks(parsed);
@@ -162,6 +168,15 @@ export async function refreshLocalTokens(
   };
 }
 
+/** 로컬 토큰의 관문. env 를 주지 않으면 lib/config.ts 가 실제 환경을 읽는다. */
+function requireLocalAuth(env: Env | undefined): void {
+  if (!isLocalAuthEnabled(env)) throw localAuthOff();
+}
+
+function localAuthOff(): ConfigError {
+  return new ConfigError('AUTH_MODE: 로컬 토큰은 운영이 아닌 AUTH_MODE=local 에서만 만듭니다.');
+}
+
 function signIdToken(signer: LocalSigner, audience: string, person: Record<string, unknown>, iat: number): string {
   return signDevJwt(signer, {
     iss: signer.issuer,
@@ -172,10 +187,6 @@ function signIdToken(signer: LocalSigner, audience: string, person: Record<strin
     exp: iat + LOCAL_ID_TOKEN_TTL_SEC,
     jti: randomUUID(),
   });
-}
-
-async function refuseJwksFetch(): Promise<ArrayBuffer> {
-  throw new Error('로컬 발급자의 JWKS 는 네트워크로 받지 않습니다.');
 }
 
 function epochSec(date: Date): number {

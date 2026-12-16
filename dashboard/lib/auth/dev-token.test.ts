@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfigError, type AuthConfig } from '@/lib/config';
+import { ConfigError, type AuthConfig, type Env } from '@/lib/config';
 import { AppError } from '@/server/errors';
 import {
   LOCAL_ID_TOKEN_TTL_SEC,
@@ -90,7 +90,7 @@ describe('generateDevKeyPair / signDevJwt', () => {
 
 describe('issueLocalTokens', () => {
   it('12. issues an ID token that the shared verifier accepts', async () => {
-    const tokens = issueLocalTokens(signer, { audience: 'local-ext', profile, now: new Date() });
+    const tokens = issueLocalTokens(signer, { audience: 'local-ext', profile, now: new Date() }, LOCAL_ENV);
     expect(tokens.expiresIn).toBe(LOCAL_ID_TOKEN_TTL_SEC);
     expect(LOCAL_ID_TOKEN_TTL_SEC).toBe(3600);
 
@@ -109,7 +109,7 @@ describe('issueLocalTokens', () => {
 
   it('takes the times from p.now only and sets both lifetimes', () => {
     const now = new Date('2026-12-16T03:04:05.987Z');
-    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now });
+    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now }, LOCAL_ENV);
     const iat = Math.floor(now.getTime() / 1000);
 
     const id = decodePart(tokens.idToken, 1);
@@ -134,11 +134,15 @@ describe('issueLocalTokens', () => {
   });
 
   it('leaves out name when null and cognito:groups when empty', () => {
-    const tokens = issueLocalTokens(signer, {
-      audience: 'local-web',
-      profile: { email: 'a@b.co', name: null, emailVerified: false, groups: [] },
-      now: new Date(),
-    });
+    const tokens = issueLocalTokens(
+      signer,
+      {
+        audience: 'local-web',
+        profile: { email: 'a@b.co', name: null, emailVerified: false, groups: [] },
+        now: new Date(),
+      },
+      LOCAL_ENV,
+    );
     for (const jwt of [tokens.idToken, tokens.refreshToken]) {
       const payload = decodePart(jwt, 1);
       expect(payload).not.toHaveProperty('name');
@@ -148,7 +152,7 @@ describe('issueLocalTokens', () => {
   });
 
   it('13. the refresh token cannot be used as an ID token', async () => {
-    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now: new Date() });
+    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now: new Date() }, LOCAL_ENV);
     const err = await verify(tokens.refreshToken).then(
       () => new Error('resolved, expected a rejection'),
       (e: unknown) => e,
@@ -160,14 +164,14 @@ describe('issueLocalTokens', () => {
 
 describe('refreshLocalTokens', () => {
   it('14. issues a new ID token for the same person and audience', async () => {
-    const first = issueLocalTokens(signer, { audience: 'local-web', profile, now: new Date() });
+    const first = issueLocalTokens(signer, { audience: 'local-web', profile, now: new Date() }, LOCAL_ENV);
     const firstClaims = await verify(first.idToken);
 
-    const refreshed = await refreshLocalTokens(signer, {
-      refreshToken: first.refreshToken,
-      audience: 'local-web',
-      now: new Date(),
-    });
+    const refreshed = await refreshLocalTokens(
+      signer,
+      { refreshToken: first.refreshToken, audience: 'local-web', now: new Date() },
+      LOCAL_ENV,
+    );
     expect(refreshed.expiresIn).toBe(3600);
     expect(refreshed.idToken).not.toBe(first.idToken);
 
@@ -183,20 +187,22 @@ describe('refreshLocalTokens', () => {
 
   it('15. rejects anything that is not our own unexpired refresh token for that audience', async () => {
     const now = new Date();
-    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now });
+    const tokens = issueLocalTokens(signer, { audience: 'local-web', profile, now }, LOCAL_ENV);
     const refresh = (refreshToken: string, audience = 'local-web') =>
-      refreshLocalTokens(signer, { refreshToken, audience, now });
+      refreshLocalTokens(signer, { refreshToken, audience, now }, LOCAL_ENV);
+    const refreshTokenOf = (by: LocalSigner, at: Date) =>
+      issueLocalTokens(by, { audience: 'local-web', profile, now: at }, LOCAL_ENV).refreshToken;
 
     await expectRefreshInvalid(refresh(tokens.idToken));
     await expectRefreshInvalid(refresh(tokens.refreshToken, 'local-ext'));
 
     const sameKid: LocalSigner = { ...generateDevKeyPair(signer.kid), issuer: LOCAL_ISSUER };
-    await expectRefreshInvalid(refresh(issueLocalTokens(sameKid, { audience: 'local-web', profile, now }).refreshToken));
+    await expectRefreshInvalid(refresh(refreshTokenOf(sameKid, now)));
     const otherKid: LocalSigner = { ...generateDevKeyPair(), issuer: LOCAL_ISSUER };
-    await expectRefreshInvalid(refresh(issueLocalTokens(otherKid, { audience: 'local-web', profile, now }).refreshToken));
+    await expectRefreshInvalid(refresh(refreshTokenOf(otherKid, now)));
 
     const monthAgo = new Date(now.getTime() - 31 * 24 * 3600 * 1000);
-    await expectRefreshInvalid(refresh(issueLocalTokens(signer, { audience: 'local-web', profile, now: monthAgo }).refreshToken));
+    await expectRefreshInvalid(refresh(refreshTokenOf(signer, monthAgo)));
 
     await expectRefreshInvalid(refresh('garbage'));
     await expectRefreshInvalid(refresh(''));
@@ -215,13 +221,73 @@ describe('refreshLocalTokens', () => {
       exp: iat + 600,
     };
     const refresh = (payload: Record<string, unknown>) =>
-      refreshLocalTokens(signer, { refreshToken: signDevJwt(signer, payload), audience: 'local-web', now: new Date() });
+      refreshLocalTokens(
+        signer,
+        { refreshToken: signDevJwt(signer, payload), audience: 'local-web', now: new Date() },
+        LOCAL_ENV,
+      );
 
     await expect(refresh(base)).resolves.toMatchObject({ expiresIn: 3600 });
     await expectRefreshInvalid(refresh({ ...base, iss: 'https://evil.example' }));
     await expectRefreshInvalid(refresh({ ...base, exp: undefined }));
     await expectRefreshInvalid(refresh({ ...base, sub: undefined }));
     await expectRefreshInvalid(refresh({ ...base, email: undefined }));
+  });
+});
+
+// 서명자를 loadLocalSigner 없이 손으로 만들어도(위의 signer) 운영과 cognito 에서는 토큰이 나오지 않는다.
+describe('issueLocalTokens / refreshLocalTokens gate', () => {
+  const issue = (env?: Env) => issueLocalTokens(signer, { audience: 'local-web', profile, now: new Date() }, env);
+  // 갱신 토큰은 로컬에서 만든 멀쩡한 것이다: 아래 거절은 토큰이 아니라 관문에서 나온다.
+  const refresh = (env?: Env) =>
+    refreshLocalTokens(
+      signer,
+      { refreshToken: issue(LOCAL_ENV).refreshToken, audience: 'local-web', now: new Date() },
+      env,
+    );
+
+  async function expectGated(env?: Env): Promise<void> {
+    expect(() => issue(env)).toThrow(ConfigError);
+    expect(() => issue(env)).toThrow(/AUTH_MODE/);
+    // ConfigError 그대로다. REFRESH_INVALID(AppError)로 바뀌지 않는다.
+    await expect(refresh(env)).rejects.toThrow(ConfigError);
+    await expect(refresh(env)).rejects.toThrow(/AUTH_MODE/);
+  }
+
+  it.each([
+    ['production with AUTH_MODE=local', { NODE_ENV: 'production', AUTH_MODE: 'local' }],
+    ['production with AUTH_MODE=cognito', { NODE_ENV: 'production', AUTH_MODE: 'cognito' }],
+    ['development with AUTH_MODE=cognito', { NODE_ENV: 'development', AUTH_MODE: 'cognito' }],
+    ['no AUTH_MODE', {}],
+  ])('throws ConfigError for a hand-made signer: %s', async (_name, env) => {
+    await expectGated(env);
+  });
+
+  it('checks the gate before the refresh token', async () => {
+    const garbage = refreshLocalTokens(
+      signer,
+      { refreshToken: 'garbage', audience: 'local-web', now: new Date() },
+      { NODE_ENV: 'production', AUTH_MODE: 'local' },
+    );
+    await expect(garbage).rejects.toThrow(ConfigError);
+  });
+
+  it('reads the real environment when env is omitted', async () => {
+    try {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('AUTH_MODE', 'local');
+      await expectGated();
+
+      vi.stubEnv('NODE_ENV', 'development');
+      vi.stubEnv('AUTH_MODE', 'cognito');
+      await expectGated();
+
+      vi.stubEnv('AUTH_MODE', 'local');
+      expect(issue().expiresIn).toBe(3600);
+      await expect(refresh()).resolves.toMatchObject({ expiresIn: 3600 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -282,7 +348,7 @@ describe('loadLocalSigner', () => {
       expect(loaded.kid).toBe(pair.kid);
       expect(loaded.jwks).toEqual(pair.jwks);
 
-      const tokens = issueLocalTokens(loaded, { audience: 'local-web', profile, now: new Date() });
+      const tokens = issueLocalTokens(loaded, { audience: 'local-web', profile, now: new Date() }, LOCAL_ENV);
       const claims = await createVerifier(cfg)(tokens.idToken);
       expect(claims.email).toBe(profile.email);
 

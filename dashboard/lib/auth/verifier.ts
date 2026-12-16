@@ -33,7 +33,8 @@ export interface JwksFetcher {
   fetch(uri: string): Promise<ArrayBuffer>;
 }
 
-const localNeverFetches: JwksFetcher = {
+/** 항상 던지는 fetcher. 로컬 발급자의 토큰을 보는 곳(여기와 dev-token.ts)은 모두 이것을 쓴다. */
+export const localNeverFetches: JwksFetcher = {
   fetch: async () => {
     throw new Error('로컬 발급자의 JWKS 는 네트워크로 받지 않습니다.');
   },
