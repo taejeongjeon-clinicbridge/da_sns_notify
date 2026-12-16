@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import { DevLoginForm } from '@/components/dev-login-form';
 import { Button } from '@/components/ui/button';
 import { isLocalAuthEnabled, loadAppConfig } from '@/lib/config';
 import { safeNextPath } from '@/server/auth-web';
 import { loginErrorMessage } from './messages';
+
+export const metadata: Metadata = { title: '로그인' };
 
 type QueryValue = string | string[] | undefined;
 

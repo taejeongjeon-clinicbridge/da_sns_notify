@@ -1,3 +1,7 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { title: '예약 관리' };
+
 export default function ReservationsPage() {
   return (
     <>

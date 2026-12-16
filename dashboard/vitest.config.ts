@@ -5,6 +5,8 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, '.') },
   },
+  // tsconfig 의 jsx 는 Next 용 'preserve' 라 이것이 없으면 .tsx 시험을 읽지 못한다.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
     globals: false,

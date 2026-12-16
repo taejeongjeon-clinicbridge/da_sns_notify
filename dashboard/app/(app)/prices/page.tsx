@@ -1,3 +1,7 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { title: '가격표' };
+
 export default function PricesPage() {
   return (
     <>
