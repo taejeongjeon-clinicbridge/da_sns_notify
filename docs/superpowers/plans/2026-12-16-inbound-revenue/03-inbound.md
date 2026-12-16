@@ -301,7 +301,7 @@ create table inbound_unnamed (
   reported_by uuid not null references users(id),
   created_at timestamptz not null default now()
 );
-create index on inbound_unnamed (asset_id, kst_date);
+create index on inbound_unnamed (kst_date);
 create table detection_heartbeats (
   id bigint generated always as identity primary key,
   asset_id text not null,
@@ -310,7 +310,7 @@ create table detection_heartbeats (
   wa_open boolean not null,
   reported_by uuid not null references users(id)
 );
-create index on detection_heartbeats (asset_id, received_at);
+create index on detection_heartbeats (received_at);
 ```
 
 ```ts
@@ -349,7 +349,7 @@ export async function makeCtx(overrides?: Partial<Omit<Identity, 'userId'>> & { 
 1. 새 이름 → `'accepted'`, 행 하나: `{ id: 1, kst_date: '2026-12-16', asset_id: '123', channel: 'instagram_direct', sender_name: 'Emily Carter', first_detected_at: 그 시각, reported_by: me, created_at: expect.any(Date) }`.
 2. 같은 열쇠를 다시: `07:00Z`에 `other`가 → `'duplicate'`, 행은 `05:00Z`·`me` 그대로 · `03:00Z`에 `other`가 → `'duplicate'`, 행은 `03:00Z`·`me` · `03:00Z`로 또 → `'duplicate'`.
 3. 열쇠의 네 부분: 기본, `kstDate: '2026-12-17'`, `channel: 'wec'`, `assetId: '999'`, `name: 'emily carter'`가 모두 `'accepted'`, 행 5개.
-4. 같은 저장 네 개를 `Promise.all`로 → `'accepted'`가 정확히 하나, 행 하나.
+4. 접속 넷을 먼저 열어 둔 뒤(`pg_sleep(0.05)` 넷을 `Promise.all`로) 같은 저장 네 개를 `Promise.all`로 → `'accepted'`가 정확히 하나, 행 하나.
 5. `saveUnnamed`: `'accepted'` → 같은 `clientId`에 `count: 9, kstDate: '2026-12-17'` → `'duplicate'`이고 원래 값(`2`, `'2026-12-16'`) 그대로 → 다른 `clientId '00000000-0000-4000-8000-000000000001'` → `'accepted'`.
 6. 표의 제약(오류의 `code`): 이름 `''`과 201자, `channel: 'messenger'`, `count` 501과 0 → 모두 `'23514'` · 이름 `'a\u0000b'` → `'22021'` · `reportedBy '00000000-0000-4000-8000-000000000009'` → `'23503'`.
 7. KST 날짜가 DB의 계산과 같다: `2026-12-15T14:59:59.999Z`, `2026-12-15T15:00:00.000Z`, `2026-12-16T14:59:00.000Z`를 `kstDateOf`로 저장한 뒤 `select kst_date = (first_detected_at at time zone 'Asia/Seoul')::date as same from inbound_named`이 셋 다 `true`.

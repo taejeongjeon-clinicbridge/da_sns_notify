@@ -177,14 +177,14 @@ create table inbound_unnamed (                 -- 이름 미확인 인입
   detected_at timestamptz not null,
   reported_by uuid not null references users(id), created_at timestamptz not null default now()
 );
-create index on inbound_unnamed (asset_id, kst_date);
+create index on inbound_unnamed (kst_date);
 create table detection_heartbeats (            -- 감지 신호. 시각은 서버가 받은 시각(ctx.now)
   id bigint generated always as identity primary key,
   asset_id text not null, received_at timestamptz not null,
   ig_open boolean not null, wa_open boolean not null,
   reported_by uuid not null references users(id)
 );
-create index on detection_heartbeats (asset_id, received_at);
+create index on detection_heartbeats (received_at);
 
 -- 0003_reservations.sql (4단계)
 create table reservations (
