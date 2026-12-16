@@ -111,4 +111,6 @@ test('options page: expired notice, login row, first visibility and styles', () 
   assert.ok(!isHidden('acct-out'));
   assert.ok(tagOf('btn-login').includes('class="btn pri lg gbtn"'));
   ['.acct {', '.gbtn {', '.btn.lg {'].forEach((rule) => assert.ok(css.includes(rule), rule));
+  // 좁은 창에서 메뉴 줄이 안에서만 가로로 밀린다. 둘 중 하나라도 빠지면 페이지 전체가 넓어진다.
+  ['nav { min-width: 0; }', 'nav .badge { position: relative; }'].forEach((rule) => assert.ok(css.includes(rule), rule));
 });

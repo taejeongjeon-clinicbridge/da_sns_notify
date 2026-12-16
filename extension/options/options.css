@@ -53,6 +53,9 @@ nav button:hover { background: var(--btn); }
 nav button[aria-current="page"] { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
 nav button[aria-current="page"] svg { color: var(--blue); }
 nav .badge { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--err); flex: none; }
+/* 좁은 창에서 메뉴 줄이 페이지를 넓히지 않고 안에서 가로로 밀리게 한다. 배지의 숨은 글(.vh)도 그 안에 가둔다. */
+nav { min-width: 0; }
+nav .badge { position: relative; }
 
 h1 { font-size: 20px; font-weight: 700; margin: 2px 0 16px; }
 h1:focus { outline: none; }
