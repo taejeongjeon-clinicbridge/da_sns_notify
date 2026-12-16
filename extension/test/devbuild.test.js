@@ -7,10 +7,14 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const EXT = path.join(__dirname, '..');
-const TOOL = path.join(__dirname, '../tools/make-dev-build.mjs');
+const TOOL = path.join(__dirname, '../tools/make-dev-build.mjs'); // --out 은 늘 임시 폴더 안. EXT 나 그 윗폴더를 주지 않는다.
 const MARKER = '.mbx-dev-build';
 
-function run(args, tool) { return spawnSync(process.execPath, [tool || TOOL, ...args], { encoding: 'utf8' }); }
+function run(args, tool) {
+  // 사본의 도구는 사본 저장소에서 돌린다. 값이 빠진 --out 이 진짜 저장소를 가리킬 길이 없다.
+  const cwd = tool ? path.join(path.dirname(tool), '../..') : undefined;
+  return spawnSync(process.execPath, [tool || TOOL, ...args], { encoding: 'utf8', cwd });
+}
 function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 
 function withTmp(fn) {
@@ -101,6 +105,13 @@ test('the build has every file the extension loads and leaves out test/, tools/ 
   assert.ok(first.startsWith('importScripts(') && imported.length > 0);
   imported.forEach(has);
   has('options/server.js');
+
+  // 개인 키는 어디에 있어도 싣지 않는다.
+  const { ext, tool } = cloneRepo(tmp);
+  for (const f of ['x.pem', 'lib/y.PEM']) fs.writeFileSync(path.join(ext, f), 'fake');
+  const out2 = path.join(tmp, 'out2');
+  assert.equal(run(['--out', out2], tool).status, 0);
+  assert.deepEqual(walk(out2).filter((f) => /\.pem$/i.test(f)), []);
 }));
 
 test('no placeholder address is left in the build, and the source files are not touched', () => withTmp((tmp, out) => {
@@ -142,13 +153,20 @@ test('no placeholder address is left in the build, and the source files are not 
 }));
 
 test('a wrong --server, a missing value or an unknown argument builds nothing', () => withTmp((tmp, out) => {
-  for (const server of ['localhost:3000', 'http://localhost:3000/', 'http://localhost:3000/x', 'ftp://x', '']) {
-    refused(['--server', server, '--out', out]);
-    assert.ok(!fs.existsSync(out), server);
-  }
-  for (const args of [['--out', out, '--server'], ['--server', '--out', out], ['--out', out, '--nope'], ['--out'], ['--out', '']]) {
-    refused(args);
-    assert.ok(!fs.existsSync(out), args.join(' '));
+  const { tool } = cloneRepo(tmp);
+  const before = walk(tmp).sort();
+  const servers = [
+    'localhost:3000', 'http://localhost:3000/', 'http://localhost:3000/x', 'ftp://x', '',
+    // 모든 사이트 권한이 되거나 깨진 파일이 되는 값
+    'http://*', 'https://*', 'http://*:3000', 'http://*.com', 'http://user@host', 'http://a b', "http://a'b",
+    'http://localhost\n', 'http://localhost:3000\n', ' http://localhost', 'http://localhost '
+  ];
+  for (const args of [
+    ...servers.map((server) => ['--server', server, '--out', out]),
+    ['--out', out, '--server'], ['--server', '--out', out], ['--out', out, '--nope'], ['--out'], ['--out', '']
+  ]) {
+    assert.match(refused(args, tool).stderr, /모양이어야 합니다|값이 없습니다|모르는 인자입니다/);
+    assert.deepEqual(walk(tmp).sort(), before, JSON.stringify(args));
   }
 }));
 
@@ -199,10 +217,6 @@ test('a folder the tool did not make is never deleted; an empty folder or an ear
 }));
 
 test('the tool never builds into, or over, the extension source', () => withTmp((tmp) => {
-  const inside = path.join(EXT, 'tools', 'x-devbuild-test');
-  for (const out of [inside, EXT, path.join(EXT, '..')]) refused(['--out', out]);
-  assert.ok(!fs.existsSync(inside));
-
   // 원본 자리에 표시 파일이 있어도(지워도 되는 폴더처럼 보여도), 어떤 길로 가리켜도 거절한다.
   const { repo, ext, tool } = cloneRepo(tmp);
   fs.writeFileSync(path.join(repo, MARKER), '{}\n');
@@ -214,7 +228,7 @@ test('the tool never builds into, or over, the extension source', () => withTmp(
   fs.symlinkSync(path.join(ext, 'lib'), path.join(tmp, 'to-lib'));
   const before = walk(tmp).sort();
   const outs = [
-    ext, repo, tmp, path.join(ext, 'empty'), path.join(ext, 'lib'), path.join(ext, 'new', 'deep'),
+    ext, repo, tmp, path.join(ext, 'empty'), path.join(ext, 'lib'), path.join(ext, 'new', 'deep'), path.join(ext, 'tools', 'x-devbuild-test'),
     ext + '/', repo + '/', ext + '/lib/..', ext + '/../extension/', ext + '/../../repo', ext + '/x/../tools/../new/',
     tmp + '/to-ext', tmp + '/to-ext/', tmp + '/to-ext/new', tmp + '/to-ext/empty', tmp + '/to-repo', tmp + '/to-repo/extension', tmp + '/to-repo/extension/new',
     tmp + '/to-tmp/repo', tmp + '/to-tmp/repo/extension/', tmp + '/to-lib/new'

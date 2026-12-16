@@ -37,6 +37,9 @@ test('no key, oauth2 or extra permission; login files stay out of content script
   assert.equal(m.key, undefined);
   assert.equal(m.oauth2, undefined);
   for (const p of ['identity.email', 'clipboardRead']) assert.ok(!m.permissions.includes(p), p);
+  // permissions·host_permissions 말고도 닿는 곳을 넓히는 키
+  for (const k of ['optional_permissions', 'optional_host_permissions', 'externally_connectable', 'web_accessible_resources']) assert.equal(m[k], undefined, k);
+  assert.deepEqual(m.content_scripts.map((c) => c.matches), [['https://business.facebook.com/*']]);
   const scripts = JSON.stringify(m.content_scripts);
   for (const s of ['serverconfig', 'authstate', 'pkce', 'sw/']) assert.ok(!scripts.includes(s), s);
 

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const PLACEHOLDER = 'https://inbound.invalid'; // 원본에 적힌 서버 주소. 주소를 바꾸면 여기도 바꾼다.
 const MARKER = '.mbx-dev-build';               // 이 파일이 있는 폴더만 지우고 다시 만든다.
 const SERVER_RE = /^(https?):\/\/([^\/:?#]+)(?::\d+)?$/;
+const HOST_RE = /^[A-Za-z0-9.-]+$/;            // '*'가 들면 모든 사이트 권한이 되고, 따옴표나 줄바꿈이 들면 사본이 깨진다.
 const TEXT_RE = /\.(js|json|html|css)$/;
 
 const SRC = fs.realpathSync.native(fileURLToPath(new URL('..', import.meta.url)));
@@ -24,7 +25,7 @@ function parseArgs(argv) {
     opts[name] = value;
   }
   const m = SERVER_RE.exec(opts['--server']);
-  if (!m) throw new Error('--server 는 http://호스트[:포트] 모양이어야 합니다(끝의 / 와 경로 없이): ' + opts['--server']);
+  if (!m || !HOST_RE.test(m[2])) throw new Error('--server 는 http://호스트[:포트] 모양이어야 합니다(끝의 / 와 경로 없이): ' + opts['--server']);
   return { server: opts['--server'], hostPattern: m[1] + '://' + m[2] + '/*', out: path.resolve(opts['--out']) };
 }
 
@@ -62,11 +63,11 @@ function checkOut(out) {
   return real;
 }
 
-// test/, tools/, 이름이 '.'으로 시작하는 것은 싣지 않는다.
+// test/, tools/, 이름이 '.'으로 시작하는 것, 개인 키(*.pem)는 싣지 않는다.
 function shipped(src) {
   const rel = path.relative(SRC, src);
   if (rel === '') return true;
-  if (rel === 'test' || rel === 'tools' || path.basename(rel).startsWith('.')) return false;
+  if (rel === 'test' || rel === 'tools' || path.basename(rel).startsWith('.') || /\.pem$/i.test(rel)) return false;
   // 링크째 복사하면 아래에서 사본을 고칠 때 원본이 바뀐다.
   if (lstat(src).isSymbolicLink()) throw new Error('원본에 링크가 있습니다: ' + rel);
   return true;
