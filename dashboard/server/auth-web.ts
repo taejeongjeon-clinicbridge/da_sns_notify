@@ -1,14 +1,32 @@
 // 웹 로그인 쪽 경로의 본문(구조 문서 4-1, 5-1). 경로 파일은 이것을 publicRoute 로 감싸기만 한다.
 // 토큰은 쿠키로만 나간다. 응답 본문과 로그에 넣지 않는다.
 // 로컬과 운영의 갈림은 설정(cfg.mode)과 localEnabled 뿐이다. 운영에서 AUTH_MODE=local 이면
-// authConfig 가 던져 refresh·logout 은 500, devLogin 은 404 다(의도한 닫힌 실패, 4-3).
+// authConfig 가 던져 devLogin 만 404 이고 나머지는 500 이다(의도한 닫힌 실패, 4-3).
 
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { clearSessionCookies, readCookie, REFRESH_COOKIE, setSessionCookies } from '@/lib/auth/cookies';
+import {
+  clearFlowCookie,
+  clearSessionCookies,
+  OAUTH_COOKIE,
+  readCookie,
+  REFRESH_COOKIE,
+  setFlowCookie,
+  setSessionCookies,
+} from '@/lib/auth/cookies';
 import { issueLocalTokens, loadLocalSigner, refreshLocalTokens, type LocalSigner } from '@/lib/auth/dev-token';
 import { identityFromToken } from '@/lib/auth/identity';
-import { refreshTokens, revokeRefreshToken, type FetchLike, type TokenSet } from '@/lib/auth/oauth';
+import {
+  buildAuthorizeUrl,
+  exchangeCode,
+  makePkce,
+  makeState,
+  refreshTokens,
+  revokeRefreshToken,
+  webRedirectUri,
+  type FetchLike,
+  type TokenSet,
+} from '@/lib/auth/oauth';
 import {
   isLocalAuthEnabled,
   loadAppConfig,
@@ -17,6 +35,7 @@ import {
   type AppConfig,
   type AuthConfig,
 } from '@/lib/config';
+import { log, type Logger } from '@/lib/log';
 import { AppError, appError, toErrorBody } from './errors';
 import { assertSameOrigin, type RouteFn } from './http';
 
@@ -27,14 +46,18 @@ export interface WebAuthDeps {
   localSigner: () => LocalSigner;
   /** Cognito 호출. 없으면 oauth.ts 의 기본값. */
   fetchImpl?: FetchLike;
-  /** 로그인 callback 이 쿠키를 달기 전에 부른다(Task 10). 받을 수 없는 사람이면 던진다. */
+  /** callback 이 세션 쿠키를 달기 전에 부른다. 받을 수 없는 사람이면 던진다. */
   checkIdentity: (idToken: string) => Promise<void>;
   now: () => Date;
+  /** 실패한 callback 의 이유 한 줄만 남긴다. 요청마다의 줄은 publicRoute 가 남긴다. */
+  logger: Logger;
 }
 export interface WebAuth {
   devLogin: RouteFn;
   refresh: RouteFn;
   logout: RouteFn;
+  login: RouteFn;
+  callback: RouteFn;
 }
 
 // 경로 파일이 import 될 때 만들어진다. 설정과 키는 요청이 올 때 읽는다.
@@ -47,6 +70,7 @@ const defaultDeps: WebAuthDeps = {
     await identityFromToken(idToken, 'cookie');
   },
   now: () => new Date(),
+  logger: log,
 };
 
 const DevLoginBody = z.strictObject({
@@ -55,6 +79,29 @@ const DevLoginBody = z.strictObject({
   role: z.enum(['counselor', 'admin']).default('counselor'),
   emailVerified: z.boolean().default(true),
 });
+
+/** login 이 mbx_oauth 쿠키에 넣고 callback 이 꺼내는 값. */
+const LoginFlow = z.object({ state: z.string().min(1), verifier: z.string().min(1), next: z.string() });
+type LoginFlow = z.infer<typeof LoginFlow>;
+
+// 실패한 callback 의 이유(/login?error=<이유>)와 로그의 code. 302 만으로는 성공과 실패를 가를 수 없어 로그에 남긴다.
+const LOGIN_FAILURE_CODES = {
+  state: 'LOGIN_STATE',
+  denied: 'LOGIN_DENIED',
+  failed: 'LOGIN_FAILED',
+  forbidden: 'LOGIN_FORBIDDEN',
+} as const;
+type LoginFailure = keyof typeof LOGIN_FAILURE_CODES;
+
+export const DEFAULT_AFTER_LOGIN = '/analytics';
+const NEXT_MAX = 2000;
+// 우리 사이트 안의 경로만. 브라우저는 `\` 를 `/` 로 읽고 탭과 줄바꿈을 지운다(`/<탭>/evil.com` → `//evil.com`).
+const NEXT_RE = /^\/(?![/\\])\P{Cc}*$/u;
+
+/** 로그인 뒤 돌아갈 경로. 받을 수 없는 값이면 기본 화면. */
+export function safeNextPath(next: string | null | undefined): string {
+  return next && next.length <= NEXT_MAX && NEXT_RE.test(next) ? next : DEFAULT_AFTER_LOGIN;
+}
 
 export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
   const d: WebAuthDeps = { ...defaultDeps, ...deps };
@@ -118,6 +165,65 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       clearSessionCookies(res);
       return res;
     },
+
+    /** 로컬은 개발 로그인 칸이 있는 로그인 화면으로, 운영은 Cognito 로 보낸다. */
+    async login(req) {
+      const cfg = d.authConfig();
+      const { appOrigin } = d.appConfig();
+      const next = safeNextPath(new URL(req.url).searchParams.get('next'));
+      if (cfg.mode === 'local') return found(`${appOrigin}/login?${new URLSearchParams({ next })}`);
+
+      const state = makeState();
+      const { verifier, challenge } = makePkce();
+      const res = found(
+        buildAuthorizeUrl(cfg, {
+          client: 'web',
+          redirectUri: webRedirectUri(appOrigin),
+          state,
+          codeChallenge: challenge,
+        }),
+      );
+      setFlowCookie(res, OAUTH_COOKIE, encodeFlow({ state, verifier, next }));
+      return res;
+    },
+
+    /** 어느 단계든 실패하면 그 뒤 단계를 하지 않는다. 설정 오류만 302 가 아니라 500 이다. */
+    async callback(req) {
+      const cfg = d.authConfig();
+      if (cfg.mode === 'local') throw appError('NOT_FOUND'); // 돌아올 Cognito 가 없다.
+      const { appOrigin } = d.appConfig();
+
+      const fail = (reason: LoginFailure): NextResponse => {
+        d.logger.warn({ route: '/api/auth/callback', code: LOGIN_FAILURE_CODES[reason] });
+        const res = found(`${appOrigin}/login?error=${reason}`);
+        clearFlowCookie(res, OAUTH_COOKIE);
+        return res;
+      };
+
+      const query = new URL(req.url).searchParams;
+      if (query.has('error')) return fail('denied');
+      const flow = decodeFlow(readCookie(req, OAUTH_COOKIE));
+      const code = query.get('code');
+      if (!flow || query.get('state') !== flow.state || !code) return fail('state');
+
+      let tokens: TokenSet;
+      try {
+        tokens = await exchangeCode(
+          cfg,
+          { client: 'web', code, codeVerifier: flow.verifier, redirectUri: webRedirectUri(appOrigin) },
+          d.fetchImpl,
+        );
+        await d.checkIdentity(tokens.idToken);
+      } catch (err) {
+        return fail(err instanceof AppError && err.code === 'FORBIDDEN' ? 'forbidden' : 'failed');
+      }
+
+      // 쿠키도 브라우저가 보낸 값이다. next 를 다시 거른다.
+      const res = found(`${appOrigin}${safeNextPath(flow.next)}`);
+      setSessionCookies(res, tokens);
+      clearFlowCookie(res, OAUTH_COOKIE);
+      return res;
+    },
   };
 }
 
@@ -125,6 +231,24 @@ export const webAuth: WebAuth = createWebAuth();
 
 function noContent(): NextResponse {
   return new NextResponse(null, { status: 204 });
+}
+
+function found(location: string): NextResponse {
+  return NextResponse.redirect(location, 302);
+}
+
+function encodeFlow(flow: LoginFlow): string {
+  return Buffer.from(JSON.stringify(flow)).toString('base64url');
+}
+
+/** 없거나 읽을 수 없거나 모양이 다르면 null. */
+function decodeFlow(cookie: string | null): LoginFlow | null {
+  if (!cookie) return null;
+  try {
+    return LoginFlow.parse(JSON.parse(Buffer.from(cookie, 'base64url').toString()));
+  } catch {
+    return null;
+  }
 }
 
 /** JSON 이 아니면 VALIDATION. 모양은 부르는 쪽의 schema 가 본다. */

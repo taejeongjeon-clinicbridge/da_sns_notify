@@ -392,6 +392,31 @@ describe('logout (Cognito)', () => {
     expectCleanLog(lines, ['cognito.refresh.token']);
   });
 
+  it('폐기 요청이 끝날 때까지 기다린 뒤 답한다', async () => {
+    let finishRevoke!: () => void;
+    const fetchImpl = vi.fn<FetchLike>(
+      () =>
+        new Promise((resolve) => {
+          finishRevoke = () => resolve({ status: 200, json: async () => ({}) });
+        }),
+    );
+    let answered = false;
+
+    const pending = setup(C, { fetchImpl }).logout(logoutRequest({ cookie: 'mbx_rt=cognito.refresh.token' }));
+    void pending.then(() => {
+      answered = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(answered).toBe(false);
+
+    finishRevoke();
+    const res = await pending;
+    await expectNoContent(res);
+    expect(cookiesOf(res)).toEqual(CLEARED);
+  });
+
   it.each([undefined, 'mbx_rt=', 'mbx_id=i'])('14. mbx_rt 가 없으면(%s) 폐기하지 않고 204', async (cookie) => {
     const { impl, calls } = fakeFetch({ status: 200 });
 
