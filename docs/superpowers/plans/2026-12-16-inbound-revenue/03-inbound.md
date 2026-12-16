@@ -48,7 +48,7 @@
 | 7-4 `GET_SERVER_STATUS`의 열쇠 14개 | `lastBeatOkAt`, `channelsOpen`을 더해 16개 | 목업의 "감지 신호" 줄("마지막 …", "열린 채널: …")을 그릴 값이 없다 |
 | 7-6 `lastFailCode`는 인입 전송이 적는다 | 감지 신호도 `SERVER_DOWN`이면 `lastFailAt`·`lastFailCode`를 적고, 성공하면 `SERVER_DOWN`을 지운다. `attempts`·`nextTryAt`은 건드리지 않는다 | 보낼 인입이 없는 동안 서버가 꺼지면 칩이 "로그인됨"으로 남는다(기획서 §4는 "연결 안 됨"을 요구) |
 | 7-6의 시각 비교 | 저장된 실패·신호 시각보다 지금이 앞서면(PC 시계를 뒤로 맞춤) 기다리지 않는다 | 그대로면 시계를 하루 되돌린 PC는 하루 동안 보내지 않는다 |
-| 8장 3.1–3.7 | 16개로 나눴다(작업 목록) | 작업 크기(세션 하나가 context 절반) |
+| 8장 3.1–3.7 | 17개로 나눴다(작업 목록. Task 2는 1단계 재검토의 몫) | 작업 크기(세션 하나가 context 절반) |
 | 8장 3.7 "DOM 시험 의존을 정한다" | 의존 0. 5단계에서 다시 정한다 | 위 표 |
 | 7-5의 "고쳐야 하는 기존 시험" 목록 | `test/sw-refresh.test.js` 한 줄(Task 10), `test/sw-auth.test.js`(Task 11 한 줄, Task 12)를 더한다 | `onTick`에 거는 함수가 하나 늘고, 1970년에 넣은 시험 항목이 72시간 규칙으로 버려지고, 상태 응답의 열쇠가 는다 |
 
@@ -785,7 +785,7 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
 11. 보내지 않는 때: Slack 끔 / 주소 없음 / 로그아웃 / 감지 담당의 마지막 신호가 91초 전(탭 없이) / 마지막 시도가 4분 전 → 신호 0번.
 12. 신호의 답: 서버에 닿지 않음 → `lastFailCode 'SERVER_DOWN'`, `lastFailAt`이 지금과 가깝고 `attempts 2, nextTryAt 777`은 그대로, `lastBeatOkAt` 없음 · 이어서 성공 → `lastFailCode null`, `lastOkAt 5` 그대로 · `ITEM_RETRY`·`INTERNAL`은 신호가 성공해도 남는다 · 500 `INTERNAL` → `lastFailCode`·`lastFailAt`이 그대로.
 
-**돌릴 명령과 기대 결과**: `node --test extension/test/sw-inbound-send.test.js` → 12 pass. `node --test extension/test/*.test.js` → 503 pass, 0 fail. 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`의 `broken hooks …` 시험이 이미 본다(더하지 않는다).
+**돌릴 명령과 기대 결과**: `node --test extension/test/sw-inbound-send.test.js` → 12 pass. `node --test extension/test/*.test.js` → 503 pass, 0 fail. 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`의 `broken hooks (throwing, rejecting, never ending) do not hold back Slack`이 이미 본다(더하지 않는다).
 
 **범위 밖.** 실패 간격을 로그인이나 서버 회복에 맞춰 당기는 것(보고에 올릴 것), 신호를 보관하는 것, 설정 화면.
 
@@ -1106,7 +1106,7 @@ const through = (route: () => RouteFn) => async (url: string, init: RequestInit)
 2. 브라우저 둘이 같은 이름을 보냄 → 둘 다 대기열 0, `inbound_named`는 한 줄(`Emily Carter`).
 3. 201글자 이름 → 서버가 `INVALID`로 답하고 대기열에서 지워진다: 대기열 0, `sentNamed 0, attempts 0, rejected 1`(끝없이 다시 보내지 않는다).
 
-**돌릴 명령과 기대 결과** (`dashboard/`에서): `pnpm test:db` → 121 passed. `pnpm typecheck`·`pnpm lint` 오류 0. `node --test extension/test/*.test.js`의 수는 그대로다. 앱 코드가 이미 있어 처음부터 통과하는 것이 정상이다. 잡는지 한 번 본다: `extension/lib/inboundq.js`가 만드는 항목의 열쇠 하나를 잠깐 바꾸면 1번이 실패해야 한다(본 뒤 되돌리고 `git diff`가 비었는지 확인한다).
+**돌릴 명령과 기대 결과** (`dashboard/`에서): `pnpm test:db` → 121 passed. `pnpm typecheck`·`pnpm lint` 오류 0. `node --test extension/test/*.test.js`의 수는 그대로다. 앱 코드가 이미 있어 처음부터 통과하는 것이 정상이다. 잡는지 한 번 본다: `extension/`의 파일은 건드리지 않고(함께 도는 E 작업의 시험이 깨진다) `makeEnv`의 둘째 인자에 `overrideFiles: { 'lib/inboundq.js': (그 파일의 글자에서 'assetId: it.assetId'를 'asset_id: it.assetId'로 바꾼 것) }`을 잠깐 넣으면 1번과 2번이 실패해야 한다(확인함). 본 뒤 그 줄을 지우고 커밋한다.
 
 **범위 밖.** 실제 HTTP와 CORS(1단계의 `check:prod`와 사람이 하는 확인), 실제 Chrome.
 
@@ -1141,7 +1141,7 @@ git commit -m "Run the real extension worker against the inbound routes" -- dash
 | 16 | 0단계의 가정(실제 화면에서 보지 않음) | D1 |
 | 111 | `kstDateOf`가 읽을 수 없는 시각에 빈 글자 | Task 8 |
 | 129 | 메뉴 이동 중 로그인 만료 · 영어 404·500 · 제목 | Task 14 · Task 15 |
-| 132 | 직렬 큐 안에서 `fetch` 금지 | Task 10, 11(지킬 것과 시험 6번). 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`가 이미 본다 |
+| 132 | 직렬 큐 안에서 `fetch` 금지 | Task 10, 11(지킬 것과 시험 6번). 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`의 `broken hooks (…)` 시험이 이미 본다 |
 | 136, 138 | `refreshOnce`와 10초 막기 | Task 14 |
 | 143 | 401이 이어져도 간격이 늘 것 · 일을 한 뒤 401 금지 | Task 11(시험 4번) · Task 5와 Global Constraints 10번 |
 | 147 | 다른 계정으로 로그인하면 보내지 않기 | Task 1 |
