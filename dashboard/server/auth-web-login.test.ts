@@ -133,7 +133,7 @@ async function expectFailure(res: Response, lines: string[], reason: Reason, sec
 }
 
 describe('safeNextPath', () => {
-  it.each(['/', '/reservations?focus=abc', '/a//b', '/검색?q=김 직원#x'])('1. %j → 그대로', (next) => {
+  it.each(['/', '/reservations?focus=abc', '/a//b', '/a?b=//c', '/a?b=/..//c', '/검색?q=김 직원#x'])('1. %j → 그대로', (next) => {
     expect(safeNextPath(next)).toBe(next);
   });
 
@@ -154,6 +154,11 @@ describe('safeNextPath', () => {
     '/reservations\n',
     '/a\u0000',
     '/a\u007f',
+    // 점 구간을 풀면 `//evil.com` 이 된다.
+    '/.//evil.com',
+    '/..//evil.com',
+    '/a/..//evil.com',
+    '/%2e//evil.com',
   ])('1. %j → /analytics', (next) => {
     expect(safeNextPath(next)).toBe('/analytics');
     expect(DEFAULT_AFTER_LOGIN).toBe('/analytics');
@@ -305,6 +310,25 @@ describe('callback (Cognito)', () => {
     }
   });
 
+  it('5. 교환 응답에 refresh_token 이 없으면 앞 사람의 mbx_rt 를 지운다', async () => {
+    const withoutRefresh = { id_token: 'new.id.token', access_token: 'a', expires_in: 1800 };
+    const { callback } = setup(C, { fetchImpl: fakeFetch({ status: 200, body: withoutRefresh }).impl });
+
+    const res = await callback(`?code=abc&state=${flow.state}`, `${cookie}; mbx_rt=someone.else`);
+
+    expect(await redirectOf(res)).toBe('https://app.example.com/reservations');
+    const { mbx_id, mbx_rt } = cookiesOf(res);
+    expect(mbx_id!.value).toBe('new.id.token');
+    expect(mbx_rt).toEqual({ value: '', attrs: expect.arrayContaining(['Path=/api/auth', 'Max-Age=0']) });
+  });
+
+  it('5. refresh_token 이 있으면 mbx_id 와 mbx_rt 는 한 줄씩이다', async () => {
+    const res = await setup(C, { fetchImpl: fakeFetch().impl }).callback(`?code=abc&state=${flow.state}`, cookie);
+
+    const names = res.headers.getSetCookie().map((line) => line.split('=')[0]);
+    expect(names.sort()).toEqual(['mbx_id', 'mbx_oauth', 'mbx_rt']);
+  });
+
   it('6. state 가 다르거나, 쿠키나 code 가 없으면 → error=state, 코드를 바꾸지 않는다', async () => {
     const good = `?code=abc&state=${flow.state}`;
     const cases: [query: string, cookie?: string][] = [
@@ -414,6 +438,24 @@ describe('callback (Cognito)', () => {
     const res = await callback(`?code=abc&state=${flow.state}`, cookie);
 
     await expectFailure(res, lines, reason, [flow.state, flow.verifier, 'new.id.token', 'secret-row']);
+  });
+
+  it.each<[string, unknown, number]>([
+    ['DB 오류', Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }), 1],
+    ['AppError', appError('FORBIDDEN'), 0],
+  ])('9. 예상 못 한 오류만 debugError 로 낸다: %s', async (_name, thrown, times) => {
+    const debugError = vi.fn();
+    const { callback } = setup(C, {
+      fetchImpl: fakeFetch().impl,
+      checkIdentity: async () => {
+        throw thrown;
+      },
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debugError },
+    });
+
+    await callback(`?code=abc&state=${flow.state}`, cookie);
+
+    expect(debugError.mock.calls).toEqual(Array.from({ length: times }, () => [thrown]));
   });
 
   it.each([

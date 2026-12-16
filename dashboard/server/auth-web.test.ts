@@ -225,6 +225,7 @@ describe('devLogin', () => {
     ['JSON 이 아님', '{'],
     ['빈 본문', ''],
     ['null', 'null'],
+    ['배열', JSON.stringify([{ email: 'a@b.co' }])],
   ])('5. %s → 400 VALIDATION', async (_name, body) => {
     const res = await setup(L).devLogin(post('/api/dev/login', { body }));
 

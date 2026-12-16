@@ -117,13 +117,13 @@ describe('PKCE·state', () => {
 });
 
 describe('buildAuthorizeUrl', () => {
-  it('3. web: Cognito /oauth2/authorize 에 정확히 8개 쿼리를 붙인다', () => {
+  it('3. web: Cognito /oauth2/authorize 에 정확히 9개 쿼리를 붙인다', () => {
     const redirectUri = 'https://app.example.com/api/auth/callback';
     const url = new URL(buildAuthorizeUrl(C, { client: 'web', redirectUri, state: 'S', codeChallenge: 'CH' }));
 
     expect(url.origin + url.pathname).toBe('https://x.auth.ap-northeast-2.amazoncognito.com/oauth2/authorize');
     expect(url.hash).toBe('');
-    expect([...url.searchParams.keys()]).toHaveLength(8);
+    expect([...url.searchParams.keys()]).toHaveLength(9);
     expect(Object.fromEntries(url.searchParams)).toStrictEqual({
       response_type: 'code',
       client_id: 'web123',
@@ -133,6 +133,7 @@ describe('buildAuthorizeUrl', () => {
       code_challenge_method: 'S256',
       code_challenge: 'CH',
       identity_provider: 'Google',
+      prompt: 'select_account',
     });
     expect(OAUTH_SCOPE).toBe('openid email profile');
   });
@@ -143,7 +144,7 @@ describe('buildAuthorizeUrl', () => {
     const url = new URL(buildAuthorizeUrl(C, { client: 'web', redirectUri, state, codeChallenge: 'CH' }));
 
     expect(url.hash).toBe('');
-    expect([...url.searchParams.keys()]).toHaveLength(8);
+    expect([...url.searchParams.keys()]).toHaveLength(9);
     expect(url.searchParams.get('redirect_uri')).toBe(redirectUri);
     expect(url.searchParams.get('state')).toBe(state);
   });

@@ -74,6 +74,8 @@ export function buildAuthorizeUrl(
   q.set('code_challenge_method', 'S256');
   q.set('code_challenge', p.codeChallenge);
   q.set('identity_provider', 'Google');
+  // 로그아웃은 Cognito 와 Google 의 세션을 끝내지 않는다. 이것이 없으면 다음 사람이 앞 사람으로 조용히 로그인된다.
+  q.set('prompt', 'select_account');
   return url.href;
 }
 

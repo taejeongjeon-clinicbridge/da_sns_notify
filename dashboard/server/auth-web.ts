@@ -37,7 +37,7 @@ import {
 } from '@/lib/config';
 import { log, type Logger } from '@/lib/log';
 import { AppError, appError, toErrorBody } from './errors';
-import { assertSameOrigin, type RouteFn } from './http';
+import { assertSameOrigin, readJsonObject, type RouteFn } from './http';
 
 export interface WebAuthDeps {
   authConfig: () => AuthConfig;
@@ -49,7 +49,7 @@ export interface WebAuthDeps {
   /** callback 이 세션 쿠키를 달기 전에 부른다. 받을 수 없는 사람이면 던진다. */
   checkIdentity: (idToken: string) => Promise<void>;
   now: () => Date;
-  /** 실패한 callback 의 이유 한 줄만 남긴다. 요청마다의 줄은 publicRoute 가 남긴다. */
+  /** 실패한 callback 의 이유 한 줄과, 예상 못 한 오류의 debugError 만 남긴다. 요청마다의 줄은 publicRoute 가 남긴다. */
   logger: Logger;
 }
 export interface WebAuth {
@@ -100,7 +100,9 @@ const NEXT_RE = /^\/(?![/\\])\P{Cc}*$/u;
 
 /** 로그인 뒤 돌아갈 경로. 받을 수 없는 값이면 기본 화면. */
 export function safeNextPath(next: string | null | undefined): string {
-  return next && next.length <= NEXT_MAX && NEXT_RE.test(next) ? next : DEFAULT_AFTER_LOGIN;
+  if (!next || next.length > NEXT_MAX || !NEXT_RE.test(next)) return DEFAULT_AFTER_LOGIN;
+  // 점 구간을 풀면 `//evil.com` 이 되는 값도 막는다(`/.//evil.com`).
+  return new URL(next, 'http://next.invalid').pathname.startsWith('//') ? DEFAULT_AFTER_LOGIN : next;
 }
 
 export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
@@ -118,7 +120,7 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       if (!d.localEnabled()) throw appError('NOT_FOUND');
       assertSameOrigin(req, d.appConfig().appOrigin);
 
-      const body = DevLoginBody.safeParse(await readJson(req));
+      const body = DevLoginBody.safeParse(await readJsonObject(req));
       if (!body.success) throw appError('VALIDATION');
       const { email, name, role, emailVerified } = body.data;
 
@@ -215,11 +217,14 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
         );
         await d.checkIdentity(tokens.idToken);
       } catch (err) {
+        if (!(err instanceof AppError)) d.logger.debugError(err);
         return fail(err instanceof AppError && err.code === 'FORBIDDEN' ? 'forbidden' : 'failed');
       }
 
       // 쿠키도 브라우저가 보낸 값이다. next 를 다시 거른다.
       const res = found(`${appOrigin}${safeNextPath(flow.next)}`);
+      // refresh_token 이 오지 않으면 앞 사람의 mbx_rt 가 남는다. 먼저 지우고, 온 값이 같은 이름을 덮는다.
+      clearSessionCookies(res);
       setSessionCookies(res, tokens);
       clearFlowCookie(res, OAUTH_COOKIE);
       return res;
@@ -248,15 +253,5 @@ function decodeFlow(cookie: string | null): LoginFlow | null {
     return LoginFlow.parse(JSON.parse(Buffer.from(cookie, 'base64url').toString()));
   } catch {
     return null;
-  }
-}
-
-/** JSON 이 아니면 VALIDATION. 모양은 부르는 쪽의 schema 가 본다. */
-async function readJson(req: Request): Promise<unknown> {
-  const text = await req.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw appError('VALIDATION');
   }
 }

@@ -15,7 +15,8 @@ export function SessionRefresh() {
       if (refreshed) {
         router.refresh();
       } else {
-        window.location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+        // 만료된 화면을 기록에 남기지 않는다. 남기면 로그인 화면에서 뒤로 갈 때 다시 튕긴다.
+        window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
       }
     });
     return () => {
