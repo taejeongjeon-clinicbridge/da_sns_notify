@@ -1,7 +1,7 @@
 // 설정 화면의 순수 함수(UI 수정 기획서 6장). DOM 과 chrome API 를 쓰지 않는다. test/options-helpers.test.js 가 확인한다.
 (function (root) {
-  const SECTIONS = ['start', 'slack', 'translate', 'quick', 'help'];
-  const SECTION_NAMES = { start: '시작하기', slack: 'Slack 알림', translate: '번역', quick: '빠른 메시지', help: '도움말' };
+  const SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help'];
+  const SECTION_NAMES = { start: '시작하기', slack: 'Slack 알림', translate: '번역', quick: '빠른 메시지', server: '로그인·기록', help: '도움말' };
 
   // '#slack' → 'slack'. 없거나 모르는 값이면 'start'(6-2).
   function sectionFromHash(hash) {
@@ -67,7 +67,7 @@
   function maskedWebhook(url) { return url ? 'https://hooks.slack.com/' + '•'.repeat(12) : ''; }
   function maskedKey(key) { return key ? '•'.repeat(16) + (/:fx$/.test(key) ? ' (:fx)' : '') : ''; }
 
-  function hostOf(origin) { return String(origin).replace(/^https:\/\//, '').replace(/\/\*$/, ''); }
+  function hostOf(origin) { return String(origin).replace(/^https?:\/\//, '').replace(/\/\*$/, ''); }
 
   function missingOrigins(permissions, origins) {
     return (origins || []).filter(function (o) { return !(permissions && permissions[o] === true); });
@@ -132,12 +132,82 @@
     return { head: lines[0] || '', lines: lines.slice(1) };
   }
 
+  // ---- 로그인·기록 ----
+  // 아래의 server 는 GET_SERVER_STATUS 응답이다. 읽지 못했으면 null.
+
+  // GET_STATUS 응답에 서버 응답을 붙인 새 객체. 서버 응답을 읽지 못했으면 권한 문제로 잘못 안내하지 않게 허용된 것으로 둔다.
+  function withServer(st, sv, pattern) {
+    const permissions = Object.assign({}, st.permissions);
+    if (typeof pattern === 'string') permissions[pattern] = sv ? sv.permission === true : true;
+    return Object.assign({}, st, { server: sv || null, permissions: permissions });
+  }
+
+  function roleLabel(role) { return role === 'admin' ? '관리자' : '상담사'; }
+
+  function roleLine(role) {
+    return roleLabel(role) + ' · 예약 등록·수정·상태 변경·매출 입력' + (role === 'admin' ? '·예약 삭제' : '');
+  }
+
+  // 시작하기 6단계의 설명.
+  function loginStepText(server) {
+    if (server && server.auth === 'in') return (server.email || '') + ' · ' + roleLabel(server.role);
+    return '인입 기록과 예약 등록에 필요합니다. 건너뛰어도 알림과 번역은 동작합니다.';
+  }
+
+  // 현재 상태의 "로그인" 줄 → { tone, text }
+  function loginRowText(server) {
+    if (!server) return { tone: 'gray', text: '확인 불가' };
+    if (server.auth === 'in') return { tone: 'green', text: server.email || '' };
+    if (server.auth === 'expired') return { tone: 'red', text: '만료됨 · 다시 로그인하세요' };
+    return { tone: 'gray', text: '로그인 안 됨' };
+  }
+
+  const LOGIN_SUB_OUT = '회사 Google 계정(@clinicbridge.co.kr)으로 로그인합니다. 로그인하지 않아도 Slack 알림, 번역, 빠른 메시지는 그대로 동작하고, 인입 전송과 예약 등록만 멈춥니다.';
+  const LOGIN_SUB = {
+    in: '로그인한 동안 인입 기록과 예약 등록을 씁니다.',
+    out: LOGIN_SUB_OUT,
+    expired: LOGIN_SUB_OUT,
+    unavailable: '로그인 기능을 불러오지 못했습니다. 확장 프로그램을 다시 로드한 뒤 이 화면을 새로고침하세요.'
+  };
+
+  // 로그인 카드가 그릴 값. busy: null | 'login' | 'logout'(누른 뒤 응답을 기다리는 동작)
+  function loginCardModel(server, busy) {
+    const mode = !server ? 'unavailable' : server.auth === 'in' || server.auth === 'expired' ? server.auth : 'out';
+    const on = mode === 'in';
+    const email = on ? server.email || '' : '';
+    return {
+      mode: mode,
+      showExpired: mode === 'expired',
+      sub: LOGIN_SUB[mode],
+      email: email,
+      roleLine: on ? roleLine(server.role) : '',
+      avatar: on ? email.charAt(0).toUpperCase() || '?' : '',
+      loginLabel: busy === 'login' ? '로그인 창을 여는 중…' : mode === 'expired' ? 'Google로 다시 로그인' : 'Google로 로그인',
+      loginDisabled: busy !== null || mode === 'unavailable',
+      logoutLabel: busy === 'logout' ? '로그아웃하는 중…' : '로그아웃',
+      logoutDisabled: busy !== null
+    };
+  }
+
+  // 로그인 실패 code → 화면 글. 모르는 code 는 기본 글.
+  function loginErrorText(code) {
+    switch (code) {
+      case 'FORBIDDEN': return '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
+      case 'LOGIN_FAILED': return '로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요.';
+      case 'SERVER_DOWN': return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.';
+      case 'PERMISSION_OFF': return '서버 주소의 사이트 액세스 권한이 꺼져 있습니다. 시작하기에서 허용하세요.';
+      default: return '로그인하지 못했습니다. 다시 시도하세요.';
+    }
+  }
+
   const api = {
     SECTIONS: SECTIONS, SECTION_NAMES: SECTION_NAMES, sectionFromHash: sectionFromHash, isSection: isSection,
     previewLenChoices: previewLenChoices, parseTags: parseTags, filterQuickReplies: filterQuickReplies,
     moveById: moveById, stepById: stepById, isDirty: isDirty, maskedWebhook: maskedWebhook, maskedKey: maskedKey,
     hostOf: hostOf, missingOrigins: missingOrigins, fmtTime: fmtTime, fmtAgo: fmtAgo, lastSendText: lastSendText,
-    failReasonText: failReasonText, usageInfo: usageInfo, sampleSlackItem: sampleSlackItem, splitSlackPreview: splitSlackPreview
+    failReasonText: failReasonText, usageInfo: usageInfo, sampleSlackItem: sampleSlackItem, splitSlackPreview: splitSlackPreview,
+    withServer: withServer, roleLabel: roleLabel, roleLine: roleLine, loginStepText: loginStepText,
+    loginRowText: loginRowText, loginCardModel: loginCardModel, loginErrorText: loginErrorText
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MBX_OPT = api;

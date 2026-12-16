@@ -187,7 +187,7 @@
   }
 
   function renderSteps(st, now) {
-    const steps = MBX.startSteps(st);
+    const steps = MBX.startSteps(st).filter(function (s) { return $('step-' + s.id); });
     let done = 0;
     steps.forEach(function (s, i) {
       const li = $('step-' + s.id);

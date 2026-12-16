@@ -96,3 +96,108 @@ test('sample Slack preview follows preview length and phone mask settings', () =
   assert.ok(plain.lines.some((l) => l === '보낸 사람: +82 10-1234-5678'));
   assert.ok(!plain.lines.some((l) => l.endsWith('...')));
 });
+
+// ---- 로그인·기록 ----
+const SUB_IN = '로그인한 동안 인입 기록과 예약 등록을 씁니다.';
+const SUB_OUT = '회사 Google 계정(@clinicbridge.co.kr)으로 로그인합니다. 로그인하지 않아도 Slack 알림, 번역, 빠른 메시지는 그대로 동작하고, 인입 전송과 예약 등록만 멈춥니다.';
+const SUB_NONE = '로그인 기능을 불러오지 못했습니다. 확장 프로그램을 다시 로드한 뒤 이 화면을 새로고침하세요.';
+const ROLE_COUNSELOR = '상담사 · 예약 등록·수정·상태 변경·매출 입력';
+const ROLE_ADMIN = '관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제';
+
+test('the server menu sits between quick replies and help, under the id "server"', () => {
+  assert.deepEqual(H.SECTIONS, ['start', 'slack', 'translate', 'quick', 'server', 'help']);
+  assert.equal(H.SECTION_NAMES.server, '로그인·기록');
+  assert.equal(H.sectionFromHash('#server'), 'server');
+  assert.equal(H.isSection('account'), false);
+  assert.equal(H.sectionFromHash('#account'), 'start');
+});
+
+test('hostOf drops http as well as https', () => {
+  assert.equal(H.hostOf('http://localhost/*'), 'localhost');
+  assert.equal(H.hostOf('https://inbound.invalid/*'), 'inbound.invalid');
+  assert.equal(H.hostOf('https://hooks.slack.com/*'), 'hooks.slack.com');
+});
+
+test('withServer adds the server reply and its site access to a copy of the status', () => {
+  const st = { assetId: 'A1', permissions: { a: true } };
+  const sv = { auth: 'in', permission: false };
+  const r = H.withServer(st, sv, 'P');
+  assert.deepEqual(r.server, sv);
+  assert.deepEqual(r.permissions, { a: true, P: false });
+  assert.equal(r.assetId, 'A1');
+  assert.equal(st.server, undefined);
+  assert.deepEqual(Object.keys(st.permissions), ['a']);
+  assert.equal(H.withServer(st, { auth: 'in', permission: true }, 'P').permissions.P, true);
+  const unread = H.withServer(st, null, 'P');
+  assert.equal(unread.server, null);
+  assert.equal(unread.permissions.P, true);
+  assert.deepEqual(H.withServer(st, sv, null).permissions, { a: true });
+  assert.deepEqual(H.withServer({ assetId: 'A1' }, sv, 'P').permissions, { P: false });
+});
+
+test('roleLabel, roleLine and loginStepText', () => {
+  assert.equal(H.roleLabel('admin'), '관리자');
+  assert.equal(H.roleLabel('counselor'), '상담사');
+  assert.equal(H.roleLabel(undefined), '상담사');
+  assert.equal(H.roleLine('counselor'), ROLE_COUNSELOR);
+  assert.equal(H.roleLine('admin'), ROLE_ADMIN);
+  assert.equal(H.loginStepText({ auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' }), 'a@clinicbridge.co.kr · 상담사');
+  for (const server of [{ auth: 'out' }, { auth: 'expired', email: 'a@x' }, null]) {
+    assert.equal(H.loginStepText(server), '인입 기록과 예약 등록에 필요합니다. 건너뛰어도 알림과 번역은 동작합니다.');
+  }
+});
+
+test('loginRowText: logged in, expired, logged out, unknown', () => {
+  assert.deepEqual(H.loginRowText({ auth: 'in', email: 'a@clinicbridge.co.kr' }), { tone: 'green', text: 'a@clinicbridge.co.kr' });
+  assert.deepEqual(H.loginRowText({ auth: 'expired', email: 'a@clinicbridge.co.kr' }), { tone: 'red', text: '만료됨 · 다시 로그인하세요' });
+  assert.deepEqual(H.loginRowText({ auth: 'out' }), { tone: 'gray', text: '로그인 안 됨' });
+  assert.deepEqual(H.loginRowText(null), { tone: 'gray', text: '확인 불가' });
+});
+
+test('loginCardModel: each login state, while busy, and when the server part did not load', () => {
+  const admin = { auth: 'in', email: 'kim@clinicbridge.co.kr', role: 'admin' };
+  const on = H.loginCardModel(admin, null);
+  assert.deepEqual(on, {
+    mode: 'in', showExpired: false, sub: SUB_IN, email: 'kim@clinicbridge.co.kr', roleLine: ROLE_ADMIN, avatar: 'K',
+    loginLabel: 'Google로 로그인', loginDisabled: false, logoutLabel: '로그아웃', logoutDisabled: false
+  });
+  assert.deepEqual(Object.keys(on), ['mode', 'showExpired', 'sub', 'email', 'roleLine', 'avatar', 'loginLabel', 'loginDisabled', 'logoutLabel', 'logoutDisabled']);
+  const leaving = H.loginCardModel(admin, 'logout');
+  assert.equal(leaving.logoutLabel, '로그아웃하는 중…');
+  assert.equal(leaving.logoutDisabled, true);
+  const out = H.loginCardModel({ auth: 'out' }, null);
+  assert.equal(out.mode, 'out');
+  assert.equal(out.showExpired, false);
+  assert.equal(out.email, '');
+  assert.equal(out.roleLine, '');
+  assert.equal(out.avatar, '');
+  assert.equal(out.loginLabel, 'Google로 로그인');
+  assert.equal(out.loginDisabled, false);
+  assert.equal(out.sub, SUB_OUT);
+  assert.equal(H.loginCardModel({ auth: 'other' }, null).mode, 'out');
+  const expired = H.loginCardModel({ auth: 'expired', email: 'a@x' }, null);
+  assert.equal(expired.mode, 'expired');
+  assert.equal(expired.showExpired, true);
+  assert.equal(expired.loginLabel, 'Google로 다시 로그인');
+  assert.equal(expired.email, '');
+  assert.equal(expired.sub, SUB_OUT);
+  const opening = H.loginCardModel({ auth: 'out' }, 'login');
+  assert.equal(opening.loginLabel, '로그인 창을 여는 중…');
+  assert.equal(opening.loginDisabled, true);
+  assert.equal(H.loginCardModel({ auth: 'expired' }, 'login').loginLabel, '로그인 창을 여는 중…');
+  const none = H.loginCardModel(null, null);
+  assert.equal(none.mode, 'unavailable');
+  assert.equal(none.loginDisabled, true);
+  assert.equal(none.sub, SUB_NONE);
+  assert.equal(H.loginCardModel({ auth: 'in', email: '' }, null).avatar, '?');
+});
+
+test('loginErrorText: known codes have their own text, anything else the default', () => {
+  assert.equal(H.loginErrorText('FORBIDDEN'), '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.');
+  assert.equal(H.loginErrorText('LOGIN_FAILED'), '로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요.');
+  assert.equal(H.loginErrorText('SERVER_DOWN'), '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+  assert.equal(H.loginErrorText('PERMISSION_OFF'), '서버 주소의 사이트 액세스 권한이 꺼져 있습니다. 시작하기에서 허용하세요.');
+  for (const code of ['REJECTED', undefined, 'INTERNAL', 'BAD_PATH', 'constructor']) {
+    assert.equal(H.loginErrorText(code), '로그인하지 못했습니다. 다시 시도하세요.', String(code));
+  }
+});

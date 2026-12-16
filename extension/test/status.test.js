@@ -6,14 +6,16 @@ const S = require('../lib/status.js');
 const NOW = 10_000_000;
 const ALL_ON = {
   'https://business.facebook.com/*': true, 'https://hooks.slack.com/*': true,
-  'https://api.deepl.com/*': true, 'https://api-free.deepl.com/*': true
+  'https://api.deepl.com/*': true, 'https://api-free.deepl.com/*': true,
+  'https://inbound.invalid/*': true
 };
 const base = (o) => Object.assign({
   assetId: 'A1', lastHeartbeat: NOW - 10_000, lastSend: { at: NOW - 5000, outcome: 'ok', status: 200 },
   queueLength: 0, retryCount: 0, lastError: null, ownerTabId: 3,
   permissions: Object.assign({}, ALL_ON), slackEnabled: true, webhookSet: true, slackTestOkAt: NOW - 1000,
   detect: { everSeen: true, failing: false, failReason: null },
-  deepl: { hasKey: true, free: false, checkedAt: NOW - 1000, ok: true, code: '', used: 10, limit: 100 }
+  deepl: { hasKey: true, free: false, checkedAt: NOW - 1000, ok: true, code: '', used: 10, limit: 100 },
+  server: { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor', permission: true, lastFailCode: null }
 }, o);
 const off = (origin) => Object.assign({}, ALL_ON, { [origin]: false });
 const pick = (r) => [r.tone, r.label];
@@ -101,7 +103,7 @@ test('translate: a failed check that is not a key error is not shown as healthy'
 
 // ---- 6-4 점검표 ----
 test('steps: all done when every condition holds', () => {
-  assert.deepEqual(S.startSteps(base()).map((s) => s.state), ['done', 'done', 'done', 'done', 'done']);
+  assert.deepEqual(S.startSteps(base()).map((s) => s.state), ['done', 'done', 'done', 'done', 'done', 'done']);
   assert.equal(S.startSteps(base()).every((s) => s.state !== 'todo'), true);
 });
 test('steps: missing permission, webhook, account, key, test each leave that step open', () => {
@@ -110,8 +112,64 @@ test('steps: missing permission, webhook, account, key, test each leave that ste
   assert.equal(S.startSteps(base({ assetId: '' }))[2].state, 'todo');
   assert.equal(S.startSteps(dl({ hasKey: false }))[3].state, 'todo');
   assert.equal(S.startSteps(base({ slackTestOkAt: 0 }))[4].state, 'todo');
+  assert.equal(S.startSteps(base({ server: null }))[5].state, 'todo');
 });
 test('steps: Slack off marks 2, 3, 5 as skipped (counted done) but not the DeepL key', () => {
-  const st = S.startSteps(base({ slackEnabled: false, webhookSet: false, assetId: '', slackTestOkAt: 0, deepl: Object.assign({}, base().deepl, { hasKey: false }) }));
-  assert.deepEqual(st.map((s) => s.state), ['done', 'skip', 'skip', 'todo', 'skip']);
+  const st = S.startSteps(base({ slackEnabled: false, webhookSet: false, assetId: '', slackTestOkAt: 0, deepl: Object.assign({}, base().deepl, { hasKey: false }), server: { auth: 'out', permission: true } }));
+  assert.deepEqual(st.map((s) => s.state), ['done', 'skip', 'skip', 'todo', 'skip', 'todo']);
+});
+
+// ---- 서버(로그인·기록) ----
+const SERVER = 'https://inbound.invalid/*';
+const sv = (o) => base({ server: Object.assign({}, base().server, o) });
+test('siteOrigins: the four fixed sites plus the server, as a fresh array each time', () => {
+  const list = S.siteOrigins();
+  assert.deepEqual(list, S.HOST_ORIGINS.concat([SERVER]));
+  assert.equal(list.length, 5);
+  assert.equal(S.HOST_ORIGINS.length, 4);
+  list.push('https://extra.example/*');
+  assert.equal(S.HOST_ORIGINS.length, 4);
+  assert.equal(S.siteOrigins().length, 5);
+});
+test('server 1-2: unknown → gray 확인 불가, not logged in or expired → red 로그인 필요', () => {
+  const none = S.serverStatus(base({ server: null }));
+  assert.deepEqual(pick(none), ['gray', '확인 불가']);
+  assert.equal(none.section, 'server');
+  const out = S.serverStatus(sv({ auth: 'out' }));
+  assert.deepEqual(pick(out), ['red', '로그인 필요']);
+  assert.equal(out.section, 'server');
+  assert.deepEqual(pick(S.serverStatus(sv({ auth: 'expired' }))), ['red', '로그인 필요']);
+});
+test('server 3-5: access off → 권한 필요, last send could not reach the server → 연결 안 됨, otherwise 로그인됨', () => {
+  const noAccess = S.serverStatus(sv({ permission: false }));
+  assert.deepEqual(pick(noAccess), ['red', '권한 필요']);
+  assert.equal(noAccess.section, 'start');
+  const down = S.serverStatus(sv({ lastFailCode: 'SERVER_DOWN' }));
+  assert.deepEqual(pick(down), ['red', '연결 안 됨']);
+  assert.equal(down.section, 'server');
+  const ok = S.serverStatus(base());
+  assert.deepEqual(pick(ok), ['green', '로그인됨']);
+  assert.equal(ok.section, 'server');
+  assert.equal(S.serverStatus(sv({ lastFailCode: 'RATE_LIMITED' })).tone, 'green');
+});
+test('server: rows are applied top-down (login beats access, access beats connection)', () => {
+  assert.equal(S.serverStatus(sv({ auth: 'out', permission: false, lastFailCode: 'SERVER_DOWN' })).label, '로그인 필요');
+  assert.equal(S.serverStatus(sv({ permission: false, lastFailCode: 'SERVER_DOWN' })).label, '권한 필요');
+});
+test('steps: six ids in order, and login is open unless logged in (never skipped)', () => {
+  assert.deepEqual(S.startSteps(base()).map((s) => s.id), ['permissions', 'webhook', 'account', 'deepl', 'slackTest', 'login']);
+  for (const st of [sv({ auth: 'out' }), sv({ auth: 'expired' }), base({ server: null })]) {
+    assert.equal(S.startSteps(st)[5].state, 'todo');
+  }
+  assert.equal(S.startSteps(base({ slackEnabled: false, server: { auth: 'out', permission: true } }))[5].state, 'todo');
+});
+test('steps: server access counts as a site, and the account step cannot be skipped once this browser has logged in', () => {
+  assert.equal(S.startSteps(base({ permissions: off(SERVER) }))[0].state, 'todo');
+  const cases = [['in', 'todo'], ['expired', 'todo'], ['out', 'skip'], [null, 'skip']];
+  for (const [auth, want] of cases) {
+    const server = auth ? Object.assign({}, base().server, { auth: auth }) : null;
+    const steps = S.startSteps(base({ slackEnabled: false, assetId: '', server: server }));
+    assert.equal(steps[2].state, want, 'account, auth=' + auth);
+    assert.equal(steps[1].state, 'skip', 'webhook, auth=' + auth);
+  }
 });
