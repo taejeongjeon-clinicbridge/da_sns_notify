@@ -108,7 +108,7 @@
 9. [로그아웃] 뒤 로그인 전 화면으로 돌아가는지. 서버를 끈 채 로그아웃해도 3초 안에 끝나는지.
 10. 수신함 탭의 content script 콘솔에서 `chrome.storage.local.get('auth')`가 거절되는지(지금의 `TRUSTED_CONTEXTS` 설정).
 11. 확장 프로그램 세부정보에서 서버 주소의 사이트 액세스를 끄면 서버 칩이 "권한 필요"가 되고 [권한 허용]으로 되돌릴 수 있는지.
-12. 설정 화면의 모양(DOM 시험이 없다): 메뉴 "로그인·기록"의 위치와 아이콘, 서버 칩, 6단계 표시, 로그인 카드의 세 상태(로그인 전, 로그인됨, 만료), 좁은 창. 관리자의 권한 줄 "관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제"와 로그인 실패 글(`LOGIN_FAILED`·`SERVER_DOWN`·`PERMISSION_OFF`)은 목업에 없어 이 계획이 정했다. 글이 맞는지 본다. 특히 `LOGIN_FAILED`의 "로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요."는 **사용자가 아직 보지 않았다.**
+12. 설정 화면의 모양(DOM 시험이 없다): 메뉴 "로그인·기록"의 위치와 아이콘, 서버 칩, 6단계 표시, 로그인 카드의 세 상태(로그인 전, 로그인됨, 만료), 좁은 창. 관리자의 권한 줄 "관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제"와 로그인 실패 글(`LOGIN_FAILED`·`SERVER_DOWN`·`PERMISSION_OFF`), 서버 칩 "확인 불가", 로그인 카드의 "로그인 기능을 불러오지 못했습니다…"와 "로그아웃하는 중…", 까닭을 모를 때의 "로그인하지 못했습니다. 다시 시도하세요."는 목업에 없어 이 계획이 정했다. 글이 맞는지 본다. 특히 `LOGIN_FAILED`의 "로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요."는 **사용자가 아직 보지 않았다.**
 13. 미룬 D1 전체(`key`, 실제 주소, Cognito의 `chromiumapp.org` 콜백, 두 번째 PC의 ID).
 
 ## 작업 목록
@@ -771,7 +771,7 @@ startSteps(st)               // 여섯 개: ids = ['permissions', 'webhook', 'ac
 SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help']
 SECTION_NAMES.server = '로그인·기록'
 hostOf(origin)               // 'http://localhost/*' → 'localhost' (http 도 뗀다)
-withServer(st, sv, pattern)  // 새 객체: st 의 복사본 + server: sv || null + permissions 의 복사본에 [pattern] 을 더한 것
+withServer(st, sv, pattern, allowed)  // 새 객체: st 의 복사본 + server: sv || null + permissions 의 복사본에 [pattern] 을 더한 것
 roleLabel(role)              // 'admin' → '관리자', 그 밖 → '상담사'
 roleLine(role)               // 아래 글
 loginStepText(server)        // 시작하기 6단계의 설명 글
@@ -825,7 +825,7 @@ loginErrorText(code)         // 로그인 실패 글
    - `account`: `st.server`의 `auth`가 `'in'`이나 `'expired'`면 건너뛸 수 없다(Slack을 꺼도 `skip`이 되지 않고 `assetId`가 없으면 `todo`). 그 밖에는 지금과 같다.
    - `login`: `st.server && st.server.auth === 'in'`이면 `done`, 아니면 `todo`. `skip`이 되지 않는다.
    - 나머지 단계와 `step()`의 규칙은 지금과 같다.
-5. `withServer(st, sv, pattern)`: 인자를 바꾸지 않는다. `pattern`이 글자일 때만 `permissions[pattern]`을 넣고 그 값은 `sv ? sv.permission === true : true`(읽지 못했으면 권한 문제로 잘못 안내하지 않는다).
+5. `withServer(st, sv, pattern, allowed)`: 인자를 바꾸지 않는다. `pattern`이 글자일 때만 `permissions[pattern]`을 넣고 그 값은 `sv ? sv.permission === true : allowed !== false`. `allowed`는 서버 상태를 읽지 못했을 때 설정 화면이 직접 물은 사이트 액세스다(Task 10의 7번). 그것도 물을 수 없으면 허용으로 본다.
 6. `loginCardModel(server, busy)`
    - `mode`: `server`가 없으면 `'unavailable'`, 아니면 `server.auth`(`'in'`·`'expired'`가 아닌 값은 `'out'`).
    - `showExpired`: `mode === 'expired'`. `email`·`roleLine`·`avatar`: `mode === 'in'`일 때만 채우고 아니면 `''`. `avatar`는 이메일 첫 글자의 대문자(이메일이 비면 `'?'`).
@@ -856,7 +856,7 @@ loginErrorText(code)         // 로그인 실패 글
 `test/options-helpers.test.js`(끝에 7건을 더한다)
 7. `H.SECTIONS`가 `['start', 'slack', 'translate', 'quick', 'server', 'help']`와 `deepEqual` · `H.SECTION_NAMES.server === '로그인·기록'` · `H.sectionFromHash('#server') === 'server'` · `H.isSection('account') === false` · `H.sectionFromHash('#account') === 'start'`.
 8. `H.hostOf('http://localhost/*') === 'localhost'` · `H.hostOf('https://inbound.invalid/*') === 'inbound.invalid'` · `H.hostOf('https://hooks.slack.com/*') === 'hooks.slack.com'`.
-9. `withServer`: `st = { assetId: 'A1', permissions: { a: true } }`, `sv = { auth: 'in', permission: false }` → 결과의 `server`가 `sv`와 `deepEqual`, `permissions`가 `{ a: true, P: false }`(패턴 `'P'`), `assetId === 'A1'`, `st`는 그대로(`st.server === undefined`, `st.permissions`의 키가 하나) · `sv.permission: true` → `true` · `sv`가 `null` → `server === null`, `permissions.P === true` · `pattern`이 `null` → `permissions`가 `{ a: true }`와 `deepEqual` · `st.permissions`가 없어도 던지지 않는다.
+9. `withServer`: `st = { assetId: 'A1', permissions: { a: true } }`, `sv = { auth: 'in', permission: false }` → 결과의 `server`가 `sv`와 `deepEqual`, `permissions`가 `{ a: true, P: false }`(패턴 `'P'`), `assetId === 'A1'`, `st`는 그대로(`st.server === undefined`, `st.permissions`의 키가 하나) · `sv.permission: true` → `true` · `sv`가 `null` → `server === null`, `permissions.P`는 `allowed`가 `false`면 `false`, `true`거나 없으면 `true` · `sv`가 있으면 `allowed`를 보지 않는다 · `pattern`이 `null` → `permissions`가 `{ a: true }`와 `deepEqual` · `st.permissions`가 없어도 던지지 않는다.
 10. `roleLabel('admin') === '관리자'`, `roleLabel('counselor') === '상담사'`, `roleLabel(undefined) === '상담사'` · `roleLine` 두 값이 위 표와 같다 · `loginStepText({ auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' }) === 'a@clinicbridge.co.kr · 상담사'` · `loginStepText({ auth: 'out' })`, `loginStepText({ auth: 'expired', email: 'a@x' })`, `loginStepText(null)`이 모두 위 표의 둘째 글.
 11. `loginRowText`: 네 경우가 위 표의 객체와 `deepEqual`(`{ auth: 'in', email: 'a@clinicbridge.co.kr' }`, `{ auth: 'expired', email: 'a@clinicbridge.co.kr' }`, `{ auth: 'out' }`, `null`).
 12. `loginCardModel`: `({ auth: 'in', email: 'kim@clinicbridge.co.kr', role: 'admin' }, null)`이 `{ mode: 'in', showExpired: false, sub: '로그인한 동안 인입 기록과 예약 등록을 씁니다.', email: 'kim@clinicbridge.co.kr', roleLine: '관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제', avatar: 'K', loginLabel: 'Google로 로그인', loginDisabled: false, logoutLabel: '로그아웃', logoutDisabled: false }`와 `deepEqual` · `busy: 'logout'`이면 `logoutLabel '로그아웃하는 중…'`, `logoutDisabled true` · `({ auth: 'out' }, null)` → `mode 'out'`, `showExpired false`, `email ''`, `avatar ''`, `loginLabel 'Google로 로그인'`, `loginDisabled false`, `sub`가 표의 로그인 전 글 · `({ auth: 'expired', email: 'a@x' }, null)` → `mode 'expired'`, `showExpired true`, `loginLabel 'Google로 다시 로그인'`, `email ''` · `({ auth: 'out' }, 'login')` → `loginLabel '로그인 창을 여는 중…'`, `loginDisabled true` · `(null, null)` → `mode 'unavailable'`, `loginDisabled true`, `sub`가 표의 "불러오지 못했습니다" 글 · `({ auth: 'in', email: '' }, null).avatar === '?'`.
@@ -1037,7 +1037,7 @@ git commit -m "Add the login card controller for the options page"
 5. 로그인 카드: 모듈 변수 `let serverCard = null;`과 함수 `initServerCard()`를 `initStatus` 앞에 더한다. `initServerCard`는 `self.MBX_OPT_SERVER`가 있을 때만
    `serverCard = self.MBX_OPT_SERVER.createServerCard({ els: { expired: $('login-expired'), sub: $('login-sub'), boxIn: $('acct-in'), av: $('acct-av'), email: $('acct-email'), role: $('acct-role'), logout: $('btn-logout'), boxOut: $('acct-out'), login: $('btn-login'), loginText: $('btn-login-text'), result: $('login-result') }, send: function (m) { return chrome.runtime.sendMessage(m); }, H: H, onChanged: refreshSoon });`
 6. `renderStatus`: 번역 칩 줄 뒤에 `const sv = MBX.serverStatus(st); renderChip('chip-server', '서버', sv); $('nav-server-badge').hidden = sv.tone !== 'red';`, 그리고 끝에 `if (serverCard) serverCard.render(st.server);`.
-7. `refreshStatus`: `GET_STATUS` 응답 `r`을 받은 뒤(실패면 지금처럼 `null`을 돌려준다) `GET_SERVER_STATUS`를 보낸다. 응답이 `ok === true`일 때만 `sv`로 쓰고, reject 하거나 `ok`가 아니면 `sv = null`. `const st = H.withServer(r, sv, MBX.SERVER_ORIGIN_PATTERN); renderStatus(st); return st;`. `lastStatus`도 이 `st`가 된다(`renderStatus`가 넣는다).
+7. `refreshStatus`: `GET_STATUS` 응답 `r`을 받은 뒤(실패면 지금처럼 `null`을 돌려준다) `GET_SERVER_STATUS`를 보낸다. 응답이 `ok === true`일 때만 `sv`로 쓰고, reject 하거나 `ok`가 아니면 `sv = null`. `sv`가 `null`이고 `MBX.SERVER_ORIGIN_PATTERN`이 글자면 `chrome.permissions.contains({ origins: [MBX.SERVER_ORIGIN_PATTERN] })`를 `allowed`로 쓴다(던지면 `true`). 이것이 없으면 사이트 액세스를 꺼 둔 채 서버 상태를 읽지 못했을 때 시작하기 1단계가 "다섯 곳이 모두 허용"이라고 틀리게 말한다. `const st = H.withServer(r, sv, MBX.SERVER_ORIGIN_PATTERN, allowed); renderStatus(st); return st;`. `lastStatus`도 이 `st`가 된다(`renderStatus`가 넣는다).
 8. `initStatus`의 `storage.onChanged` 조건에 `changes.auth || changes.inboundState`를 더한다. **변경 알림을 다시 읽으라는 신호로만 쓴다**(`changes.auth.newValue`를 읽지 않는다).
 9. `init()`: `initPermissions();` 뒤, `initStatus();` 앞에 `initServerCard();`.
 
