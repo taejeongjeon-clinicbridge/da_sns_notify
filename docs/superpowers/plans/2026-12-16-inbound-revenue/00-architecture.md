@@ -22,6 +22,7 @@
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
 | 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 구현 전 점검에서: 5-2의 23 계열은 `retry`, 7-3의 기록은 이름 수가 아니라 `names`, 7-6의 `seen`과 시계 차이·비우기·500건 넘는 건수, Q21의 느린 PC, 배포 순서, 7.5의 도움말. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
+| 2단계 전체 검토와 실제 Chrome 확인(2026-12-17)에 맞춰 | 4-1: 토큰의 유효 시간. 4-2: 로그인 창을 열기 전의 `/api/health` 확인, 창이 뜬 뒤의 한계, Chrome에서 확인된 것. 7-2: `health` 경로, `redirect: 'error'`. 7-4: `AUTH_LOGIN`의 `SERVER_DOWN`. 7-5: 만료 화면의 [로그아웃], 만료와 Slack 오류가 겹친 풍선말, 못 읽었을 때의 6단계 글. 8장 2.7의 확인 목록 |
 
 ## 1. 스택과 이유
 
@@ -295,7 +296,7 @@ interface Identity { userId: string; sub: string; email: string; name: string | 
 - **데이터는 핸들러로만 나간다.** `server/handlers/**`는 검증된 `Identity`가 든 `ctx`를 받아야 돌고, 시험 밖에서 `ctx`를 만드는 곳은 `route()`뿐이다(하나뿐인 예외는 `/api/jobs/auto-visit`: `publicRoute`에는 `ctx`가 없으므로, 비밀값을 확인한 뒤 `server/` 안에서 신원 없는 `{ db, now }`를 만들어 자동 방문완료 함수 하나만 부른다). 화면(page, layout, 컴포넌트, 서버 컴포넌트 포함)은 DB를 읽지 않고 `lib/client/api.ts`로 `/api/**`만 부른다. layout이 하는 신원 확인(`lib/auth/identity.ts`)만 예외다.
   - **`page.tsx`는 서버에서 데이터를 그리지 않고, 화면에 적힌 글자도 공개된 것으로 친다.** layout이 `children`을 그리지 않아도 Next는 page의 내용을 응답(RSC 데이터)에 실어, 로그인하지 않은 사람도 받는다.
   - **지키는 곳**은 `server/boundaries.test.ts`(1.7) 하나이고, 소스를 typescript 구문 트리로 읽어 확인한다: ① `app/**`, `components/**`, `lib/**`는 `db/`를 import하지 않는다(타입도. `lib/auth/identity.ts`만 예외. `db/`를 쓰는 곳은 `server/**`, `scripts/`, 시험이다) ② `app/(app)/**`과 `components/**`는 `server/handlers/`를 import하지 않는다 ③ `app/` 아래의 모든 route 파일은 5장의 예외 목록 밖에서 `route()`로 감싼 것만 export 하고, `app/**`에서 `createRouteKit`을 쓰지 않는다 ④ page·layout 등 화면 파일과 `components/**`에서 import를 끝까지 따라가도(`lib/`, `domain/` 포함. `import type`은 건너뛴다) `db/`, `server/handlers/`, `pg`, `kysely`에 닿지 않는다(예외 셋: `app/(app)/layout.tsx` → `server/errors`·`lib/auth/identity`, `app/(auth)/login/page.tsx` → `server/auth-web`) ⑤ `'use server'`를 쓰지 않는다 ⑥ `next/headers`는 `app/(app)/layout.tsx`만 쓴다 ⑦ `pages/`를 두지 않는다. 새 공개 경로나 예외가 필요하면 이 시험의 목록과 이 문서를 함께 고친다.
-- Cognito 구성: user pool 1개(서울), Google IdP, 그룹 `admin`·`counselor`, pre sign-up 트리거(도메인 밖이면 거절), 비밀값 없는 app client 2개(웹, 익스텐션). 토큰 유효 시간은 Cognito 기본값을 쓴다(값은 이번에 문서로 확인하지 않았다 [미확인]. 코드는 응답의 `expiresIn`만 믿는다). 갱신 토큰 회전은 **끈 채로 둔다**(9장 Q19). 켜면 웹에서는 여러 탭이 동시에 갱신할 때 한쪽이, 익스텐션에서는 새 갱신 토큰을 저장하기 전에 service worker가 죽었을 때 로그인이 풀린다.
+- Cognito 구성: user pool 1개(서울), Google IdP, 그룹 `admin`·`counselor`, pre sign-up 트리거(도메인 밖이면 거절), 비밀값 없는 app client 2개(웹, 익스텐션). 갱신 토큰의 유효 시간은 사람이 정한다(2단계 계획의 D1). 기본값은 **로그인한 때부터 30일**이고 회전을 켜도 늘지 않으며, 60분에서 10년까지 정할 수 있다 [확인: docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-refresh-token.html]. 기본값이면 30일마다 모든 브라우저에서 로그인이 풀린다. ID 토큰의 유효 시간은 5분보다 길어야 한다(5분 이하면 알람마다, 요청마다 갱신한다). 코드는 응답의 `expiresIn`만 믿는다. 갱신 토큰 회전은 **끈 채로 둔다**(9장 Q19). 켜면 웹에서는 여러 탭이 동시에 갱신할 때 한쪽이, 익스텐션에서는 새 갱신 토큰을 저장하기 전에 service worker가 죽었을 때 로그인이 풀린다.
 
 환경 값(`dashboard/.env.example`에 전부 적는다. 읽는 곳은 `lib/config.ts`뿐)
 
@@ -314,16 +315,17 @@ interface Identity { userId: string; sub: string; email: string; name: string | 
 
 익스텐션은 **서버 주소 하나만** 안다. Cognito 도메인과 client id는 서버 환경 값에만 둔다. 그래서 host 권한은 서버 주소 1곳만 늘고(기획서 §4의 "5곳"), 로컬 서버로도 같은 흐름을 그대로 시험한다.
 
-1. service worker가 `AUTH_LOGIN`(`sw/auth.js`)에서 `code_verifier`, `state`를 만들고 `chrome.identity.launchWebAuthFlow({ interactive: true, url: SERVER_BASE_URL + '/api/auth/extension/start?redirect_uri=…&code_challenge=…&state=…' })`를 부른다. `redirect_uri = chrome.identity.getRedirectURL('auth')` = `https://<확장 ID>.chromiumapp.org/auth`.
+1. service worker가 `AUTH_LOGIN`(`sw/auth.js`)에서 먼저 `GET /api/health`로 서버가 답하는지 본다(한도 10초, 직렬 큐 밖, 로그인 버튼을 누른 때에만). 답하지 않으면 창을 열지 않고 `SERVER_DOWN`(사이트 액세스가 꺼졌으면 `PERMISSION_OFF`)으로 끝낸다. 답하면 `code_verifier`, `state`를 만들고 `chrome.identity.launchWebAuthFlow({ interactive: true, url: SERVER_BASE_URL + '/api/auth/extension/start?redirect_uri=…&code_challenge=…&state=…' })`를 부른다. `redirect_uri = chrome.identity.getRedirectURL('auth')` = `https://<확장 ID>.chromiumapp.org/auth`.
 2. 서버는 `redirect_uri`가 `EXT_REDIRECT_URIS`의 것과 글자까지 같을 때만 Cognito `/oauth2/authorize`(익스텐션 client, `identity_provider=Google`, S256, `prompt=select_account`)로 302 한다. 로컬은 같은 주소가 개발용 로그인 폼을 보이고, 폼의 답이 3번의 주소로 보낸다(5-1).
 3. Cognito가 `chromiumapp.org` 주소로 `code`, `state`를 붙여 돌려보내고, Chrome이 그 주소를 가로채 service worker에 준다. 익스텐션은 돌아온 주소의 `?`·`#` 앞이 `redirect_uri`와 정확히 같고 `state`가 같을 때만 이어 간다.
 4. service worker가 `POST /api/auth/extension/token`으로 `code`, `codeVerifier`, `redirectUri`를 보내고, 서버가 Cognito `/oauth2/token`과 바꿔 `{ idToken, refreshToken, expiresIn }`을 돌려준다.
-5. 토큰은 `chrome.storage.local`의 `auth`에 둔다(이미 `TRUSTED_CONTEXTS`라 content script는 못 읽는다). 만료 5분 전이면 `POST /api/auth/extension/refresh`로 바꾼다(1분 알람과 서버 호출 직전).
+5. 토큰은 `chrome.storage.local`의 `auth`에 둔다(이미 `TRUSTED_CONTEXTS`라 content script는 못 읽는다. Chrome for Testing 159에서 확인). 만료 5분 전이면 `POST /api/auth/extension/refresh`로 바꾼다(1분 알람과 서버 호출 직전).
 6. **갱신은 한 번에 하나다.** 갱신을 보내는 곳은 `sw/auth.js`의 `refreshOnce()`뿐이고, 진행 중이면 새로 보내지 않고 같은 약속을 돌려준다. 동시에 부른 쪽은 모두 같은 결과를 본다(성공이면 새 토큰으로 이어 가고, 실패면 같은 code를 받는다). 결과별 처리: 200 → 토큰을 저장하고 `state = 'in'`. 401 `REFRESH_INVALID` → 저장소의 `refreshToken`을 다시 읽어, 보낸 값과 다르면(service worker가 다시 뜨는 사이 다른 흐름이 이미 바꿨다) 실패로 치지 않고 저장된 토큰으로 이어 가고, 같으면 `auth.state = 'expired'`. 네트워크·시간 초과·5xx·429 → `state`를 바꾸지 않고 `SERVER_DOWN`을 돌려준다(다음 알람에 다시 한다). 응답을 기다리는 사이 로그아웃했거나 다시 로그인했으면 그 응답은 버리고, 응답에 든 새 갱신 토큰은 서버에서 한 번 폐기한다. `expired`로 바꾸는 곳은 이 한 군데뿐이다.
 
 - Cognito 콜백 규칙은 "절대 URI, 미리 등록, fragment 없음, localhost 외에는 HTTPS"이고 `chromiumapp.org` 주소는 이 규칙에 맞는다 [확인: …/developerguide/user-pool-settings-client-apps.html]. 실제로 받아들이는지, 두 번째 PC에서 확장 ID가 같은지는 [미확인](2.7).
 - **대안(기획서 §4)**: 받아들여지지 않으면 서버 설정만 바꾼다. Cognito 콜백을 `APP_ORIGIN/api/auth/extension/callback`으로 등록한다. start가 `state`와 검사를 지난 `redirect_uri`를 쿠키 `mbx_ext`(`mbx_oauth`와 같은 속성)에 넣고, callback은 쿼리의 `state`가 쿠키의 것과 같고 쿠키의 `redirect_uri`가 `EXT_REDIRECT_URIS`에 있을 때만 `code`(또는 Cognito의 `error`)와 `state`를 붙여 **그 주소로만** 302 한다(쿼리로 받은 주소로는 보내지 않는다. 어긋나면 400). 어느 쪽이든 쿠키를 지운다. `code_verifier`는 익스텐션만 가지고 있으므로 중간에서 `code`를 봐도 쓸 수 없다. 익스텐션 코드는 그대로다(`EXT_AUTH_RELAY=1`).
-- `launchWebAuthFlow`를 MV3 service worker에서 부를 수 있는지는 Chrome 문서에 적혀 있지 않다 [미확인](2.7). 안 되면 2단계 계획의 D2대로 설정 화면(options)이 로그인 창만 열고, verifier와 토큰은 service worker에만 둔다.
+- **한계**: 로그인 창을 부른 뒤에는 시간 제한을 두지 않는다(6분 넘게 머문 로그인도 되어야 한다). 그래서 서버는 답하는데 창의 첫 화면이 멈추면(예: Cognito가 답하지 않음) 로그인이 여전히 풀리지 않는다. Chrome은 첫 화면을 받기 전에는 창을 보이지 않아 사용자가 닫을 창도 없다.
+- `launchWebAuthFlow`를 MV3 service worker에서 부를 수 있는지는 Chrome 문서에 적혀 있지 않지만, Chrome for Testing 159와 로컬 서버에서는 된다(2026-12-17에 로그인 한 바퀴를 확인). 사용자가 쓰는 Chrome과 실제 Cognito에서는 [미확인](2.7). 안 되면 2단계 계획의 D2대로 설정 화면(options)이 로그인 창만 열고, verifier와 토큰은 service worker에만 둔다.
 
 ### 4-3. 닫힌 실패와 로컬 신원
 
@@ -537,7 +539,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 
 | 파일 | 하는 일 | 읽는 곳 |
 | --- | --- | --- |
-| `lib/serverconfig.js` | `SERVER_BASE_URL`, `serverOriginPattern(url)`, `SERVER_ORIGIN_PATTERN`, `SERVER_TIMEOUT_MS`(10000), `PARSE_TIMEOUT_MS`(25000), `LOGOUT_TIMEOUT_MS`(3000), `AUTH_REDIRECT_PATH`(`'auth'`), `SERVER_PATHS`(지금은 `authToken, authRefresh, authLogout, me`. 3·4·5단계가 자기 경로를 더하고 다른 파일에는 경로를 적지 않는다) | SW, options |
+| `lib/serverconfig.js` | `SERVER_BASE_URL`, `serverOriginPattern(url)`, `SERVER_ORIGIN_PATTERN`, `SERVER_TIMEOUT_MS`(10000), `PARSE_TIMEOUT_MS`(25000), `LOGOUT_TIMEOUT_MS`(3000), `AUTH_REDIRECT_PATH`(`'auth'`), `SERVER_PATHS`(지금은 `authToken, authRefresh, authLogout, me, health`. 3·4·5단계가 자기 경로를 더하고 다른 파일에는 경로를 적지 않는다) | SW, options |
 | `lib/kst.js` | `kstDateOf(ms)`(읽을 수 없는 값이면 `''`), `kstWallToMs(wall)`(아니면 `null`), `msToKstWall(ms)`, 표시용 `kstMdHm(ms)`·`kstHm(ms)` | SW, content, options |
 | `lib/pkce.js` | `makeVerifier(rand)`, `challengeOf(verifier, sha256): Promise<string>`, `buildStartUrl(base, { redirectUri, codeChallenge, state })`, `parseRedirect(url, state): { ok: true, code } \| { ok: false, reason, error? }` | SW |
 | `lib/authstate.js` | `authStatus(auth, now): 'out' \| 'in' \| 'expired'`(`now`는 판정에 쓰지 않는다. 만료 시각이 지나도 `'in'`이고, `'expired'`는 갱신이 거절됐을 때만 저장된다, 4-2의 6번), `needsRefresh(auth, now)`(만료 5분 전부터), `applyTokens(auth, res, now)`(저장할 `auth`, 쓸 수 없는 응답이면 `null`), `claimsForDisplay(idToken): { email, name, role }`(표시용, 검증 아님. `sub`는 주지 않는다) | SW(설정 화면은 저장소의 `auth`를 읽지 않고 `GET_SERVER_STATUS`의 `email`·`role`만 쓴다) |
@@ -555,9 +557,9 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `extension/tools/make-dev-build.mjs` | 저장소 최상위 `dist/extension-dev/`(git 제외)에 서버 주소를 `http://localhost:3000`으로, host를 포트 없는 `http://localhost/*`로 바꾼 사본을 만든다. 2.6이 만든다 | 개발자 |
 
 **서버 호출**(`sw/server.js`)
-- `raw(req)`는 로그인을 보지 않는다(`sw/auth.js`가 `/api/auth/extension/*`에만 쓴다). 그 밖의 모든 호출은 `request(req)`다. `req = { method, path, body?, timeoutMs? }`. 둘 다 직렬 큐 **밖에서만** 부르고, 어떤 경우에도 reject 하지 않는다.
+- `raw(req)`는 로그인을 보지 않는다(`sw/auth.js`가 `/api/auth/extension/*`와 `/api/health`에만 쓴다). 그 밖의 모든 호출은 `request(req)`다. `req = { method, path, body?, timeoutMs? }`. 둘 다 직렬 큐 **밖에서만** 부르고, 어떤 경우에도 reject 하지 않는다.
 - 결과: `{ ok: true, status, json }`(204면 `json`이 `null`) 또는 `{ ok: false, code, status, message?, fields?, retryAfterSec? }`(응답이 없으면 `status`가 0. code는 7-4). `retryAfterSec`는 429의 `Retry-After`다.
-- 시간 제한은 `timeoutMs`, 없으면 `SERVER_TIMEOUT_MS`이고 본문을 다 읽을 때까지 잰다. `POST /api/reservations/parse`만 `PARSE_TIMEOUT_MS`를 준다. `credentials: 'omit'`.
+- 시간 제한은 `timeoutMs`, 없으면 `SERVER_TIMEOUT_MS`이고 본문을 다 읽을 때까지 잰다. `POST /api/reservations/parse`만 `PARSE_TIMEOUT_MS`를 준다. `credentials: 'omit'`, `redirect: 'error'`(다른 주소로 넘기는 응답을 따라가면 307·308에서 갱신 토큰이 든 본문이 새 주소로 다시 나간다. 넘기는 응답은 `SERVER_DOWN`이 된다).
 - `request`의 순서: `auth.state !== 'in'`이면 보내지 않고 `LOGIN_REQUIRED` → 만료 5분 전이면 먼저 `refreshOnce()` → 보낸다 → 401이면 저장된 토큰이 그 사이 바뀌었을 때는 갱신 없이 그 토큰으로, 아니면 `refreshOnce()` 뒤 **한 번만** 다시 보낸다 → 또 401이면 `LOGIN_REQUIRED`. 갱신이 실패하면 그 code를 돌려준다.
 - **로그인한 사람이 바뀌면 보내지 않는다(3단계의 "먼저 할 일"에서 고친다. 지금 코드는 보낸다)**: `request`가 처음 읽은 토큰의 `sub`와 보내려는 토큰의 `sub`가 다르면 보내지 않고 `LOGIN_REQUIRED`를 돌려준다. 갱신을 먼저 한 뒤와 401 뒤, 두 곳 모두에 적용한다. `sub`를 읽는 함수가 아직 없으므로(`claimsForDisplay`는 `sub`를 주지 않는다) `lib/authstate.js`에 `loginKey(auth)`를 더한다(`sub`, 읽을 수 없으면 이메일. 견주는 데만 쓰고 `auth`에 저장하지 않는다). 파일: `sw/server.js`, `lib/authstate.js`, 그 둘의 시험.
 - 서버가 멀쩡한 토큰을 계속 401로 거절하면 `request` 한 번에 갱신 한 번과 전송 두 번이 나간다. 되풀이해서 부르는 쪽(7-6의 보내기)은 401에서도 재시도 간격을 늘린다.
@@ -595,7 +597,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `PRICE_LIST` | content | `{}` → `{ items, fetchedAt }` |
 | `PRICE_MATCH` | content | `{ concerns, bookingMonth }` → `{ items }` |
 | `OPEN_WEB` | content | `{ path }`(`/reservations` 또는 `/reservations?focus=<id>`만) → 새 탭 |
-| `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 코드 교환이 500 이상이면 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공. 이 기기에 저장하지 못했을 때만 `INTERNAL`) |
+| `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 서버가 `/api/health`에 답하지 않아 창을 열지 않았을 때와 코드 교환이 500 이상일 때 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공. 이 기기에 저장하지 못했을 때만 `INTERNAL`) |
 | `GET_SERVER_STATUS` | options, content | `{}` → `{ auth: 'out' \| 'in' \| 'expired', email, role, queued, oldestQueuedAt, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, lastOkAt, lastFailCode, lastBeatOkAt, channelsOpen: Channel[], permission: boolean }`. `sentNamed`·`sentUnnamed`는 오늘(KST)의 수이고 `sentDate`가 오늘이 아니면 0이다. `lastBeatOkAt`·`channelsOpen`(지금 열린 채널)은 설정 화면의 "감지 신호" 줄이 쓴다(3.6). `auth`가 `out`이면 `email`·`role`은 null. `lastFailCode`는 `lastFailAt > lastOkAt`일 때만 그 code이고 아니면 null(7-6은 묶음이 성공해도 저장된 `lastFailCode`를 지우지 않는다). `permission`은 서버 주소의 사이트 액세스 |
 
 - 서버 경로: `RESV_LIST` → `GET …/by-thread`, `RESV_PARSE` → `POST …/parse`, `RESV_CREATE` → `POST /api/reservations`, `RESV_STATUS` → `POST …/:id/status`, `RESV_SET_CONFIRMED_AT` → `PATCH …/:id`(`{ confirmedAt }`), `RESV_SET_ITEMS` → `PUT …/:id/items`, `PRICE_LIST` → `GET /api/price-items`, `PRICE_MATCH` → `POST …/match`. `origin`은 보내지 않는다(서버가 bearer 요청을 `inbox`로 적는다, 5-3).
@@ -609,10 +611,10 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 
 | 파일 | 바꾸는 것 | 바꾸지 않는 것 |
 | --- | --- | --- |
-| `background.js` | **①②⑤⑥⑦은 2.3에서 끝났고 ③④는 3.5의 몫이다.** ① `defaultState()`에 7-3의 열쇠 ② `MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] }`를 만들고 끝에서 `SW_EXTRA_FILES`(`lib/serverconfig.js, lib/kst.js, lib/pkce.js, lib/authstate.js, sw/server.js, sw/auth.js`)를 **하나씩 따로** `try { importScripts(f) } catch`로 읽는다(한 파일이 없거나 던져도 service worker와 Slack 경로는 뜬다. 파일을 만드는 작업이 이 목록에 자기 것을 더한다) ③ `handlers.LIST_CANDIDATE`에서 검증 뒤, `onListCandidate` **앞에** `MBX.sw.inbound.onCandidate({ assetId: msg.asset_id, channel, sender, at })` 한 줄(`MBX.sw.inbound`가 있을 때만, try/catch) ④ `compareBadges`의 이벤트 반복문에서 `onBadgeEvent` 앞에 `MBX.sw.inbound.onBadge(ev, targetOf(full))` 한 줄(같은 조건, try/catch. `ev`는 `{ channel, count, badgeValue, kind, manualHint, at }`이고 **계정이 없으므로** 그 함수가 이미 읽어 둔 알림 대상 계정을 함께 넘긴다) ⑤ 메시지 처리 사슬과 1분 알람 처리의 `releaseAndFlush` 호출 뒤에 `runHooks('onHandled', type)`·`runHooks('onTick', Date.now())`(아래 직렬 큐 규칙) ⑥ `setActionBadge`가 Slack 쪽 값을 기억하고 실제 표시는 `Slack 값 \|\| (auth.state === 'expired' ? '!' : '')`, 풍선말은 `expired`일 때 "Meta Inbox Helper · 로그인 필요". 그리는 곳은 이 파일뿐이고 `chrome.storage.onChanged`의 `auth`를 보고 따라간다 ⑦ `UNQUEUED_TYPES`, `OPTIONS_SECTIONS` | `routeInQueue`, `onBadgeEvent`, `onListCandidate`, `enqueue`, `flushPass`, `flushQueue`, `releaseAndFlush`의 본문. `lib/combine.js`, `lib/slack.js`, `lib/badge.js` 전체 |
+| `background.js` | **①②⑤⑥⑦은 2.3에서 끝났고 ③④는 3.5의 몫이다.** ① `defaultState()`에 7-3의 열쇠 ② `MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] }`를 만들고 끝에서 `SW_EXTRA_FILES`(`lib/serverconfig.js, lib/kst.js, lib/pkce.js, lib/authstate.js, sw/server.js, sw/auth.js`)를 **하나씩 따로** `try { importScripts(f) } catch`로 읽는다(한 파일이 없거나 던져도 service worker와 Slack 경로는 뜬다. 파일을 만드는 작업이 이 목록에 자기 것을 더한다) ③ `handlers.LIST_CANDIDATE`에서 검증 뒤, `onListCandidate` **앞에** `MBX.sw.inbound.onCandidate({ assetId: msg.asset_id, channel, sender, at })` 한 줄(`MBX.sw.inbound`가 있을 때만, try/catch) ④ `compareBadges`의 이벤트 반복문에서 `onBadgeEvent` 앞에 `MBX.sw.inbound.onBadge(ev, targetOf(full))` 한 줄(같은 조건, try/catch. `ev`는 `{ channel, count, badgeValue, kind, manualHint, at }`이고 **계정이 없으므로** 그 함수가 이미 읽어 둔 알림 대상 계정을 함께 넘긴다) ⑤ 메시지 처리 사슬과 1분 알람 처리의 `releaseAndFlush` 호출 뒤에 `runHooks('onHandled', type)`·`runHooks('onTick', Date.now())`(아래 직렬 큐 규칙) ⑥ `setActionBadge`가 Slack 쪽 값을 기억하고 실제 표시는 `Slack 값 \|\| (auth.state === 'expired' ? '!' : '')`, 풍선말은 `expired`일 때 "Meta Inbox Helper · 로그인 필요", 그때 Slack 쪽 값도 있으면 "Meta Inbox Helper · 로그인 필요 · Slack 알림 확인 필요"(만료가 아니면 Slack 오류가 있어도 기본 글이다). 그리는 곳은 이 파일뿐이고 `chrome.storage.onChanged`의 `auth`를 보고 따라간다 ⑦ `UNQUEUED_TYPES`, `OPTIONS_SECTIONS` | `routeInQueue`, `onBadgeEvent`, `onListCandidate`, `enqueue`, `flushPass`, `flushQueue`, `releaseAndFlush`의 본문. `lib/combine.js`, `lib/slack.js`, `lib/badge.js` 전체 |
 | `lib/settings.js` | 메시지 허용 목록 | 나머지 |
 | `lib/status.js` | `siteOrigins()`(5곳 = `HOST_ORIGINS` + `SERVER_ORIGIN_PATTERN`), `serverStatus(st)` 칩, `startSteps`에 `login`(6단계, 맨 끝). 칩은 위에서부터 처음 맞는 것이다: 응답을 못 읽음 → 회색 "확인 불가", `auth !== 'in'` → 빨강 "로그인 필요"(한 번도 로그인하지 않은 브라우저도), 사이트 액세스 꺼짐 → 빨강 "권한 필요", `lastFailCode === 'SERVER_DOWN'` → 빨강 "연결 안 됨"(이 값을 쓰는 코드는 3.5가 만든다), 그 밖 → 초록 "로그인됨"(서버는 답하는데 저장을 못 한 `ITEM_RETRY`·`INTERNAL` 등은 칩이 아니라 3.6의 "보내지 못한 인입" 줄에 보인다). 누르면 `'server'` 메뉴이고 "권한 필요"만 `'start'`로 간다. 로그인한 브라우저에서는 `account` 단계를 건너뛸 수 없다. 두 함수의 입력은 지금처럼 `st` 하나이고, 설정 화면이 `GET_STATUS` 응답에 `GET_SERVER_STATUS` 응답을 `st.server`로, 서버 주소의 허용 여부(`GET_SERVER_STATUS.permission`)를 `st.permissions`에 붙여 넘긴다(`options/helpers.js`의 `withServer`. `GET_STATUS`의 모양은 바꾸지 않는다) | 기존 세 칩의 판정, `HOST_ORIGINS` 네 곳(`GET_STATUS`가 쓰고 기존 시험이 정확히 네 곳인지 본다) |
-| `options/*` | 메뉴 "로그인·기록"(`sec-server`)과 로그인 카드, 서버 칩, 6단계, 5곳, "현재 상태" 카드의 "로그인" 줄(2.5). 인입에 관한 줄·카드·글은 3.6. 설정 화면은 `fetch`도 저장소의 `auth`도 직접 쓰지 않는다 | 기존 메뉴의 동작 |
+| `options/*` | 메뉴 "로그인·기록"(`sec-server`)과 로그인 카드(만료 상태에는 [Google로 다시 로그인] 옆에 [로그아웃]도 있다. 다시 로그인하지 않고 아이콘의 "!"를 끄는 길이다), 서버 칩, 6단계(서버 상태를 못 읽었을 때의 설명은 "로그인 상태를 확인하지 못했습니다."), 5곳, "현재 상태" 카드의 "로그인" 줄(2.5). 인입에 관한 줄·카드·글은 3.6. 설정 화면은 `fetch`도 저장소의 `auth`도 직접 쓰지 않는다 | 기존 메뉴의 동작 |
 | `content/composer.js` | 도구 막대에 [예약] 버튼과 건수, `root.sidebar.toggle()` 호출 | 전송·번역 흐름 |
 | `content/bubbles.js` | 액션 줄에 [예약 등록], 누르면 그 말풍선 글만 읽어 `root.sidebar.fromBubble(id, text)` | 번역·복사 |
 | `manifest.json` | `permissions`에 `identity`, `host_permissions`에 서버(2.6), `key`(2.7), `content_scripts.js`에 새 파일(4단계) | 클립보드 읽기 권한은 더하지 않는다. content script에 `serverconfig.js`·`authstate.js`·`pkce.js`·`sw/*`를 넣지 않는다 |
@@ -622,7 +624,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
   - `MBX.sw.onHandled`(메시지 하나를 처리하고 응답을 보낸 뒤)와 `MBX.sw.onTick`(1분 알람)의 함수들은 직렬 큐 **밖에서**, 기존 `releaseAndFlush`를 부른 다음 기다리지 않고 부른다. `onTick`의 함수는 `(now)`, `onHandled`의 함수는 `(type)`을 받고, 하나가 던지거나 reject 해도 나머지는 불린다. `flushInbound`, 토큰 갱신, 감지 신호, `closeDue`는 여기서만 돈다. 저장소를 만질 때만 스스로 `runSerial`을 짧게 쓴다.
   - 서버 호출의 실패는 이 안에서 삼킨다. 기존 처리 사슬로 예외가 올라가지 않는다.
   - `sw.slackReady(): Promise<boolean>`은 지금 설정이 `slackConfigState(…) === 'ok'`인지, `sw.liveInboxPaths(now): Promise<string[]>`은 알림 대상 계정의 살아 있는 수신함 탭 경로(`/latest/inbox/…`, 중복 없음)다. 둘 다 저장소를 읽기만 하고 `runSerial`을 쓰지 않는다.
-- 고쳐야 하는 기존 시험(같은 작업에서 고친다): `test/background.test.js`(`makeEnv` 정의를 `require` 한 줄로 바꾸는 것만, 2.2. 7-1), `test/manifest.test.js`(권한·host 목록, 2.6. `SW_EXTRA_FILES` 목록, 3.5·4.10), `test/serverconfig.test.js`(`SERVER_PATHS`, 3.5·4.10·5.5), `test/options-page.test.js`(설정 화면의 요소, 3.6), `test/sw-refresh.test.js`(`onTick`에 걸린 함수의 수를 보는 한 줄, 3.5), `test/sw-auth.test.js`(72시간이 지난 대기열 항목 한 줄, 3.5. `GET_SERVER_STATUS`의 열쇠 둘, 3.6), `test/status.test.js`(`startSteps` 5→6, 2.5), `test/options-helpers.test.js`(`SECTIONS`, 2.5), `test/settings.test.js`(허용 목록, 2.4·4.10·5.5), `test/toolbar.test.js`(버튼 추가, 4.11), `test/bubbles.test.js`(버튼 추가, 4.14). 그 밖의 기존 시험은 한 줄도 고치지 않고 통과해야 한다. 로그인한 적 없는 상태(`auth.state === 'out'`)에서는 배지와 Slack 동작이 지금과 완전히 같고, `sw/*.js`는 `fetch`를 한 번도 부르지 않는다.
+- 고쳐야 하는 기존 시험(같은 작업에서 고친다): `test/background.test.js`(`makeEnv` 정의를 `require` 한 줄로 바꾸는 것만, 2.2. 7-1), `test/manifest.test.js`(권한·host 목록, 2.6. `SW_EXTRA_FILES` 목록, 3.5·4.10), `test/serverconfig.test.js`(`SERVER_PATHS`, 3.5·4.10·5.5), `test/options-page.test.js`(설정 화면의 요소, 3.6), `test/sw-refresh.test.js`(`onTick`에 걸린 함수의 수를 보는 한 줄, 3.5), `test/sw-auth.test.js`(72시간이 지난 대기열 항목 한 줄, 3.5. `GET_SERVER_STATUS`의 열쇠 둘, 3.6), `test/status.test.js`(`startSteps` 5→6, 2.5), `test/options-helpers.test.js`(`SECTIONS`, 2.5), `test/settings.test.js`(허용 목록, 2.4·4.10·5.5), `test/toolbar.test.js`(버튼 추가, 4.11), `test/bubbles.test.js`(버튼 추가, 4.14). 그 밖의 기존 시험은 한 줄도 고치지 않고 통과해야 한다. 로그인한 적 없는 상태(`auth.state === 'out'`)에서는 배지와 Slack 동작이 지금과 완전히 같고, `sw/*.js`는 사용자가 로그인 버튼을 누르기 전까지 `fetch`를 한 번도 부르지 않는다.
 
 ### 7-6. 인입
 
@@ -720,9 +722,9 @@ thread = {
 2.7 [needs: hostname, AWS, Google] `key` 만들기(개인 키는 저장소 밖), 실제 주소 넣기, Cognito가 `chromiumapp.org` 콜백을 받는지와 두 번째 PC의 ID 확인, 안 되면 `EXT_AUTH_RELAY`. 확인할 것은 아래 목록 — 2.6, 1.15
 
 **2.7에서 확인할 것**(2단계 계획 `02-extension-login.md`의 "사람이 확인할 것"과 D1에 적힌 것에 더한다)
-- service worker의 `launchWebAuthFlow` 호출로 로그인 창이 뜨는지. 안 뜨면 같은 계획의 D2(설정 화면에서 창만 연다).
-- 로컬 로그인 폼의 303(`chromiumapp.org` 주소로 보냄)을 Chrome이 가로채는지.
-- 깔려 있던 익스텐션을 새 버전으로 바꿀 때 host 권한이 늘어 Chrome이 익스텐션을 꺼 두는지(꺼지면 Slack 알림도 멈춘다). 실제 주소로 바꿀 때 한 번 더 본다.
+- service worker의 `launchWebAuthFlow` 호출로 로그인 창이 뜨는지(Chrome for Testing 159에서는 뜬다. 사용자가 쓰는 Chrome에서 본다). 안 뜨면 같은 계획의 D2(설정 화면에서 창만 연다).
+- 로컬 로그인 폼의 303(`chromiumapp.org` 주소로 보냄)을 Chrome이 가로채는지(Chrome for Testing 159에서 확인).
+- 깔려 있던 익스텐션을 새 버전으로 바꿀 때 host 권한이 늘어 Chrome이 익스텐션을 꺼 두는지(꺼지면 Slack 알림도 멈춘다). Chrome for Testing 159에서 폴더를 새 판으로 바꾸고 새로고침하면 켜진 채이고, 서버 주소를 바꿔도 같다. **새로고침 없이 Chrome을 다시 켠 경우는 확인하지 못했다.** 실제 주소로 바꿀 때 한 번 더 본다.
 - 실제 Chrome에서 실패한 `importScripts`가 try/catch로 잡혀 Slack 경로가 그대로 뜨는지(7-5 ②).
 - 실제 주소를 넣을 때 `extension/test/`와 `extension/tools/make-dev-build.mjs`에 적힌 자리 표시 `https://inbound.invalid`도 함께 바꾼다.
 
