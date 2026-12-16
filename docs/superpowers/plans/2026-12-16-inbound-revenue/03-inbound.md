@@ -754,7 +754,7 @@ git commit -m "Collect named and unnamed inbound into the queue" -- extension/sw
 - Task 10이 만든 `extension/sw/inbound.js` 전체와 `test/sw-inbound.test.js`의 머리. Task 8의 `lib/inboundq.js`.
 - `extension/background.js`의 `liveInboxPaths`·`slackReady`·`runHooks`와 메시지 처리 사슬(`runHooks('onHandled', type)`. `AUTH_LOGIN`도 여기를 지난다), `lib/constants.js`의 `OWNER_TIMEOUT_MS`(90000).
 
-**만들거나 고칠 파일** (`extension/` 아래): 고침 `sw/inbound.js`, `test/sw-auth.test.js`(한 줄) · 만듦 `test/sw-inbound-send.test.js`
+**만들거나 고칠 파일** (`extension/` 아래): 고침 `sw/inbound.js`, `test/sw-auth.test.js`(한 줄), `test/sw-inbound.test.js`(한 줄) · 만듦 `test/sw-inbound-send.test.js`
 
 **인터페이스**
 
@@ -778,7 +778,7 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
    - 성공: `lastBeatOkAt = 지금`. `lastFailCode`가 `'SERVER_DOWN'`이었으면(끊겼던 서버가 돌아왔다) `lastFailCode = null`, `nextTryAt = 0`으로 하고, 큐를 나온 뒤 곧바로 `flushInbound`를 부른다. `attempts`를 남기는 까닭: 신호는 받는데 묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게 된다. 다른 code면 `lastFailCode`도 `nextTryAt`도 그대로다(저장을 못 한 사실을 지우지 않는다).
    - 실패 code가 `'SERVER_DOWN'`: `lastFailAt`·`lastFailCode`만 적는다. 그 밖의 실패는 아무것도 적지 않는다.
 
-**고칠 기존 시험**: `test/sw-auth.test.js`의 `a logout forgets the login and the prices, and keeps the waiting reports`에서 `inboundQueue = [{ id: 'q1', createdAt: 7 }]`의 `7`을 `Date.now()`로(1970년에 넣은 항목은 이제 72시간 규칙으로 버려진다).
+**고칠 기존 시험**: `test/sw-auth.test.js`의 `a logout forgets the login and the prices, and keeps the waiting reports`에서 `inboundQueue = [{ id: 'q1', createdAt: 7 }]`의 `7`을 `Date.now()`로(1970년에 넣은 항목은 이제 72시간 규칙으로 버려진다). `test/sw-inbound.test.js`의 5번에서 `start({})`를 `start({ inboundState: { nextTryAt: Date.now() + 3600000 } })`로(쌓은 직후 보내기가 실패해 저장을 한 번 더 한다. 그 시험은 모으기의 저장만 본다).
 
 **먼저 쓸 시험** (`test/sw-inbound-send.test.js`, 12건. 기본은 Slack 끔, 로그인, 경로는 `routes`로 준다. 항목 `item(id, o)`는 `named·A1·wec·'Kim ' + id`, 1분 전에 감지·넣음. `answer(status)`는 받은 항목 수만큼 그 status를 `serverTime: 지금`과 함께 준다. "가깝다"는 5초 안)
 1. 성공: named와 unnamed(count 2) 두 건, 알람 → 요청 1번 `POST`, `Authorization: 'Bearer ' + 토큰`, 항목의 열쇠가 각각 `assetId,channel,detectedAt,id,kind,name`과 `assetId,channel,count,detectedAt,id,kind`, 대기열 0, `sentNamed 1, sentUnnamed 1, attempts 0, nextTryAt 0`, `lastOkAt`이 지금과 가깝다.
@@ -806,8 +806,8 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
 **커밋**
 
 ```bash
-git add extension/sw/inbound.js extension/test/sw-inbound-send.test.js extension/test/sw-auth.test.js
-git commit -m "Send queued inbound and detection heartbeats to the server" -- extension/sw/inbound.js extension/test/sw-inbound-send.test.js extension/test/sw-auth.test.js
+git add extension/sw/inbound.js extension/test/sw-inbound-send.test.js extension/test/sw-auth.test.js extension/test/sw-inbound.test.js
+git commit -m "Send queued inbound and detection heartbeats to the server" -- extension/sw/inbound.js extension/test/sw-inbound-send.test.js extension/test/sw-auth.test.js extension/test/sw-inbound.test.js
 ```
 
 ### Task 12: 상태 응답과 인입 줄의 글 (구조 문서 3.6의 앞쪽)
