@@ -1031,7 +1031,7 @@ git commit -m "Add the login card controller for the options page"
 1. `STEP_TEXT`
    - `permissions`를 `{ done: '다섯 곳이 모두 허용되어 있습니다.', todo: '번역, Slack 알림, 로그인이 동작하려면 다섯 곳 모두 허용돼 있어야 합니다.' }`로.
    - `login: { done: '', todo: '' }`를 더한다(글은 아래 2번이 넣는다).
-2. `renderSteps`: `desc`를 정하는 줄들 뒤에 `if (s.id === 'login') desc = H.loginStepText(st.server);` 한 줄. 그 밖은 그대로(단계 수는 `steps.length`로 이미 계산한다). Task 8이 첫 줄에 넣은 `.filter(…)`도 그대로 둔다(`step-login`이 생기면 저절로 여섯 단계가 된다).
+2. `renderSteps`: `desc`를 정하는 줄들 뒤에 `if (s.id === 'login') desc = H.loginStepText(st.server);` 한 줄. 그 밖은 그대로(단계 수는 `steps.length`로 이미 계산한다). Task 8이 첫 줄에 넣은 `.filter(…)`와 그 주석은 지워 `const steps = MBX.startSteps(st);`로 되돌린다(`step-login`이 생겨 더는 필요 없다. 남겨 두면 자리가 빠진 단계를 조용히 숨긴다).
 3. `renderHosts`와 `initPermissions`: `MBX.HOST_ORIGINS` 네 군데를 모두 `MBX.siteOrigins()`로 바꾼다. 그래서 다섯째 줄(서버 주소)이 보이고 [권한 허용]이 서버 주소까지 한 번에 요청한다.
 4. `renderNow`: 끝에 `const lr = H.loginRowText(st.server); setDd('st-login', lr.tone, lr.text);`.
 5. 로그인 카드: 모듈 변수 `let serverCard = null;`과 함수 `initServerCard()`를 `initStatus` 앞에 더한다. `initServerCard`는 `self.MBX_OPT_SERVER`가 있을 때만
