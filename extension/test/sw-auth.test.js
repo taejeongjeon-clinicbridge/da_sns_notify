@@ -581,6 +581,10 @@ test('the server status with a login, a queue and a failed delivery', async () =
   await env.setLocal({ inboundState: Object.assign({}, inboundState, { sentDate: kstDateOf(now - 86400000) }) });
   const nextDay = await serverStatus(env);
   assert.deepEqual([nextDay.sentNamed, nextDay.sentUnnamed], [0, 0]);
+  // 오늘은 kstDateOf 가 정한다. UTC 나 PC 의 날짜로 바꾼 코드를 하루 중 언제 돌려도 잡는다
+  const otherDay = { auth: IN(), inboundState: Object.assign({}, inboundState, { sentDate: 'D' }) };
+  const fixedDay = await serverStatus(await start(otherDay, { overrideFiles: { 'lib/kst.js': "MBX.kstDateOf = () => 'D';" } }));
+  assert.deepEqual([fixedDay.sentNamed, fixedDay.sentUnnamed], [4, 2]);
   // 뒤에 성공했으면 앞의 실패는 지난 일이다
   for (const lastOkAt of [3000, 2000]) {
     await env.setLocal({ inboundState: Object.assign({}, inboundState, { lastOkAt }) });
@@ -607,4 +611,17 @@ test('the server status with a login, a queue and a failed delivery', async () =
   assert.equal(noInbound.ok, true);
   assert.equal(noInbound.auth, 'in');
   assert.deepEqual(noInbound.channelsOpen, []);
+
+  // 날짜 파일을 읽지 못하면 오늘 보낸 수만 모른다. sentDate 가 없어도 오늘로 보지 않는다
+  for (const sentDate of [kstDateOf(now), undefined]) {
+    const noDate = await serverStatus(await start({
+      auth: IN(), inboundState: Object.assign({}, inboundState, { sentDate }), settings: baseSettings(),
+      tabsSeen: [{ tabId: 5, assetId: 'A1', path: '/latest/inbox/all', lastSeen: Date.now() }]
+    }, { overrideFiles: { 'lib/kst.js': null } }));
+    assert.deepEqual(noDate, {
+      ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor', queued: 0, oldestQueuedAt: null,
+      sentNamed: 0, sentUnnamed: 0, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailCode: 'SERVER_DOWN',
+      lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true
+    });
+  }
 });

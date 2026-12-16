@@ -234,6 +234,7 @@ test('serverSendRow and queuedRow: the last contact, a server that is down now, 
   assert.deepStrictEqual(send({ ...NEVER, lastFailCode: 'SERVER_DOWN' }), { tone: 'red', text: '아직 보낸 적 없음 · 지금 연결 안 됨' });
   assert.deepStrictEqual(send({ lastFailCode: 'ITEM_RETRY' }), usual);
   assert.deepStrictEqual(send({ auth: 'expired', lastFailCode: 'SERVER_DOWN' }), usual);
+  assert.deepStrictEqual(send({ permission: false, lastFailCode: 'SERVER_DOWN' }), usual);
 
   assert.deepStrictEqual(H.queuedRow(null), UNKNOWN);
   assert.deepStrictEqual(H.queuedRow(server()), { tone: null, text: '없음' });
@@ -267,7 +268,7 @@ test('inboundCardModel queue and sent: what waits, why it waits, what was lost a
   const queue = (o) => inbound(o).rows.queue;
   const waiting = { queued: 3, oldestQueuedAt: ago(30) };
   const text = '3건 보관 중 · 가장 오래된 것 오늘 13:30:00';
-  const lost = '보관 한도를 넘겨 버린 인입 2건. 서버가 받지 않은 인입 1건.';
+  const lost = '지금까지 보관 한도를 넘겨 버린 인입 2건. 지금까지 서버가 받지 않은 인입 1건.';
   assert.deepStrictEqual(queue(), { tone: null, text: '없음', note: '' });
   assert.deepStrictEqual(queue({ lastFailCode: 'ITEM_RETRY' }), { tone: null, text: '없음', note: '' });
   assert.deepStrictEqual(queue(waiting), { tone: null, text, note: TTL_NOTE });
@@ -276,6 +277,13 @@ test('inboundCardModel queue and sent: what waits, why it waits, what was lost a
   assert.deepStrictEqual(queue({ ...waiting, lastFailCode: 'ITEM_RETRY' }), {
     tone: null, text, note: '서버가 저장하지 못해 다시 보냅니다(ITEM_RETRY). ' + TTL_NOTE
   });
+  // 갱신은 되는데 서버가 계속 401 이면 auth 는 in 이라 이 글만 알린다
+  assert.equal(queue({ ...waiting, lastFailCode: 'LOGIN_REQUIRED' }).note, '서버가 저장하지 못해 다시 보냅니다(LOGIN_REQUIRED). ' + TTL_NOTE);
+  // 권한과 로그인은 "서버 연결" 줄이 말한다
+  assert.equal(queue({ ...waiting, lastFailCode: 'PERMISSION_OFF' }).note, TTL_NOTE);
+  for (const o of [{ auth: 'out' }, { auth: 'expired' }, { permission: false }]) {
+    assert.equal(queue({ ...waiting, ...o, lastFailCode: 'ITEM_RETRY' }).note, TTL_NOTE, JSON.stringify(o));
+  }
   assert.deepStrictEqual(queue({ dropped: 2, rejected: 1 }), { tone: null, text: '없음', note: lost });
   assert.deepStrictEqual(queue({ ...waiting, lastFailCode: 'INTERNAL', dropped: 2, rejected: 1 }), {
     tone: null, text, note: '서버가 저장하지 못해 다시 보냅니다(INTERNAL). ' + TTL_NOTE + ' ' + lost
@@ -296,9 +304,10 @@ test('inboundCardModel role and beat: what this browser sends and whether its he
   assert.deepStrictEqual(beat({ lastBeatOkAt: ago(15) }), { tone: 'green', text: '5분마다 보냄 · 마지막 오늘 13:45:00', note: both });
   // 인입은 방금 보냈어도 감지 신호의 시각으로 본다
   assert.deepStrictEqual(beat({ lastBeatOkAt: ago(16), lastOkAt: ago(1) }), { tone: 'red', text: '멈춤 · 마지막 오늘 13:44:00', note: both });
-  for (const auth of ['out', 'expired']) {
-    assert.deepStrictEqual(beat({ auth }), { tone: 'red', text: '멈춤 · 마지막 오늘 13:59:00', note: both }, auth);
+  for (const o of [{ auth: 'out' }, { auth: 'expired' }, { permission: false }, { lastFailCode: 'SERVER_DOWN' }]) {
+    assert.deepStrictEqual(beat(o), { tone: 'red', text: '멈춤 · 마지막 오늘 13:59:00', note: both }, JSON.stringify(o));
   }
+  assert.equal(beat({ lastFailCode: 'ITEM_RETRY' }).tone, 'green'); // 신호는 받고 있다
   assert.deepStrictEqual(beat({ lastBeatOkAt: 0, channelsOpen: [] }), { tone: 'gray', text: '아직 보낸 적 없음', note: '열린 채널: 없음' });
   assert.equal(beat({ channelsOpen: ['wec'] }).note, '열린 채널: 왓츠앱');
 
@@ -308,7 +317,7 @@ test('inboundCardModel role and beat: what this browser sends and whether its he
   assert.deepStrictEqual(beat({}, { slackEnabled: false }), notSent);
   assert.deepStrictEqual(role({ webhookSet: false }), {
     tone: 'red', text: 'Slack 주소 없음',
-    note: '이름 있는 인입만 보냅니다. Webhook 주소를 저장하면 이름 미확인 인입과 감지 신호도 보냅니다.'
+    note: '이름 있는 인입만 보냅니다. 알림 담당이면 Webhook 주소를 저장하고, 아니면 Slack 알림을 끄세요.'
   });
   assert.deepStrictEqual(beat({}, { webhookSet: false }), notSent);
   assert.equal(role({ slackEnabled: false, webhookSet: false }).text, 'Slack 꺼짐');
@@ -318,9 +327,10 @@ test('inboundCardModel role and beat: what this browser sends and whether its he
   }
 });
 
-test('inboundCardModel down, the order of the rows, and a server status that could not be read', () => {
+test('inboundCardModel down, the order of the rows, and a server status that could not be read or lacks keys', () => {
   assert.equal(inbound({ lastFailCode: 'SERVER_DOWN' }).down, true);
   assert.equal(inbound({ auth: 'expired', lastFailCode: 'SERVER_DOWN' }).down, false);
+  assert.equal(inbound({ permission: false, lastFailCode: 'SERVER_DOWN' }).down, false);
   assert.equal(inbound({ lastFailCode: 'ITEM_RETRY' }).down, false);
   const usual = inbound();
   assert.equal(usual.down, false);
@@ -333,4 +343,14 @@ test('inboundCardModel down, the order of the rows, and a server status that cou
   assert.equal(unread.rows.role.text, '알림 담당');
   // 알림 담당이 아니어도 읽지 못한 것이 먼저다
   assert.deepStrictEqual(inbound({}, { server: null, slackEnabled: false }).rows.beat, { ...UNKNOWN, note: '' });
+
+  // 새 파일로 바꾸고 다시 로드하기 전에는 옛 service worker 가 새 열쇠 없이 답한다
+  const { lastBeatOkAt, channelsOpen, ...old } = server({ lastOkAt: ago(1) });
+  const before = inbound({}, { server: old });
+  assert.equal(before.rows.conn.text, '정상 · 마지막 전송 오늘 13:59:00');
+  assert.deepStrictEqual(before.rows.beat, { tone: 'gray', text: '아직 보낸 적 없음', note: '열린 채널: 없음' });
+  assert.deepStrictEqual(H.serverSendRow(old, NOW), { tone: null, text: '오늘 13:59:00' });
+  const { lastOkAt, ...noSend } = server();
+  assert.deepStrictEqual(H.serverSendRow(noSend, NOW), { tone: null, text: '오늘 13:59:00' });
+  assert.equal(inbound({}, { server: noSend }).rows.conn.text, '정상 · 마지막 전송 오늘 13:59:00');
 });

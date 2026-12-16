@@ -208,11 +208,15 @@
   const CLOCK_SKEW_WARN_MS = 300000;
   const CHANNEL_NAMES = { instagram_direct: '인스타그램', wec: '왓츠앱' };
 
-  // 로그인했는데 서버에 닿지 않는다. 로그인하지 않은 브라우저는 보내지 않으므로 끊긴 것으로 보지 않는다.
-  function isServerDown(server) { return server.auth === 'in' && server.lastFailCode === 'SERVER_DOWN'; }
+  // 로그인했고 서버 주소의 권한이 있다. 둘 가운데 하나라도 없으면 보내지 않는다.
+  function canSend(server) { return server.auth === 'in' && server.permission === true; }
+
+  // 보낼 수 있는데 서버에 닿지 않는다. 로그인이나 권한이 없는 것을 서버 탓으로 적지 않는다.
+  function isServerDown(server) { return canSend(server) && server.lastFailCode === 'SERVER_DOWN'; }
 
   // 인입이든 감지 신호든 서버가 마지막으로 받은 때. 없으면 0.
-  function lastContactAt(server) { return Math.max(server.lastOkAt, server.lastBeatOkAt); }
+  // 새 파일로 바꾸고 다시 로드하기 전의 옛 service worker 는 lastBeatOkAt 과 channelsOpen 없이 답한다.
+  function lastContactAt(server) { return Math.max(server.lastOkAt || 0, server.lastBeatOkAt || 0); }
 
   // 현재 상태의 "마지막 서버 전송" 줄 → { tone, text }
   function serverSendRow(server, now) {
@@ -243,13 +247,14 @@
     const waiting = server.queued > 0;
     const oldest = waiting && server.oldestQueuedAt ? ' · 가장 오래된 것 ' + fmtTime(server.oldestQueuedAt, now) : '';
     const notes = [];
-    // 서버에 닿지 않는 것은 "서버 연결" 줄이 알린다.
-    if (waiting && server.lastFailCode && server.lastFailCode !== 'SERVER_DOWN') {
+    // 로그인, 권한, 끊긴 서버는 "서버 연결" 줄이 알린다. PERMISSION_OFF 는 권한을 되돌린 뒤에도 다음 시도까지 남는다.
+    // LOGIN_REQUIRED 는 빼지 않는다. 갱신은 되는데 서버가 계속 401 이면 auth 가 in 이라 이 글만 알린다.
+    if (waiting && canSend(server) && server.lastFailCode && ['SERVER_DOWN', 'PERMISSION_OFF'].indexOf(server.lastFailCode) < 0) {
       notes.push('서버가 저장하지 못해 다시 보냅니다(' + server.lastFailCode + ').');
     }
     if (waiting) notes.push('72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.');
-    if (server.dropped > 0) notes.push('보관 한도를 넘겨 버린 인입 ' + server.dropped + '건.');
-    if (server.rejected > 0) notes.push('서버가 받지 않은 인입 ' + server.rejected + '건.');
+    if (server.dropped > 0) notes.push('지금까지 보관 한도를 넘겨 버린 인입 ' + server.dropped + '건.');
+    if (server.rejected > 0) notes.push('지금까지 서버가 받지 않은 인입 ' + server.rejected + '건.');
     return row(null, queuedRow(server).text + oldest, notes.join(' '));
   }
 
@@ -260,18 +265,18 @@
   function roleRow(st) {
     if (!st.assetId) return row('red', '알림 대상 계정 없음', '알림 대상 계정을 지정해야 인입을 기록합니다.');
     if (!st.slackEnabled) return row(null, 'Slack 꺼짐', '이름 있는 인입만 보냅니다. 이름 미확인 인입과 감지 신호는 알림 담당 브라우저가 보냅니다.');
-    if (!st.webhookSet) return row('red', 'Slack 주소 없음', '이름 있는 인입만 보냅니다. Webhook 주소를 저장하면 이름 미확인 인입과 감지 신호도 보냅니다.');
+    if (!st.webhookSet) return row('red', 'Slack 주소 없음', '이름 있는 인입만 보냅니다. 알림 담당이면 Webhook 주소를 저장하고, 아니면 Slack 알림을 끄세요.');
     return row(null, '알림 담당', '이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.');
   }
 
   function beatRow(st, now) {
     const server = st.server;
     if (!(st.assetId && st.slackEnabled && st.webhookSet)) return row(null, '보내지 않음', '');
-    const names = server.channelsOpen.map(function (c) { return CHANNEL_NAMES[c]; });
+    const names = (server.channelsOpen || []).map(function (c) { return CHANNEL_NAMES[c]; });
     const note = '열린 채널: ' + (names.join(', ') || '없음');
     if (!server.lastBeatOkAt) return row('gray', '아직 보낸 적 없음', note);
     const when = fmtTime(server.lastBeatOkAt, now);
-    if (server.auth === 'in' && now - server.lastBeatOkAt <= BEAT_STALE_MS) return row('green', '5분마다 보냄 · 마지막 ' + when, note);
+    if (canSend(server) && !isServerDown(server) && now - server.lastBeatOkAt <= BEAT_STALE_MS) return row('green', '5분마다 보냄 · 마지막 ' + when, note);
     return row('red', '멈춤 · 마지막 ' + when, note);
   }
 

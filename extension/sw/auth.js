@@ -172,7 +172,8 @@
     const inbound = st.inboundState || {};
     const lastOkAt = numberOrZero(inbound.lastOkAt);
     const failing = numberOrZero(inbound.lastFailAt) > lastOkAt && typeof inbound.lastFailCode === 'string';
-    const sentToday = inbound.sentDate === root.kstDateOf(now);
+    // lib/kst.js 를 읽지 못했으면 오늘 보낸 수만 0 으로 하고 나머지는 답한다
+    const sentToday = typeof root.kstDateOf === 'function' && inbound.sentDate === root.kstDateOf(now);
     return {
       ok: true,
       auth,
