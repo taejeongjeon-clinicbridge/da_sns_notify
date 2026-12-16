@@ -163,6 +163,17 @@ describe('route: Origin', () => {
     expect(handler).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
 
+  it('4. Origin 을 입력보다 먼저 본다: 본문이 깨졌어도 400 이 아니라 403 이고 본문을 읽지 않는다', async () => {
+    const { route } = setup(byCookie);
+    const POST = route('counselor', z.strictObject({}), () => ({}));
+
+    for (const origin of [undefined, 'http://evil.example']) {
+      const req = request('POST', { body: '{', origin });
+      await expectError(await POST(req, EMPTY_SEGMENT), 403, 'FORBIDDEN');
+      expect(req.bodyUsed).toBe(false);
+    }
+  });
+
   it('11. assertSameOrigin: 같으면 통과, 다르거나 없으면 FORBIDDEN', () => {
     expect(() => assertSameOrigin(request('POST', { origin: APP_ORIGIN }), APP_ORIGIN)).not.toThrow();
 
