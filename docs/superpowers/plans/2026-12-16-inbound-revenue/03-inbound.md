@@ -1002,7 +1002,7 @@ git commit -m "Add the browser API client" -- dashboard/lib/client/api.ts dashbo
 **목표.** `.tsx` 시험을 돌릴 수 있게 하고, 로그인 확인이 실패해도 오류의 글이 새지 않는 것을 시험으로 잡고, 영어로 된 기본 404·500 화면을 우리 화면으로 바꾼다.
 
 **먼저 읽을 것**
-- 이 파일의 `## Global Constraints` 절(10번 로그 규칙). 구조 문서 8장 3.7.
+- 이 파일의 `## Global Constraints` 절(9번 로그 규칙). 구조 문서 8장 3.7.
 - `dashboard/app/(app)/layout.tsx` 전체(고치지 않는다), `dashboard/vitest.config.ts`, `dashboard/components/ui/button.tsx`의 `buttonVariants`, `dashboard/app/layout.tsx`.
 
 **만들거나 고칠 파일** (`dashboard/` 아래)
