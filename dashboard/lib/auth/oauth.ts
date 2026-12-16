@@ -23,13 +23,17 @@ export const OAUTH_TIMEOUT_MS = 5000;
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
 
 // 부를 때 전역 fetch 를 찾는다(시험에서 바꿔 끼울 수 있다).
-const globalFetch: FetchLike = (url, init) => fetch(url, init);
+// redirect 를 따라가지 않는다: 307/308 이 코드·verifier·갱신 토큰이 든 본문을 다른 주소로 다시 보내지 않게 한다.
+// 이때 fetch 는 TypeError 로 reject 하고, 다른 fetch 실패처럼 INTERNAL 이 된다(폐기는 삼킨다).
+const globalFetch: FetchLike = (url, init) => fetch(url, { ...init, redirect: 'error' });
 
 // zod 는 모르는 키를 버린다(access_token, token_type).
+// 작업 글이 열어 둔 경계는 더 막는 쪽으로 정했다(Global Constraints 15):
+// expires_in 은 정수(쿠키 Max-Age 로 쓰인다), refresh_token 은 있으면 빈 글자가 아니다(멀쩡한 토큰을 덮지 않게).
 const TokenResponse = z.object({
   id_token: z.string().min(1),
-  expires_in: z.number().positive(),
-  refresh_token: z.string().optional(),
+  expires_in: z.number().int().positive(),
+  refresh_token: z.string().min(1).optional(),
 });
 const ErrorResponse = z.object({ error: z.string() });
 

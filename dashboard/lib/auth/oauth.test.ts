@@ -254,7 +254,9 @@ describe('exchangeCode', () => {
     ['expires_in 0', { id_token: 'i', access_token: 'a', expires_in: 0 }],
     ['expires_in 음수', { id_token: 'i', access_token: 'a', expires_in: -1 }],
     ['expires_in 이 글자', { id_token: 'i', access_token: 'a', expires_in: '3600' }],
+    ['expires_in 이 정수 아님', { id_token: 'i', access_token: 'a', refresh_token: 'r', expires_in: 3600.5 }],
     ['refresh_token 이 숫자', { id_token: 'i', access_token: 'a', refresh_token: 5, expires_in: 3600 }],
+    ['refresh_token 빈 글자', { id_token: 'i', access_token: 'a', refresh_token: '', expires_in: 3600 }],
     ['본문이 null', null],
     ['본문이 배열', []],
   ] as const)('7-7. 200 인데 모양이 틀림(%s) → INTERNAL', async (_name, body) => {
@@ -387,5 +389,47 @@ describe('시간 제한과 기본 fetch', () => {
     expect(tokens).toStrictEqual({ idToken: 'i', refreshToken: 'r', expiresIn: 3600 });
     expect(globalFetch).toHaveBeenCalledTimes(3);
     expect(fake.calls.map((c) => c.url)).toStrictEqual([TOKEN_URL, TOKEN_URL, REVOKE_URL]);
+  });
+
+  it('15. 기본 fetch 는 redirect 를 따라가지 않는다(redirect: error). 그 실패는 INTERNAL, 폐기는 resolve', async () => {
+    const inits: RequestInit[] = [];
+    // redirect: 'error' 인 fetch 가 307/308 을 받았을 때처럼 TypeError 로 reject 한다.
+    const globalFetch = vi.fn(async (_url: string, init: RequestInit) => {
+      inits.push(init);
+      throw new TypeError('fetch failed: unexpected redirect');
+    });
+    vi.stubGlobal('fetch', globalFetch);
+
+    await expectAppError(exchangeCode(C, EXCHANGE), 'INTERNAL');
+    await expectAppError(refreshTokens(C, { client: 'web', refreshToken: 'rt' }), 'INTERNAL');
+    await expect(revokeRefreshToken(C, { client: 'web', refreshToken: 'rt' })).resolves.toBeUndefined();
+
+    expect(inits).toHaveLength(3);
+    for (const init of inits) {
+      expect(init.redirect).toBe('error');
+      expect(init.method).toBe('POST');
+      expect(init.headers).toStrictEqual({ 'Content-Type': FORM });
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+});
+
+describe('본문 인코딩', () => {
+  it('16. code·codeVerifier·refreshToken 에 든 &, =, + 가 form 본문에서 그대로 돌아온다', async () => {
+    const tricky = 'a&b=c+d e%2B';
+    const fake = fakeFetch({ status: 200, body: TOKENS_200 });
+
+    await exchangeCode(C, { ...EXCHANGE, code: tricky, codeVerifier: `v${tricky}` }, fake.impl);
+    await refreshTokens(C, { client: 'web', refreshToken: `r${tricky}` }, fake.impl);
+    await revokeRefreshToken(C, { client: 'web', refreshToken: `t${tricky}` }, fake.impl);
+
+    const [exchange, refresh, revoke] = fake.calls.map((c) => c.init);
+    expect(formKeyCount(exchange)).toBe(5);
+    expect(formOf(exchange).code).toBe(tricky);
+    expect(formOf(exchange).code_verifier).toBe(`v${tricky}`);
+    expect(formKeyCount(refresh)).toBe(3);
+    expect(formOf(refresh).refresh_token).toBe(`r${tricky}`);
+    expect(formKeyCount(revoke)).toBe(2);
+    expect(formOf(revoke).token).toBe(`t${tricky}`);
   });
 });
