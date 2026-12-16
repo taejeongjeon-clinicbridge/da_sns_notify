@@ -691,8 +691,8 @@ export function generateDevKeyPair(kid?: string): DevKeyPair;
 export function signDevJwt(key: Pick<DevKeyPair, 'kid' | 'privateKeyPem'>, payload: Record<string, unknown>): string;
 export function devSubOf(email: string): string;                       // 'local-' + sha256(소문자 email) 의 앞 32 hex
 export function loadLocalSigner(cfg: AuthConfig, env?: Env): LocalSigner;
-export function issueLocalTokens(signer: LocalSigner, p: { audience: string; profile: DevProfile; now: Date }): LocalTokens;
-export function refreshLocalTokens(signer: LocalSigner, p: { refreshToken: string; audience: string; now: Date }): Promise<{ idToken: string; expiresIn: number }>;
+export function issueLocalTokens(signer: LocalSigner, p: { audience: string; profile: DevProfile; now: Date }, env?: Env): LocalTokens;
+export function refreshLocalTokens(signer: LocalSigner, p: { refreshToken: string; audience: string; now: Date }, env?: Env): Promise<{ idToken: string; expiresIn: number }>;
 
 // lib/auth/verifier.ts
 export interface Claims {
@@ -1363,8 +1363,8 @@ git commit -m "Add the login page and the signed-in layout with the Tailwind and
 ```ts
 // lib/auth/dev-token.ts 에 더하는 것
 export const LOCAL_CODE_TTL_SEC = 300;
-export function issueLocalCode(signer: LocalSigner, p: { profile: DevProfile; redirectUri: string; codeChallenge: string; now: Date }): string;
-export function redeemLocalCode(signer: LocalSigner, p: { code: string; codeVerifier: string; redirectUri: string }): Promise<DevProfile>;   // 어긋나면 appError('UNAUTHENTICATED')
+export function issueLocalCode(signer: LocalSigner, p: { profile: DevProfile; redirectUri: string; codeChallenge: string; now: Date }, env?: Env): string;
+export function redeemLocalCode(signer: LocalSigner, p: { code: string; codeVerifier: string; redirectUri: string }, env?: Env): Promise<DevProfile>;   // 어긋나면 appError('UNAUTHENTICATED')
 
 // server/auth-ext.ts
 export interface ExtAuthDeps {
