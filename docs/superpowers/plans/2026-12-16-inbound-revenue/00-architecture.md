@@ -21,7 +21,7 @@
 | 7 | 이미 만든 파일의 실제 이름·서명(7-1 `swenv.js`, 7-2, 7-3 기본값). 7-2에 "서버 호출" 계약. 7-4에 `LOGIN_FAILED`·`BAD_PATH`와 `lastFailCode`의 조건. 7-5의 다섯 곳은 `siteOrigins()`, 배지는 `background.js`가 그림, 끝난 이음매와 남은 이음매(③④는 계정을 함께 넘김), 서버 칩의 다섯 상태. 7-6은 `sw.slackReady`·`sw.liveInboxPaths`를 쓰고, 날짜를 못 읽은 이름과 401의 처리를 더함 |
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
-| 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
+| 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 구현 전 점검에서: 5-2의 23 계열은 `retry`, 7-3의 기록은 이름 수가 아니라 `names`, 7-6의 `seen`과 시계 차이·비우기·500건 넘는 건수, Q21의 느린 PC, 배포 순서, 7.5의 도움말. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
 
 ## 1. 스택과 이유
 
@@ -406,13 +406,13 @@ refresh·logout·dev login은 쿠키를 다루므로 `Origin === APP_ORIGIN`이�
 | --- | --- | --- |
 | `accepted` | 저장했다 | 지운다 |
 | `duplicate` | 이미 있다(named: 같은 열쇠의 행, `first_detected_at`은 더 이른 값으로 고친다. unnamed: 같은 `client_id`) | 지운다 |
-| `rejected` | 다시 보내도 결과가 같다. `INVALID` = 형식 오류, 또는 저장하다 값 때문에 난 DB 오류(SQLSTATE 22·23 계열. 23503은 아니다). `TOO_OLD` = 아래 | 지우고 `inboundState.rejected`를 올린다 |
+| `rejected` | 다시 보내도 결과가 같다. `INVALID` = 형식 오류, 또는 저장하다 값 때문에 난 DB 오류(SQLSTATE 22 계열). `TOO_OLD` = 아래 | 지우고 `inboundState.rejected`를 올린다 |
 | `retry` | 그 항목을 저장하다 난 그 밖의 모든 오류(DB 접속·시간 초과·알 수 없는 예외). 다른 항목은 계속 처리한다. 다만 DB에 접속하지 못한 것이면 남은 항목은 시도하지 않고 모두 `retry`로 답한다 | 그대로 둔다 |
 
-- 접속하지 못한 것을 따로 다루는 까닭: 접속 시도 하나가 5초까지 걸려(3장) 항목마다 시도하면 익스텐션의 10초를 넘고, 그러면 이미 저장한 항목의 결과도 전하지 못한다. 접속 실패로 보는 오류: SQLSTATE가 없는 것(접속 거절·시간 초과·끊긴 연결), 08 계열, 57P 계열(서버가 내려가거나 뜨는 중), 53300(접속이 가득 참). 23503은 `reported_by`가 가리키는 `users` 행이 없는 것이라 그 항목의 값 탓이 아니므로 `retry`다.
+- 접속하지 못한 것을 따로 다루는 까닭: 접속 시도 하나가 5초까지 걸려(3장) 항목마다 시도하면 익스텐션의 10초를 넘고, 그러면 이미 저장한 항목의 결과도 전하지 못한다. 접속 실패로 보는 오류: SQLSTATE가 없는 것(접속 거절·시간 초과·끊긴 연결), 08 계열, 57P 계열(서버가 내려가거나 뜨는 중), 53300(접속이 가득 참). 23 계열(빈 값·제약·외래 열쇠)은 값 탓으로 보지 않고 그 항목만 `retry`다: 표의 제약은 스키마가 먼저 보므로 여기까지 왔으면 서버나 migration의 잘못이고, `INVALID`로 답하면 모든 브라우저가 대기열을 지운다.
 - **시각 규칙**(`domain/inbound.ts`의 `resolveDetectedAt`): `effective = min(detectedAt, 서버 시각)`. 미래의 값은 거절하지 않고 서버 시각으로 당긴다(PC 시계가 빠른 경우). `서버 시각 − detectedAt > 80시간`이면 `rejected`/`TOO_OLD`. `kst_date`, `first_detected_at`, `detected_at`은 모두 `effective`에서 나온다.
 - named: `name`을 trim 하고 `kst_date = kstDateOf(effective)`로 upsert. unnamed: `client_id = id`.
-- `serverTime`은 날짜 계산에 쓰지 않는다. 익스텐션이 `inboundState.clockSkewMs = serverTime − Date.now()`로 적어 두고, 5분 이상 어긋나면 설정 화면에 "PC 시계가 서버와 N분 다릅니다"를 보이는 데만 쓴다.
+- `serverTime`은 날짜 계산에 쓰지 않는다. 익스텐션이 `inboundState.clockSkewMs = serverTime − Date.now()`로 적어 두고, 5분 이상 어긋나면 설정 화면에 "PC 시계가 서버와 N분 다릅니다"를 보이는 데와, 7-6의 `seen`에 적을지 정하는 데만 쓴다.
 
 `POST /api/inbound/heartbeat`: `{ "assetId": "123", "channelsOpen": ["instagram_direct","wec"] }` → `{ "ok": true, "serverTime": "…Z" }`(`serverTime`은 위와 같은 용도). 멱등 열쇠 없음(보관·재전송하지 않는다).
 
@@ -489,7 +489,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | 예약 관리: 목록·탭 건수·쪽·`focus`·요약(5-3의 `list`, `summary`) | `reservations.ts`의 `adminRows()`: 조건 없이 **모든 예약**의 좁은 행 `AdminRow`(원문·고민 글·메모 제외). 그 쪽에 든 id만 `findByIds(ids)`로 다시 읽는다 | 기간·기준·채널·탭·검색 거르기, 순서, 쪽, 요약 전부. `reservation-admin.ts`와 `booking.ts`만 규칙을 안다 |
 | 분석의 예약·매출: 숫자 카드, 날짜별 매출과 방문, 단계별 인원, 나눠 보기, 아래쪽 표, 알림 줄 | `analytics.ts`의 `analyticsRows(from, to)`: `registered_date` 또는 `visit_date`가 [앞 기간 시작, 기간 끝]에 드는 예약의 좁은 행 `AnalyticsRow`. 상태·금액·채널 조건 없음 | 기준일, 상태·금액·채널 조건, 날짜·주 묶기, 합계 전부(`metrics.ts`, `breakdowns.ts`). 기준일은 `basisDateOf(r, basis)`, 금액 조건은 `hasPaidAmount(r)`(1원 이상) 한 함수씩이고 카드·그래프·표가 같이 쓴다 |
 | 인입: 인입 카드, 날짜별 인입, 요일×시간 표, 아래쪽 표, `inbound-daily` | `inbound.ts`의 `namedCells(from, to)`: `(kst_date, KST 시, channel)`별 건수(`group by`, 시는 `first_detected_at`에서. `extract`는 `::int`로 바꾼다, 3장). `unnamedDays(from, to)`: `(kst_date, channel)`별 `sum(count)`. 그 밖의 조건 없음 | 채널 고르기, 날짜·주·요일 묶기, 합계(`inbound.ts`의 `inboundDays`, `metrics.ts`). 인입 카드와 요일×시간 표의 합계는 같은 `namedCells` 결과의 합이다 |
-| 감지 시간 | `inbound.ts`의 `beats(from, to)`: `received_at` 그대로 | `detection.ts` |
+| 감지 시간 | `inbound.ts`의 `beats(window)`: `detection.ts`의 `beatWindow(range)`가 정한 시각 범위의 `received_at` 그대로 | `detection.ts` |
 
 - 행 타입은 `domain/`에 적고(`domain/`은 `db/`를 import하지 못한다) `repos/`가 그 타입으로 돌려준다. `InboundCell`·`UnnamedDay`는 `inbound.ts`(3.1), `AdminRow`는 `reservation-admin.ts`(6.2), `AnalyticsRow`는 `metrics.ts`(7.1)에 둔다. 열은 여기 적힌 것이 전부다(이름은 camelCase, 뜻은 3장의 같은 열).
   - `AdminRow = { id, channel, status, name, phoneDigits, registeredAt, registeredDate, confirmedAt, visitDate, preferred1Date, amount, cancelReason }`
@@ -574,8 +574,8 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | --- | --- |
 | `auth` | `{ state: 'out' \| 'in' \| 'expired', idToken, refreshToken, expiresAt, email, name, role, updatedAt }` 기본 `{ state: 'out' }`. `expired`면 토큰은 빈 글자, `expiresAt`은 0이고 `email`·`name`·`role`은 남는다 |
 | `inboundQueue` | `[{ id, kind, assetId, channel, name?, count?, detectedAt, createdAt }]`(`detectedAt`·`createdAt`은 밀리초 숫자) 최대 2000건(넘으면 가장 오래된 것부터 버리고 `dropped`를 올린다) |
-| `inboundState` | `{ attempts, nextTryAt, lastOkAt, lastFailAt, lastFailCode, sentDate, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, seen: { date, keys: [] }, lastBeatAt, lastBeatOkAt }`. `sentNamed`·`sentUnnamed`는 `sentDate`(KST 날짜. 처음 보내기 전에는 없다) 하루의 수이고 날짜가 바뀌면 0부터 센다. `dropped` = 72시간·2000건 한도로 버린 수, `rejected` = 서버가 `rejected`로 돌려줘 지운 수 |
-| `inboundLedger` | `{ entries: [{ id, assetId, channel, count, named, at, closeAt }], pending: [{ assetId, channel, at }] }` |
+| `inboundState` | `{ attempts, nextTryAt, lastOkAt, lastFailAt, lastFailCode, sentDate, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, seen: { date, keys: [] }, lastBeatAt, lastBeatOkAt }`. `sentNamed`·`sentUnnamed`는 `sentDate`(KST 날짜. 처음 보내기 전에는 없다) 하루의 수이고 날짜가 바뀌면 0부터 센다. `dropped` = 72시간·2000건 한도로 버린 수, `rejected` = 서버가 `rejected`로 돌려줘 지운 수. `seen`은 오늘 것만 두고 날짜가 지나면 비운다(7-6) |
+| `inboundLedger` | `{ entries: [{ id, assetId, channel, count, names: [], at, closeAt }], pending: [{ assetId, channel, name, at }] }`. 이름은 마감(125초)이 지난 뒤의 첫 메시지나 알람에 지워진다(로그아웃해도) |
 | `priceCache` | `{ items: PriceItem[], fetchedAt }`(10분) |
 | `uiPrefs` | `{ sidebarOpen: boolean }` 기본 `false` |
 
@@ -626,17 +626,17 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 
 ### 7-6. 인입
 
-- **이름 있는 인입**: `LIST_CANDIDATE`가 검증을 지나면 Slack 설정과 관계없이 `{ kind: 'named', assetId, channel, name: sender.trim(), detectedAt: at }`을 넣는다. 조건은 `auth.state`가 `in` 또는 `expired`인 것 하나다(`out`이면 보낼 곳이 없으므로 넣지 않는다). 같은 `kstDate|assetId|channel|name`이 오늘 이미 들어갔으면(`inboundState.seen`) 넣지 않는다. `kstDateOf(at)`이 `''`(날짜로 읽을 수 없는 시각)이면 빈 날짜를 열쇠로 쓰지 않는다(그 시각을 `Date.now()`로 바꾸는 쪽을 권한다). 미리보기는 넣지 않는다.
+- **이름 있는 인입**: `LIST_CANDIDATE`가 검증을 지나면 Slack 설정과 관계없이 `{ kind: 'named', assetId, channel, name: sender.trim(), detectedAt: at }`을 넣는다. 조건은 `auth.state`가 `in` 또는 `expired`인 것 하나다(`out`이면 보낼 곳이 없으므로 넣지 않는다). 같은 `kstDate|assetId|channel|name`이 오늘 이미 들어갔으면(`inboundState.seen`) 넣지 않는다. PC 시계가 서버보다 빠르면(`clockSkewMs < 0`) `kstDateOf(at + clockSkewMs)`도 오늘일 때만 `seen`에 적는다(서버는 자정 직전의 것을 전날로 넣으므로, 적으면 다음 날 그 이름이 막힌다). 오늘이 아닌 `seen`은 `dropExpired`가 비운다. `kstDateOf(at)`이 `''`(날짜로 읽을 수 없는 시각)이면 빈 날짜를 열쇠로 쓰지 않는다(그 시각을 `Date.now()`로 바꾸는 쪽을 권한다). 미리보기는 넣지 않는다.
 - **알림 담당 브라우저** = `sw.slackReady()`가 참(`MBX.slackConfigState(settings) === 'ok'`). 이름 미확인과 감지 신호는 이 브라우저만 다룬다. 이름 미확인 기록도 `auth.state`가 `out`이면 만들지 않는다.
 - **이름 미확인 기록**(`lib/unnamed.js`): Slack 대기열을 읽지 않고, 같은 두 신호를 따로 센다. 기록은 알림이 만들어질 때(배지 이벤트가 올 때) 생기고 Slack 전송 성공 여부와 무관하다.
   - 배지 이벤트와 이름 후보에는 계정이 없으므로 부르는 쪽이 `assetId`를 함께 넘긴다(7-5의 ③ ④). 기록(`inboundLedger.entries`)에 그 값을 적는다.
-  - `onBadge(ev)`, `kind !== 'away'`: `{ count, named: 0, closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 만든다. 같은 계정·채널에 `HOLD_MS` 안의 `pending` 이름이 있으면 오래된 것부터 `count`까지 모두 가져와 그 수를 `named`로 시작한다(뒤에 오는 이름을 `count`까지 세는 것과 같다).
-  - `onBadge(ev)`, `kind === 'away'`: `{ count, named: 0, closeAt: now }`. 이름을 받지 않는다.
-  - `onCandidate(c)`: 같은 채널의 열린 기록 중 가장 오래되고 `named < count`인 것에 `named += 1`. 없으면 `pending`에 넣는다(`HOLD_MS` 뒤 버림). 그 이름이 오늘 이미 들어가(`seen`) 대기열에 넣지 않는 경우에도 이 계산은 한다.
-  - `closeDue(now)`: `closeAt`이 지난 기록마다 `count - named`가 1 이상이면 `{ kind: 'unnamed', count: 그 값, detectedAt: at }`을 대기열에 넣고 기록을 지운다.
+  - `onBadge(ev)`, `kind !== 'away'`: `{ count, names: [], closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 만든다. 같은 계정·채널에 `HOLD_MS` 안의 `pending` 이름이 있으면 오래된 것부터 `count`까지 모두 가져와 `names`를 시작한다(뒤에 오는 이름을 `count`까지 세는 것과 같다).
+  - `onBadge(ev)`, `kind === 'away'`: `{ count, names: [], closeAt: now }`. 이름을 받지 않는다.
+  - `onCandidate(c)`: 같은 계정·채널의 열린 기록 중 `names.length < count`이고 그 이름이 아직 없는 가장 오래된 것에 이름을 더한다. 없으면 `pending`에 넣는다(같은 이름은 새것으로 바꾼다. `HOLD_MS` 뒤 버림). 한 고객이 여러 번 쓰거나 같은 목록의 탭이 둘이어도 기록 하나에서 한 번만 센다(배지는 읽지 않은 대화 수다). 그 이름이 오늘 이미 들어가(`seen`) 대기열에 넣지 않는 경우에도 이 계산은 한다.
+  - `closeDue(now)`: `closeAt`이 지난 기록마다 `count - names.length`가 1 이상이면 `{ kind: 'unnamed', count: 그 값, detectedAt: at }`을 대기열에 넣고 기록을 지운다. 500(서버의 한도)이 넘으면 나눠 넣는다.
   - 기획서 §5-2의 네 예: 건수 3 + 2분 안 이름 1 → 2 / 건수 3과 이름 1이 처음부터 합쳐짐 → 2 / 자리 비운 사이 N → N / 이름만 → 0.
   - `closeDue`는 메시지를 처리할 때마다, 1분 알람마다, service worker가 뜰 때 부른다(타이머에 기대지 않는다).
-- **보내기**(`sw/inbound.js`): 넣은 직후와 1분 알람마다 `flushInbound()`를 부른다. 자기만의 진행 중 약속 하나로 합치고, `releaseAndFlush`가 기다리지 않는다. `auth.state !== 'in'`이거나 `now < nextTryAt`이면 보내지 않는다(실패로 세지 않는다). 다만 지금이 `lastFailAt`보다 앞이면 PC 시계가 뒤로 간 것이므로 `nextTryAt`을 기다리지 않는다. 순서: `dropExpired`(로그인과 상관없이 한다. `createdAt`에서 72시간, `INBOUND_TTL_MS = 259200000`이 지난 항목을 버리고 `dropped`를 올린다) → `pickBatch`(오래된 순 100건) → `sw.server.request({ method: 'POST', path: SERVER_PATHS의 인입 경로, body: { items } })`(10초).
+- **보내기**(`sw/inbound.js`): 넣은 직후와 1분 알람마다 `flushInbound()`를 부른다. 자기만의 진행 중 약속 하나로 합치고, `releaseAndFlush`가 기다리지 않는다. `auth.state !== 'in'`이거나 `now < nextTryAt`이면 보내지 않는다(실패로 세지 않는다). 다만 지금이 `lastFailAt`보다 앞이면 PC 시계가 뒤로 간 것이므로 `nextTryAt`을 기다리지 않는다. 순서: `dropExpired`(로그인과 상관없이 한다. `createdAt`에서 72시간, `INBOUND_TTL_MS = 259200000`이 지난 항목을 버리고 `dropped`를 올린다. 오늘이 아닌 `seen`도 비운다) → `pickBatch`(오래된 순 100건) → `sw.server.request({ method: 'POST', path: SERVER_PATHS의 인입 경로, body: { items } })`(10초).
   - **항목이 대기열에서 사라지는 길은 셋뿐이다**: 서버가 `accepted`·`duplicate`로 답함, 서버가 `rejected`로 답함(`rejected`를 올림), 72시간·2000건 한도로 버림(`dropped`를 올림). 뒤의 두 수는 설정 화면의 인입 기록 카드에 보인다. 그 밖의 어떤 실패에도 지우지 않는다.
 
   | 받은 것 | 대기열 | 상태 |
@@ -707,6 +707,7 @@ thread = {
 - **막힌 이유**: 도메인 거절이 콜백에 어떤 `error` 값으로 오는지. Cognito는 시간 초과와 서버 오류도 `invalid_request`·`server_error`로 돌려주는데, 지금 콜백은 모든 `error`를 "회사 계정만 로그인할 수 있습니다"(`error=denied`)로 보인다. 실제 값을 보고 나누고, 그 낱말을 로그에 남길지 정한다.
 - **로그인 없이 본문을 읽는 세 경로**(`/api/auth/extension/token`, `…/refresh`, `…/logout`)의 횟수 제한과 본문 크기 한도(9장 Q22).
 - **주소**: 호스팅이 `//`로 시작하는 경로에 어떻게 답하는지. 배포 도메인을 정할 때 형제 하위 도메인이 우리 쿠키를 심을 수 있는지.
+- **배포 순서**: migration → 서버 → 익스텐션. 인입 항목에 열쇠를 더하는 변경도 같다(옛 서버는 모르는 열쇠를 `INVALID`로 답하고, 그러면 익스텐션이 그 인입을 지운다).
 - **DB(1.16)**: 접속이 PgBouncer transaction 방식을 지나면 `scripts/migrate.ts`의 advisory lock(`pg_advisory_lock`)이 듣지 않는다. 마이그레이션은 직접 접속으로 돌린다. 동시 접속 수(지금 pool은 5), 첫 요청 지연, 접속 시간 제한 5초(3장)가 맞는지 본다.
 
 **2단계 익스텐션 로그인 (7)**
@@ -778,7 +779,7 @@ thread = {
 7.2 [local] `repos/analytics.ts`의 `analyticsRows`와 DB 시험(6장의 층 규칙. `AnalyticsRow`는 7.1의 것) — 7.1, 4.1
 7.3 [local] `domain/breakdowns.ts`와 시험(합계가 카드와 같음) — 7.1
 7.4 [local] `GET /api/analytics` 조립과 시험(카드 = 그래프·표의 합) — 7.1, 7.2, 7.3, 3.2
-7.5 [local] 웹: 필터, 숫자 카드 두 묶음, 알림 줄 — 7.4
+7.5 [local] 웹: 필터, 숫자 카드 두 묶음, 알림 줄, 도움말(동명이인은 1건으로, 하루 안에 이름을 바꾼 고객은 2건으로 센다. 기획서 §5-1) — 7.4
 7.6 [local] 웹: 날짜별 인입 막대(음영), 날짜별 매출과 방문, 요일×시간 표 — 7.5
 7.7 [local] 웹: 단계별 인원, 나눠 보기 네 탭, 아래쪽 표 — 7.5
 
@@ -813,6 +814,6 @@ thread = {
 | Q18 | 두 채널이 아닌 수신함 경로(메신저, 댓글 등)에서의 예약 기능. 기획서에 없다 | [예약] 버튼·사이드바·[예약 등록]을 그리지 않는다(7-7). 예약의 채널이 두 값뿐이라서다 |
 | Q19 | Cognito의 갱신 토큰 회전 | **끈 채로 둔다**(4-1). 켜면 웹에서는 여러 탭이 동시에 갱신할 때 한쪽이 로그인 화면으로 간다. 익스텐션도 견디지 못한다: 서버가 토큰을 바꾼 뒤 새 갱신 토큰이 저장되지 않으면(service worker 종료, 10초 시간 초과, 저장 실패) 다음 갱신이 이미 못 쓰는 옛 토큰을 보내 `expired`가 된다(2단계 Task 6 검토가 유예 시간이 없는 서버를 흉내 내 재현했다). 배포할 때 꺼져 있는지 본다(1.15) |
 | Q20 | 예약 관리의 목록·요약을 요청마다 모든 예약의 좁은 행을 읽어 메모리에서 계산한다(6장) | 이 방식. 규칙이 한 곳에만 있다. 예약이 5만 건을 넘으면 저장된 예약일 열과 SQL 거르기로 바꿀지 다시 정한다 |
-| Q21 | PC 시계가 서버보다 빠른 브라우저의 인입은 감지 시각이 아니라 서버가 받은 시각으로 들어간다(5-2). 서버·로그인이 끊겼다가 나중에 보내면 그만큼 날짜가 밀릴 수 있다 | 이 규칙. 거절해서 잃는 것보다 낫다고 보았다. 설정 화면에 시계가 어긋났다고 보인다 |
+| Q21 | PC 시계가 서버보다 빠른 브라우저의 인입은 감지 시각이 아니라 서버가 받은 시각으로 들어간다(5-2). 서버·로그인이 끊겼다가 나중에 보내면 그만큼 날짜가 밀릴 수 있다. 느린 PC에서는 자정 직후의 문의가 전날 것이 된다(감지 시각을 그대로 쓴다) | 이 규칙. 거절해서 잃는 것보다 낫다고 보았다. 설정 화면에 시계가 어긋났다고 보인다 |
 | Q22 | 로그인 없이 본문을 읽는 세 경로(`/api/auth/extension/token`, `…/refresh`, `…/logout`)의 횟수 제한과 본문 크기 한도. 지금은 둘 다 없다 | 배포 전에 정한다(1.15). 호스팅 앞단의 제한으로 되는지 먼저 본다 |
 | Q23 | 익스텐션에서 요청을 기다리는 사이 다른 계정으로 로그인한 경우 | 보내지 않고 `LOGIN_REQUIRED`(7-2). 예약의 등록자가 바뀌는 것보다 다시 누르는 편이 낫다고 보았다. 인입은 대기열에 남아 다음에 새 사람의 이름으로 나간다(7-4) |
