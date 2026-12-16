@@ -300,8 +300,9 @@
     if (loginFocusBack) {
       loginFocusBack = false;
       // 실패했으면(결과 글이 있으면) 다시 누를 버튼으로, 성공했으면 화면 제목으로 보낸다(로그인 직후 Space 를 눌러 로그아웃되지 않게).
-      // 사용자가 다른 곳으로 옮긴 focus 는 빼앗지 않는다.
-      if (document.activeElement === document.body) (!$('login-result').textContent ? $('h-server') : $('acct-in').hidden ? $('btn-login') : $('btn-logout')).focus();
+      // 사용자가 다른 곳으로 옮긴 focus 는 빼앗지 않는다. 답이 빠르면 방금 숨긴 버튼에 focus 가 아직 남아 있다.
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || focused.closest('[hidden]')) (!$('login-result').textContent ? $('h-server') : $('acct-in').hidden ? $('btn-login') : $('btn-logout')).focus();
     }
   }
 

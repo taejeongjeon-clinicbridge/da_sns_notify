@@ -183,7 +183,7 @@ test('options page: login data comes only from the status reply and the card is 
   [
     "'GET_SERVER_STATUS'", 'H.withServer(', 'MBX.serverStatus(', 'H.loginRowText(', 'H.loginStepText(', 'createServerCard(',
     'await chrome.permissions.contains(', 'MBX.SERVER_ORIGIN_PATTERN, allowed)',
-    'document.activeElement === document.body', 'loginFocusBack = true; refreshSoon();',
+    "focused.closest('[hidden]')", 'loginFocusBack = true; refreshSoon();',
     'expired:', 'sub:', 'boxIn:', 'av:', 'email:', 'role:', 'logout:', 'boxOut:', 'login:', 'loginText:', 'logoutExpired:', 'result:'
   ].forEach((part) => assert.ok(js.includes(part), 'missing in options.js: ' + part));
   assert.ok(!js.includes('MBX.startSteps(st).filter('));
@@ -234,6 +234,10 @@ test('options page: login data comes only from the status reply and the card is 
   assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN), 'h-server');
   assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: false }, IN), 'btn-logout');
   assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: true }, OUT), 'h-server');
+  // 답이 아주 빠르면 브라우저가 focus 를 떼기 전이라, 누른 버튼이 숨겨진 채 focus 를 쥐고 있다
+  assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN, p.byId['btn-login']), 'h-server');
+  assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: true }, OUT, p.byId['btn-logout']), 'h-server');
+  assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: true }, OUT, null), 'h-server');
   // 한 번만 돌려준다
   p.doc.activeElement = p.doc.body;
   p.change('auth');
@@ -246,7 +250,7 @@ test('options page: login data comes only from the status reply and the card is 
   p = await openPage({ status, server: Object.assign({}, IN, { auth: 'expired' }) });
   assert.equal(p.byId['login-expired'].hidden, false);
   assert.equal(p.byId['btn-logout-expired'].hidden, false);
-  assert.equal(await press('btn-logout-expired', 'AUTH_LOGOUT', { ok: true }, OUT), 'h-server');
+  assert.equal(await press('btn-logout-expired', 'AUTH_LOGOUT', { ok: true }, OUT, p.byId['btn-logout-expired']), 'h-server');
   assert.equal(p.byId['btn-logout-expired'].hidden, true);
 
   // 로그인했는데 서버 주소의 사이트 액세스만 꺼짐: 고칠 곳인 시작하기에만 점이 붙는다

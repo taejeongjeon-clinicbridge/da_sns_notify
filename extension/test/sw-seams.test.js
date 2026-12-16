@@ -9,6 +9,7 @@ const EXPIRED = { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0,
 const OFF = baseSettings({ slackEnabled: false, slackWebhookUrl: '' });
 const TITLE_DEFAULT = 'Meta Inbox Helper';
 const TITLE_LOGIN = 'Meta Inbox Helper · 로그인 필요';
+const TITLE_BOTH = 'Meta Inbox Helper · 로그인 필요 · Slack 알림 확인 필요';
 const last = (arr) => arr[arr.length - 1];
 
 // Slack 주소가 빈 채로 알림이 생기게 해 "설정 필요" 오류를 만든다.
@@ -84,9 +85,18 @@ test('with a Slack error and an expired login, "!" stays until both are gone', a
   const env = makeEnv({ settings: baseSettings({ slackWebhookUrl: '' }), auth: EXPIRED });
   await env.settle();
   await makeNotConfigured(env);
+  assert.equal(last(env.titles), TITLE_BOTH);
+  // Slack 오류만 남으면 풍선말은 전과 같다. 나중에 만료돼도 둘 다 적는다
+  await env.setLocal({ auth: { state: 'out' } });
+  assert.equal(last(env.badgeTexts), '!');
+  assert.equal(last(env.titles), TITLE_DEFAULT);
+  await env.setLocal({ auth: EXPIRED });
+  assert.equal(last(env.badgeTexts), '!');
+  assert.equal(last(env.titles), TITLE_BOTH);
   await env.setSettings({ slackEnabled: false });
   assert.equal(env.store().lastError, null);
   assert.equal(last(env.badgeTexts), '!');
+  assert.equal(last(env.titles), TITLE_LOGIN);
   await env.setLocal({ auth: { state: 'out' } });
   assert.equal(last(env.badgeTexts), '');
 });
@@ -97,7 +107,7 @@ test('the title is set only when it changes', async () => {
   await makeNotConfigured(env);
   await env.setSettings({ slackEnabled: false });
   await env.setLocal({ auth: { state: 'out' } });
-  assert.deepEqual(env.titles, [TITLE_LOGIN, TITLE_DEFAULT]);
+  assert.deepEqual(env.titles, [TITLE_LOGIN, TITLE_BOTH, TITLE_LOGIN, TITLE_DEFAULT]);
 });
 
 test('OPEN_OPTIONS accepts the server section', async () => {

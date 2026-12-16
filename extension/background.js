@@ -643,9 +643,10 @@ function newItemId() {
   return (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 }
 
-// 아이콘 배지는 Slack 쪽 값이 먼저이고, 그 값이 비었을 때만 로그인 만료를 "!" 로 보인다.
+// 아이콘 배지는 Slack 쪽 값이 먼저이고, 그 값이 비었을 때만 로그인 만료를 "!" 로 보인다. 둘이 겹치면 글자가 같으므로 풍선말에 둘 다 적는다.
 const TITLE_DEFAULT = 'Meta Inbox Helper';
 const TITLE_LOGIN = 'Meta Inbox Helper · 로그인 필요';
+const TITLE_LOGIN_AND_SLACK = 'Meta Inbox Helper · 로그인 필요 · Slack 알림 확인 필요';
 let slackBadge = ''; // Slack 쪽이 마지막으로 원한 값
 let authExpired = false;
 let shownTitle = null;
@@ -663,7 +664,7 @@ function setAuthExpired(v) {
 
 function paintBadge() {
   try { chrome.action.setBadgeText({ text: slackBadge || (authExpired ? '!' : '') }); } catch (e) { console.debug('badge failed'); }
-  const title = authExpired ? TITLE_LOGIN : TITLE_DEFAULT;
+  const title = !authExpired ? TITLE_DEFAULT : slackBadge ? TITLE_LOGIN_AND_SLACK : TITLE_LOGIN;
   if (title === shownTitle) return;
   shownTitle = title;
   try { chrome.action.setTitle({ title: title }); } catch (e) { console.debug('title failed'); }
