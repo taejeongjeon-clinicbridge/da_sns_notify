@@ -18,8 +18,11 @@ export interface Ctx {
   db: Db;
   now: Date;
 }
-/** 핸들러는 객체(200)나 Reply(201, 204)를 돌려준다. return 을 빠뜨린 핸들러(동기·비동기)는 typecheck 에서 걸린다. */
-export type Output = object & { then?: never };
+/**
+ * 핸들러는 객체(200)나 Reply(201, 204)를 돌려준다. typecheck 에서 걸리는 것: return 을 빠뜨린 핸들러(동기·비동기, then),
+ * Response 를 돌려주는 핸들러(bodyUsed).
+ */
+export type Output = object & { then?: never; bodyUsed?: never };
 export type Handler<I, O extends Output> = (ctx: Ctx, input: I) => Promise<O> | O;
 
 export type Segment = { params: Promise<Record<string, string>> };
@@ -101,6 +104,10 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
 
         const input = await readInput(req, seg, schema);
         const output = await handler({ identity, db: d.getDb(), now: d.now() }, input);
+        // 그대로 두면 상태와 본문이 버려지고 200 `{}` 가 나간다. 이 글은 debugError 로만 나온다.
+        if (output instanceof Response) {
+          throw new Error('핸들러가 Response 를 돌려줬다. server/reply.ts 의 created(body) 나 noContent() 를 쓴다.');
+        }
         if (!(output instanceof Reply)) return Response.json(output);
         const { status, body } = output;
         return body === null ? new Response(null, { status }) : Response.json(body, { status });

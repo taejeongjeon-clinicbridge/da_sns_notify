@@ -372,6 +372,24 @@ describe('route: 200 이 아닌 성공', () => {
     await expectError(await forgotAsync(request(), EMPTY_SEGMENT), 500, 'INTERNAL');
     await expectError(await forgotSync(request(), EMPTY_SEGMENT), 500, 'INTERNAL');
   });
+
+  // 그대로 두면 상태와 본문이 버려지고 200 `{}` 가 나간다.
+  it('Response 를 돌려준 핸들러는 typecheck 에서 걸리고, 그래도 돌면 500 이다. 까닭은 개발 로그에만 나온다', async () => {
+    for (const nodeEnv of ['production', 'development']) {
+      const { route, sunk } = setup(counselor, {}, nodeEnv);
+      // @ts-expect-error 200 이 아닌 성공은 created·noContent 로 돌려준다
+      const POST = route('counselor', null, () => Response.json({ a: 1 }, { status: 201 }));
+
+      const res = await POST(request('POST', { origin: APP_ORIGIN }), EMPTY_SEGMENT);
+
+      expect(await expectError(res, 500, 'INTERNAL')).toEqual({ code: 'INTERNAL', message: '서버 오류가 발생했습니다.' });
+      const debug = sunk.slice(0, -1).map(({ line }) => line);
+      expect(debug).toEqual(nodeEnv === 'production' ? [] : [expect.stringMatching(/created.*noContent/)]);
+      const entry = onlyLine(sunk.slice(-1));
+      expect(entry).toMatchObject({ level: 'error', method: 'POST', status: 500, code: 'INTERNAL' });
+      expect(sunk.at(-1)!.line).not.toContain('created');
+    }
+  });
 });
 
 describe('route: 오류', () => {
