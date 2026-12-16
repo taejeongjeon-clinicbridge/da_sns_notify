@@ -110,6 +110,9 @@
   async function login() {
     const startEpoch = epoch;
     if (!(await accessIsOn())) return failure('PERMISSION_OFF');
+    // 창을 열기 전에 서버가 답하는지 본다. 연결만 받고 답하지 않는 서버면 Chrome 은 창을 보이지 않은 채 끝없이 기다린다.
+    const health = await sw.server.raw({ method: 'GET', path: root.SERVER_PATHS.health });
+    if (!health.ok) return failure(health.code === 'PERMISSION_OFF' ? 'PERMISSION_OFF' : 'SERVER_DOWN');
     const body = await askForCode();
     if (!body) return failure('LOGIN_FAILED');
     const r = await sw.server.raw({ method: 'POST', path: root.SERVER_PATHS.authToken, body });

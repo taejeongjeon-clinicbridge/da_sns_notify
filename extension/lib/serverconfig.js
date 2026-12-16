@@ -21,5 +21,6 @@
     authRefresh: '/api/auth/extension/refresh',
     authLogout: '/api/auth/extension/logout',
     me: '/api/me',
+    health: '/api/health',
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

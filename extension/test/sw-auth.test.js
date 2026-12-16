@@ -8,6 +8,7 @@ const P = 'https://inbound.invalid';
 const TP = P + '/api/auth/extension/token';
 const LP = P + '/api/auth/extension/logout';
 const RP = P + '/api/auth/extension/refresh';
+const HP = P + '/api/health';
 const ORIGIN = 'https://inbound.invalid/*';
 const REDIRECT = 'https://extid.chromiumapp.org/auth';
 const TOK = fakeJwt({ email: 'a@clinicbridge.co.kr', name: '김상담' });
@@ -21,6 +22,7 @@ const OUT = { state: 'out' };
 const EXPIRED = { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 };
 const LOGGED_IN = { ok: true, email: 'a@clinicbridge.co.kr', role: 'counselor' };
 const LOGIN_FAILED = { ok: false, code: 'LOGIN_FAILED' };
+const SERVER_DOWN = { ok: false, code: 'SERVER_DOWN' };
 
 const flowOk = (d) => { const u = new URL(d.url); return u.searchParams.get('redirect_uri') + '?code=C1&state=' + u.searchParams.get('state'); };
 const tokenOk = () => ({ status: 200, json: { idToken: TOK, refreshToken: 'R1', expiresIn: 3600 } });
@@ -28,6 +30,8 @@ const serverError = (status, code) => () => ({ status, json: { error: { code } }
 const noContent = () => ({ status: 204 });
 const never = () => new Promise(() => {});
 const closed = () => { throw new Error('closed'); };
+const healthy = () => ({ status: 200, json: { ok: true } });
+const untilAborted = (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))));
 
 function gate() {
   let open;
@@ -43,8 +47,9 @@ function within(p) {
 const envs = [];
 test.afterEach(() => Promise.all(envs.splice(0).map((env) => env.settle())));
 
-async function start(initial, opts) {
-  const env = makeEnv(initial, opts);
+// 로그인은 창을 열기 전에 서버가 답하는지 본다. 따로 정하지 않으면 답하는 서버다.
+async function start(initial, opts = {}) {
+  const env = makeEnv(initial, { ...opts, routes: { [HP]: healthy, ...opts.routes } });
   envs.push(env);
   await env.settle();
   return env;
@@ -58,6 +63,7 @@ const serverStatus = (env) => ask(env, 'GET_SERVER_STATUS');
 const refreshOnce = (env) => within(env.ctx.MBX.sw.auth.refreshOnce());
 const queueIsFree = async (env, label) => assert.equal(await within(env.ctx.MBX.sw.runSerial(() => 'free')), 'free', label + ': the queue is free');
 const startParams = (details) => new URL(details.url).searchParams;
+const urls = (env) => env.calls.map((c) => c.url);
 const bodiesTo = (env, url) => env.calls.filter((c) => c.url === url).map((c) => c.body);
 const last = (arr) => arr[arr.length - 1];
 
@@ -122,8 +128,9 @@ test('the token request carries the code, the verifier behind the challenge and 
   const env = await start({}, { routes: { [TP]: tokenOk } });
   env.setAuthFlow(flowOk);
   await login(env);
-  assert.equal(env.calls.length, 1);
-  const { url, method, headers, body } = env.calls[0];
+  assert.equal(env.calls.length, 2);
+  assert.deepEqual(env.calls[0], { url: HP, method: 'GET', headers: {}, body: null, credentials: 'omit', hasSignal: true });
+  const { url, method, headers, body } = env.calls[1];
   assert.equal(url, TP);
   assert.equal(method, 'POST');
   assert.deepEqual(headers, { 'Content-Type': 'application/json' });
@@ -175,11 +182,11 @@ test('the inbox tab cannot log in or out but can read the server status', async 
   assert.equal(status.ok, true);
 });
 
-test('a closed login window is LOGIN_FAILED and nothing is sent', async () => {
+test('a closed login window is LOGIN_FAILED and no token request is sent', async () => {
   const env = await start({}, { routes: { [TP]: tokenOk } });
   assert.deepEqual(await login(env), LOGIN_FAILED);
   assert.equal(env.authFlows.length, 1);
-  assert.equal(env.calls.length, 0);
+  assert.deepEqual(urls(env), [HP]);
   assert.deepEqual(env.store().auth, OUT);
 
   // 안에서 무엇이 던져도 같다. 첫째는 identity 권한이 없는 설치본이다
@@ -199,7 +206,7 @@ test('a closed login window is LOGIN_FAILED and nothing is sent', async () => {
   }
 });
 
-test('an address that is not the answer to this login is LOGIN_FAILED and nothing is sent', async () => {
+test('an address that is not the answer to this login is LOGIN_FAILED and no token request is sent', async () => {
   const cases = {
     'another state': () => REDIRECT + '?code=C1&state=WRONG',
     'no state': () => REDIRECT + '?code=C1',
@@ -218,7 +225,7 @@ test('an address that is not the answer to this login is LOGIN_FAILED and nothin
     const env = await start({}, { routes: { [TP]: tokenOk } });
     env.setAuthFlow((d) => back(startParams(d).get('state')));
     const r = await login(env);
-    if (r.code !== 'LOGIN_FAILED' || env.calls.length !== 0 || env.store().auth.state !== 'out') passed.push(name);
+    if (r.code !== 'LOGIN_FAILED' || urls(env).join() !== HP || env.store().auth.state !== 'out') passed.push(name);
     assert.equal(env.authFlows.length, 1, name);
   }
   assert.deepEqual(passed, [], 'these addresses were accepted');
@@ -240,7 +247,7 @@ test('each failure of the token exchange has its code and leaves the stored logi
     const env = await start({}, { routes: { [TP]: route } });
     env.setAuthFlow(flowOk);
     assert.deepEqual(await login(env), { ok: false, code }, name);
-    assert.equal(env.calls.length, 1, name);
+    assert.deepEqual(urls(env), [HP, TP], name);
     assert.deepEqual(env.store().auth, OUT, name);
   }
   // 앞 계정의 갱신 토큰을 빌려 로그인하지 않는다
@@ -251,7 +258,7 @@ test('each failure of the token exchange has its code and leaves the stored logi
   assert.deepEqual(env.store().auth, auth);
 });
 
-test('the login window stays closed when the site access is off', async () => {
+test('the login window stays closed when the site access is off or the server does not answer', async () => {
   const env = await start({}, { routes: { [TP]: tokenOk } });
   env.setAuthFlow(flowOk);
   env.deny(ORIGIN);
@@ -262,6 +269,39 @@ test('the login window stays closed when the site access is off', async () => {
   // 확인할 수 없으면 계속한다
   env.chrome.permissions.contains = closed;
   assert.deepEqual(await login(env), LOGGED_IN);
+
+  // 서버가 연결만 받고 답하지 않는다. 10초에 끝나고, 서버가 살아나면 다시 눌러 로그인한다
+  const hung = await start({}, { timers: true, routes: { [HP]: untilAborted, [TP]: tokenOk } });
+  hung.setAuthFlow(flowOk);
+  const waiting = openLogin(hung);
+  await hung.settle();
+  assert.deepEqual(urls(hung), [HP]);
+  await queueIsFree(hung, 'while the server does not answer');
+  await hung.runTimers((t) => t.ms === 10000);
+  assert.deepEqual(await within(waiting), SERVER_DOWN);
+  assert.equal(hung.authFlows.length, 0);
+  assert.deepEqual(hung.store().auth, OUT);
+  hung.routes[HP] = healthy;
+  assert.deepEqual(await login(hung), LOGGED_IN);
+  assert.equal(hung.authFlows.length, 1);
+
+  // 서버가 꺼졌거나 다른 답을 해도 같다. 확인하는 사이에 권한이 꺼졌으면 그렇게 답한다. 로그인해 둔 것은 그대로다
+  const bad = [
+    [() => ({ status: 0 }), 'SERVER_DOWN'],
+    [() => ({ status: 200 }), 'SERVER_DOWN'],
+    [serverError(404, 'NOT_FOUND'), 'SERVER_DOWN'],
+    [(e) => { e.deny(ORIGIN); return { status: 0 }; }, 'PERMISSION_OFF']
+  ];
+  for (const [answer, code] of bad) {
+    const auth = OTHER();
+    const down = await start({ auth }, { routes: { [TP]: tokenOk } });
+    down.routes[HP] = () => answer(down);
+    down.setAuthFlow(flowOk);
+    assert.deepEqual(await login(down), { ok: false, code }, String(answer));
+    assert.equal(down.authFlows.length, 0, String(answer));
+    assert.deepEqual(urls(down), [HP], String(answer));
+    assert.deepEqual(down.store().auth, auth, String(answer));
+  }
 });
 
 test('logging in again after the login expired clears the mark on the icon', async () => {
@@ -292,11 +332,11 @@ test('only one login runs at a time, and it does not hold back anything else', a
   assert.deepEqual(env.store().slackQueue, []);
   g.open(flowOk(env.authFlows[0]));
   await env.settle();
-  assert.equal(env.calls.length, 1);
+  assert.deepEqual(urls(env), [HP, TP]);
   await queueIsFree(env, 'while the server answers');
   token.open(tokenOk());
   assert.deepEqual(await within(Promise.all(both)), [LOGGED_IN, LOGGED_IN]);
-  assert.equal(env.calls.length, 1);
+  assert.deepEqual(urls(env), [HP, TP]);
 
   env.setAuthFlow(flowOk);
   assert.deepEqual(await login(env), LOGGED_IN);
@@ -318,15 +358,28 @@ test('a login that overlaps a logout or a refresh ends with the right login stor
   const p = openLogin(env);
   await env.settle();
   assert.deepEqual(await logout(env), { ok: true });
-  assert.equal(env.calls.length, 0, 'there was no stored token to revoke');
+  assert.deepEqual(urls(env), [HP], 'there was no stored token to revoke');
   g.open(flowOk(env.authFlows[0]));
   assert.deepEqual(await within(p), LOGIN_FAILED, 'does not wait for the revoke call');
   await env.settle();
   assert.deepEqual(env.store().auth, OUT);
-  assert.deepEqual(env.calls.map((c) => c.url), [TP, LP]);
-  assert.deepEqual(env.calls[1].body, { refreshToken: 'R1' });
+  assert.deepEqual(urls(env), [HP, TP, LP]);
+  assert.deepEqual(env.calls[2].body, { refreshToken: 'R1' });
   await queueIsFree(env, 'while the revoke call hangs');
   assert.deepEqual(await logout(env), { ok: true }, 'a logout does not wait for the revoke call of the login');
+
+  // 서버가 답하는지 보는 동안 온 로그아웃도 이긴다
+  const health = gate();
+  const checked = await start({}, { routes: { [HP]: () => health.promise, [TP]: tokenOk, [LP]: noContent } });
+  checked.setAuthFlow(flowOk);
+  const early = openLogin(checked);
+  await checked.settle();
+  assert.deepEqual(await logout(checked), { ok: true });
+  health.open(healthy());
+  assert.deepEqual(await within(early), LOGIN_FAILED);
+  await checked.settle();
+  assert.deepEqual(checked.store().auth, OUT);
+  assert.deepEqual(bodiesTo(checked, LP), [{ refreshToken: 'R1' }]);
 
   // 토큰 요청의 답을 기다리는 로그인. finish 를 부르면 답이 온다
   async function heldLogin(initial, routes) {
@@ -450,7 +503,6 @@ test('a logout works on this device even when the server does not answer', async
     assert.equal(env.calls.length, 1, 'not sent again');
   }
 
-  const untilAborted = (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))));
   const env = await start({ auth: IN() }, { timers: true, routes: { [LP]: untilAborted } });
   let answered = false;
   const p = env.send({ type: 'AUTH_LOGOUT' }, OPTIONS_SENDER).then((r) => { answered = true; return r; });
