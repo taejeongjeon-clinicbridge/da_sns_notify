@@ -67,6 +67,7 @@ h1:focus { outline: none; }
 .card .sub { font-size: 13px; color: var(--t2); margin: 3px 0 16px; }
 .card .sub.last { margin-bottom: 0; }
 .alert { background: var(--err-bg); color: #7A1A14; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; display: flex; gap: 8px; margin-bottom: 14px; align-items: flex-start; }
+.alert.w { background: var(--warn-bg); color: #6B3F00; }
 .alert svg { width: 16px; height: 16px; color: var(--err); flex: none; margin-top: 1px; }
 .alert .btn { margin-left: 6px; }
 
@@ -169,6 +170,7 @@ p.result { margin: 8px 0 0; display: block; }
 .kv dd { margin: 0; display: flex; align-items: flex-start; gap: 7px; font-variant-numeric: tabular-nums; min-width: 0; }
 .kv dd .dot { margin-top: 6px; }
 .kv dd > span:not(.dot) { min-width: 0; overflow-wrap: anywhere; }
+.kv dd small { display: block; color: var(--t2); font-size: 12.5px; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* ---- Slack 예시 ---- */

@@ -87,6 +87,8 @@
               <dt>대기 중 알림</dt><dd id="st-queue">-</dd>
               <dt>최근 오류</dt><dd id="st-error">-</dd>
               <dt>로그인</dt><dd id="st-login">-</dd>
+              <dt>마지막 서버 전송</dt><dd id="st-server-send">-</dd>
+              <dt>보내지 못한 인입</dt><dd id="st-inbound-queue">-</dd>
             </dl>
           </section>
         </section>
@@ -183,6 +185,8 @@
                 <li>두 채널 모두 발신자와 미리보기를 받고 싶으면 Instagram 탭과 WhatsApp 탭을 하나씩 열어 둡니다.</li>
                 <li>브라우저의 탭 절전(메모리 절약) 대상에서 business.facebook.com을 제외합니다.</li>
                 <li>여러 사람이 각자 설치하면 같은 알림이 사람 수만큼 게시됩니다. 알림 담당 브라우저 1대에서만 "Slack 알림 사용"을 켜고, 나머지 브라우저에서는 끄세요(끄면 오류로 표시되지 않습니다).</li>
+                <li>Slack 알림을 켠 브라우저(알림 담당)가 이름 미확인 인입과 5분마다의 감지 신호도 서버로 보냅니다. 알림 담당 브라우저는 한 대만 둡니다.</li>
+                <li>인입을 정확히 세려면 인스타그램 탭과 왓츠앱 탭을 하나씩 열어 둡니다. 한쪽만 열면 다른 채널 문의는 이름 없이 건수로만 잡힙니다.</li>
               </ul>
             </details>
           </section>
@@ -357,6 +361,30 @@
             <div class="acct" id="acct-out"><button type="button" class="btn pri lg gbtn" id="btn-login"><span class="gm" aria-hidden="true">G</span><span id="btn-login-text">Google로 로그인</span></button><button type="button" class="btn lg" id="btn-logout-expired" hidden>로그아웃</button></div>
             <p class="result" id="login-result" role="status"></p>
           </section>
+
+          <section class="card" id="card-inbound" aria-labelledby="h-inbound">
+            <h2 id="h-inbound">인입 기록</h2>
+            <p class="sub">새 문의를 감지하면 서버에 기록합니다. 10초마다 다시 읽습니다.</p>
+            <div class="alert w" id="inbound-down" hidden><span><b>서버에 연결하지 못했습니다.</b> 인입은 보관했다가 연결되면 보냅니다. Slack 알림과 번역은 그대로 동작합니다.</span></div>
+            <dl class="kv">
+              <dt>서버 연결</dt><dd id="ib-conn">-</dd>
+              <dt>보내지 못한 인입</dt><dd id="ib-queue">-</dd>
+              <dt>오늘 보낸 인입</dt><dd id="ib-sent">-</dd>
+              <dt>이 브라우저의 역할</dt><dd id="ib-role">-</dd>
+              <dt>감지 신호</dt><dd id="ib-beat">-</dd>
+            </dl>
+          </section>
+
+          <section class="card" id="card-sends" aria-labelledby="h-sends">
+            <h2 id="h-sends">서버로 보내는 것</h2>
+            <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>
+            <ul class="lim">
+              <li><b>인입</b>: 계정, 채널, 목록에 보이는 이름, 감지 시각, 건수</li>
+              <li><b>감지 신호</b>: 계정, 시각, 열려 있는 채널</li>
+              <li><b>예약</b>: 상담사가 [예약 등록]을 누른 말풍선의 글, 사이드바에 붙여 넣고 [AI로 읽기]를 누른 글, 사이드바에 직접 넣은 내용(상태, 확정 일시, 시술·금액 포함), 대화 번호, 계정, 채널</li>
+            </ul>
+            <p class="sub last">미리보기 문구와 누르지 않은 말풍선의 글은 보내지 않습니다.</p>
+          </section>
         </section>
 
         <!-- ================= 도움말 ================= -->
@@ -365,7 +393,7 @@
 
           <section class="card faq" aria-labelledby="h-faq">
             <h2 id="h-faq">자주 생기는 문제</h2>
-            <p class="sub">먼저 아래 세 가지를 확인하세요.</p>
+            <p class="sub">먼저 아래 다섯 가지를 확인하세요.</p>
             <details>
               <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>번역과 Slack이 모두 안 될 때</summary>
               <p>확장 프로그램의 사이트 액세스 권한이 꺼져 있을 수 있습니다. 시작하기 메뉴의 1단계에서 다섯 곳이 모두 "허용"인지 확인하세요. <button type="button" class="linkbtn" data-go="start">시작하기 열기</button></p>
@@ -377,6 +405,14 @@
             <details>
               <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>한글이 번역되지 않고 전송될 때</summary>
               <p>입력창 위 번역 스위치가 켜져 있는지 확인하세요. 번역 메뉴의 "한글 입력을 번역해 전송"도 켜져 있어야 합니다.</p>
+            </details>
+            <details>
+              <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>분석 화면의 인입이 실제보다 적습니다.</summary>
+              <p>수신함 탭이 닫혀 있던 시간의 문의는 이름 미확인으로만 잡힙니다. 인스타그램 탭과 왓츠앱 탭을 열어 둡니다.</p>
+            </details>
+            <details>
+              <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>보내지 못한 인입이 쌓여 있습니다.</summary>
+              <p>로그인이나 서버가 돌아오면 자동으로 나갑니다. 72시간이 지난 것은 버립니다.</p>
             </details>
           </section>
 

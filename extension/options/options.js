@@ -70,11 +70,14 @@
     return d;
   }
 
-  function setDd(id, tone, text) {
+  // note 가 있으면 글 아래에 작은 글로 붙인다.
+  function setDd(id, tone, text, note) {
     const dd = $(id);
     dd.textContent = '';
     if (tone) dd.appendChild(dot(tone));
-    dd.appendChild(el('span', tone === 'red' ? 'tone-red txt' : '', text));
+    const span = el('span', tone === 'red' ? 'tone-red txt' : '', text);
+    if (note) span.appendChild(el('small', '', note));
+    dd.appendChild(span);
   }
 
   // ================= 메뉴 이동(6-2, 7-3) =================
@@ -253,6 +256,16 @@
     else setDd('st-error', null, '없음');
     const lr = H.loginRowText(st.server);
     setDd('st-login', lr.tone, lr.text);
+    const sent = H.serverSendRow(st.server, now);
+    setDd('st-server-send', sent.tone, sent.text);
+    const queued = H.queuedRow(st.server);
+    setDd('st-inbound-queue', queued.tone, queued.text);
+  }
+
+  function renderInbound(st, now) {
+    const m = H.inboundCardModel(st, now);
+    $('inbound-down').hidden = !m.down;
+    Object.keys(m.rows).forEach(function (k) { setDd('ib-' + k, m.rows[k].tone, m.rows[k].text, m.rows[k].note); });
   }
 
   function renderSlackSide(st, now) {
@@ -294,6 +307,7 @@
     renderHosts(st);
     renderSteps(st, now);
     renderNow(st, now);
+    renderInbound(st, now);
     renderSlackSide(st, now);
     renderDeeplSide(st, now);
     if (serverCard) serverCard.render(st.server);
@@ -363,6 +377,7 @@
   }
 
   function initStatus() {
+    $('sends-host').textContent = H.hostOf(MBX.SERVER_BASE_URL || '주소 없음');
     // 카드는 첫 상태 응답이 끝난 뒤에 보인다(실패했어도). 그 전에는 "불러오지 못했습니다"가 그려져 있다.
     const tick = function () {
       refreshStatus().catch(function () { console.debug('status render failed'); })
