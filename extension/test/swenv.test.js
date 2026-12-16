@@ -22,6 +22,18 @@ test('makeEnv without options runs the real background.js', async () => {
   assert.equal(st.webhookSet, true);
   assert.equal(env.ctx.MBX.HOLD_MS, 5000);
   assert.deepEqual(env.routes, {});
+
+  // send 는 리스너의 반환값을 본다. 늦게 답하면서 true 를 돌려주지 않으면 실제 Chrome 처럼 답을 받지 못한다.
+  const router = `chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'SYNC') { sendResponse('now'); return false; }
+    Promise.resolve().then(() => sendResponse('later'));
+    if (msg.type === 'ASYNC') return true;
+  });`;
+  const own = makeEnv({}, { overrideFiles: { 'lib/deepl.js': router } }); // background.js 보다 먼저 걸려 첫 리스너가 된다
+  await own.settle();
+  assert.equal(await own.send({ type: 'SYNC' }, OPTIONS_SENDER), 'now');
+  assert.equal(await own.send({ type: 'ASYNC' }, OPTIONS_SENDER), 'later');
+  await assert.rejects(own.send({ type: 'FORGOT' }, OPTIONS_SENDER), /message port closed/);
 });
 
 test('a routed fetch answers from the longest matching prefix and is recorded in calls only', async () => {
@@ -53,7 +65,7 @@ test('a routed fetch answers from the longest matching prefix and is recorded in
   assert.deepEqual([env.urls.length, env.fetches.length], before);
 });
 
-test('a fetch that matches no route keeps the old behaviour', async () => {
+test('a fetch that matches no route keeps the old behaviour for Slack and DeepL and fails for any other address', async () => {
   const env = makeEnv({ settings: baseSettings() }, { routes: twoRoutes() });
   await env.settle();
   const calls = env.calls.length;
@@ -64,16 +76,35 @@ test('a fetch that matches no route keeps the old behaviour', async () => {
   env.setFetchStatus(0);
   await assert.rejects(post(), TypeError);
   assert.equal(env.calls.length, calls);
+
+  // 경로를 정하지 않은 서버 요청은 성공하지 않고 calls 에 남는다. routes 를 안 준 시험의 "보내지 않았다"가 빈 검사가 되지 않는다.
+  const bare = makeEnv({ settings: baseSettings() });
+  await bare.settle();
+  for (const url of ['https://api.deepl.com/v2/usage', 'https://api-free.deepl.com/v2/usage']) {
+    assert.equal((await bare.ctx.fetch(url, {})).status, 200);
+    assert.equal(last(bare.urls), url);
+  }
+  const before = [bare.urls.length, bare.fetches.length, bare.calls.length];
+  for (const url of [P + '/api/me', 'https://hooks.slack.com.invalid/x']) {
+    await assert.rejects(bare.ctx.fetch(url, { method: 'POST', body: '{"k":1}' }), TypeError);
+    assert.deepEqual(last(bare.calls), { url, method: 'POST', headers: {}, body: { k: 1 }, credentials: undefined, hasSignal: false });
+  }
+  assert.deepEqual([bare.urls.length, bare.fetches.length, bare.calls.length], [before[0], before[1], before[2] + 2]);
 });
 
-test('route handlers can throw, drop the connection, send no body or send an error status', async () => {
+test('route handlers can fail in every way, and a routed fetch refuses what the real fetch refuses', async () => {
   const env = makeEnv({ settings: baseSettings() }, {
     routes: {
       [P + '/throw']: () => { throw new Error('boom'); },
       [P + '/down']: () => ({ status: 0 }),
       [P + '/nothing']: () => undefined,
       [P + '/empty']: async () => ({ status: 204 }),
-      [P + '/fail']: () => ({ status: 500, json: { error: { code: 'INTERNAL' } } })
+      [P + '/fail']: () => ({ status: 500, json: { error: { code: 'INTERNAL' } } }),
+      [P + '/ok']: () => ({ status: 200, json: { a: 1 } }),
+      [P + '/hang']: () => new Promise(() => {}),
+      [P + '/listens']: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('own')))),
+      [P + '/hang-body']: () => ({ status: 200, json: new Promise(() => {}) }),
+      [P + '/late-body']: () => ({ status: 200, json: new Promise((r) => setTimeout(r, 5, { a: 2 })) })
     }
   });
   await env.settle();
@@ -87,6 +118,48 @@ test('route handlers can throw, drop the connection, send no body or send an err
   const fail = await env.ctx.fetch(P + '/fail');
   assert.equal(fail.ok, false);
   assert.deepEqual(await fail.json(), { error: { code: 'INTERNAL' } });
+
+  // 같은 호출을 Node 의 실제 fetch 와 견준다. data: 주소라 네트워크로 나가지 않는다.
+  const outcome = (run) => Promise.resolve().then(run).catch((e) => e.name);
+  const abortedSignal = () => { const c = new AbortController(); c.abort(); return c.signal; };
+  const sameAsReal = [
+    ['GET with a body', (f) => f({ body: 'null' }), 'TypeError'],
+    ['GET with an empty body', (f) => f({ body: '' }), 'TypeError'],
+    ['lower-case get with a body', (f) => f({ method: 'get', body: 'null' }), 'TypeError'],
+    ['HEAD with a body', (f) => f({ method: 'HEAD', body: 'null' }), 'TypeError'],
+    ['GET with a body and an aborted signal', (f) => f({ body: 'null', signal: abortedSignal() }), 'TypeError'],
+    ['GET with body: null', async (f) => (await f({ body: null })).json(), { a: 1 }],
+    ['signal already aborted', (f) => f({ signal: abortedSignal() }), 'AbortError'],
+    ['aborted while waiting', (f) => { const c = new AbortController(); const p = f({ signal: c.signal }); c.abort(); return p; }, 'AbortError'],
+    ['text', async (f) => (await f()).text(), '{"a":1}'],
+    ['json twice', async (f) => { const r = await f(); await r.json(); return r.json(); }, 'TypeError'],
+    ['text then json', async (f) => { const r = await f(); await r.text(); return r.json(); }, 'TypeError'],
+    ['json while text is being read', async (f) => { const r = await f(); r.text(); return r.json(); }, 'TypeError']
+  ];
+  for (const [name, run, expected] of sameAsReal) {
+    assert.deepEqual(await outcome(() => run((init) => fetch('data:application/json,{"a":1}', init))), expected, 'real fetch: ' + name);
+    assert.deepEqual(await outcome(() => run((init) => env.ctx.fetch(P + '/ok', init))), expected, 'routed fetch: ' + name);
+  }
+  // 보내기 전에 거절된 요청은 calls 에 남지 않는다.
+  assert.equal(env.calls.filter((c) => c.url === P + '/ok').length, 6);
+
+  // 응답이 늦는 동안, 또는 머리만 오고 본문이 멈춘 동안 signal 이 취소되면 그때 AbortError 로 끝난다.
+  for (const [path, read] of [['/hang'], ['/listens'], ['/hang-body', 'json'], ['/hang-body', 'text']]) {
+    const c = new AbortController();
+    const res = env.ctx.fetch(P + path, { signal: c.signal });
+    let state = 'waiting';
+    (read ? (await res)[read]() : res).then(() => { state = 'ok'; }, (e) => { state = e.name; });
+    await env.settle();
+    assert.equal(state, 'waiting', path);
+    c.abort();
+    await env.settle();
+    assert.equal(state, 'AbortError', path);
+  }
+  const c = new AbortController();
+  const unread = await env.ctx.fetch(P + '/ok', { signal: c.signal });
+  c.abort();
+  await assert.rejects(unread.json(), { name: 'AbortError' });
+  assert.deepEqual(await (await env.ctx.fetch(P + '/late-body')).json(), { a: 2 });
 });
 
 test('chrome.identity: redirect URL and the scripted login window', async () => {
@@ -195,6 +268,39 @@ test('alarm, storage and message helpers', async () => {
   await env.setLocal({ uiPrefs: { sidebarOpen: true } });
   assert.equal(env.store().uiPrefs.sidebarOpen, true);
   await becomeOwner(env, 5);
+
+  // 저장소의 답은 나중 차례에 온다. 그래서 조금 늦게 시작한 읽고-쓰기가 끼어들고, 직렬 큐를 빠뜨린 코드는 하나를 잃는다.
+  const { local, session } = env.chrome.storage;
+  const microtasks = async () => { for (let i = 0; i < 50; i++) await null; };
+  for (const [name, call] of [
+    ['local.get', () => local.get('n')], ['local.set', () => local.set({ n: 0 })],
+    ['session.get', () => session.get('n')], ['session.set', () => session.set({ n: 0 })], ['session.remove', () => session.remove('n')]
+  ]) {
+    let answered = false;
+    const p = call().then(() => { answered = true; });
+    await microtasks();
+    assert.equal(answered, false, name);
+    await p;
+  }
+  const addOne = async () => { const { n } = await local.get('n'); await local.set({ n: n + 1 }); };
+  const addTwice = async (run) => {
+    await local.set({ n: 0 });
+    const first = run(addOne);
+    await microtasks();
+    await Promise.all([first, run(addOne)]);
+    return env.store().n;
+  };
+  assert.equal(await addTwice((f) => f()), 1);
+  assert.equal(await addTwice(env.ctx.MBX.createSerialQueue()), 2);
+
+  // settle 은 이어지는 저장소 호출과 그 변경 알림이 끝날 때까지 기다린다.
+  await env.settle();
+  let notified = 0;
+  env.chrome.storage.onChanged.addListener((changes) => { if (changes.n) notified++; });
+  const chain = (async () => { for (let i = 0; i < 40; i++) await addOne(); })();
+  await env.settle();
+  assert.equal(notified, 40);
+  await chain;
 
   assert.deepEqual(JSON.parse(Buffer.from(fakeJwt({ email: '김@x' }).split('.')[1], 'base64url').toString('utf8')), { email: '김@x' });
   assert.equal(readySystemItem('q1', 'x').status, 'ready');
