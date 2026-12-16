@@ -40,7 +40,7 @@
 | 1 | 서버 뼈대 | `01-server-skeleton.md` | 배포는 AWS 계정·Google OAuth·고정 주소가 있어야 한다(2026-12-16 현재 넷 다 없음. 로컬에서 먼저 만든다) |
 | 2 | 익스텐션 로그인 | `02-extension-login.md` | Cognito 주소·클라이언트 번호, 고정 주소, `key` |
 | 3 | 인입 | `03-inbound.md` | |
-| 4 | 예약 등록 | `04-reservation-sidebar.md` | AI 키(실제 읽기 확인) |
+| 4 | 예약 등록 | `04-1-reservation-server.md`(서버, 구조 문서 4.1–4.8) · `04-2-reservation-sidebar.md`(익스텐션, 4.9–4.16) | AI 키(실제 읽기 확인) |
 | 5 | 가격표 | `05-price-table.md` | |
 | 6 | 예약 관리 화면 | `06-reservation-admin.md` | |
 | 7 | 분석 화면 | `07-analytics.md` | |
