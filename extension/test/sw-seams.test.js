@@ -158,12 +158,13 @@ test('broken hooks (throwing, rejecting, never ending) do not hold back Slack', 
     const env = makeEnv({ settings: baseSettings() });
     await env.settle();
     const sw = env.ctx.MBX.sw;
-    for (const hooks of [sw.onHandled, sw.onTick]) {
-      hooks.push(() => { throw new Error('a'); }, () => Promise.reject(new Error('b')), () => new Promise(() => {}));
+    const laterHooks = [];
+    for (const name of ['onHandled', 'onTick']) {
+      sw[name].push(() => { throw new Error('a'); }, () => Promise.reject(new Error('b')), () => new Promise(() => {}), () => { laterHooks.push(name); });
     }
     await env.setLocal({ slackQueue: [readySystemItem('q1', 'x')] });
     assert.equal(env.fetches.length, 0, label + ': the item is still waiting');
-    return env;
+    return Object.assign(env, { laterHooks });
   }
   function assertSent(env, label) {
     assert.equal(env.fetches.length, 1, label + ': the waiting item was sent');
@@ -174,10 +175,12 @@ test('broken hooks (throwing, rejecting, never ending) do not hold back Slack', 
   const res = await onMessage.send({ type: 'GET_STATUS' }, OPTIONS_SENDER);
   assert.ok('queueLength' in res, 'message: the normal answer came back');
   assertSent(onMessage, 'message');
+  assert.deepEqual(onMessage.laterHooks, ['onHandled'], 'message: the hook after the broken ones still runs');
 
   const onAlarm = await envWithWaitingItem('alarm');
   await onAlarm.fireAlarm();
   assertSent(onAlarm, 'alarm');
+  assert.deepEqual(onAlarm.laterHooks, ['onTick'], 'alarm: the hook after the broken ones still runs');
 });
 
 test('an extra file that throws or is missing stops neither the other files nor the service worker', async () => {

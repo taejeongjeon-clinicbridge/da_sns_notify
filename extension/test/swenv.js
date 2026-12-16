@@ -1,5 +1,6 @@
 // service worker 시험 환경. chrome API를 흉내 낸 vm 컨텍스트에서 실제 background.js 와 lib 파일을 돌린다.
-// 이름이 .test.js 로 끝나지 않아 시험 글롭에 잡히지 않는다. 가짜는 더하기만 한다: 둘째 인자를 안 주면 처음 동작 그대로다.
+// 이름이 .test.js 로 끝나지 않아 시험 글롭에 잡히지 않는다. 둘째 인자를 안 줘도 가짜는 실제처럼 엄격하다:
+// 저장소는 나중 차례에 답하고, Slack·DeepL 밖의 주소는 네트워크 오류이며, 답할 리스너가 없는 메시지는 reject 된다.
 const assert = require('node:assert');
 const { webcrypto } = require('node:crypto');
 const fs = require('fs');
@@ -9,6 +10,7 @@ const EXT = path.join(__dirname, '..');
 const EXT_ID = 'extid';
 const SLACK_OR_DEEPL = /^https:\/\/(hooks\.slack\.com|api(-free)?\.deepl\.com)\//;
 const STORAGE_DELAY_MS = 1;
+const SETTLE_LIMIT_MS = 3000;
 const OPTIONS_SENDER = { id: EXT_ID, url: 'chrome-extension://' + EXT_ID + '/options/options.html' };
 
 // opts.routes: { 주소 앞부분: (url, init) => ({ status, json, headers? }) }. json 이 Promise 면 응답 머리가 먼저 오고 본문은 그것이 끝날 때 온다
@@ -35,10 +37,11 @@ function makeEnv(initial, opts) {
   const timers = [];
   let lastTimerId = 0;
   let storagePending = 0; // 아직 답하지 않은 저장소 호출과 아직 알리지 않은 변경
+  let storageHalted = false; // settle 이 한도를 넘겨 던졌다
   const L = { msg: [], changed: [], connect: [], removed: [], startup: [], installed: [], alarm: [] };
   const ev = (arr) => ({ addListener: (f) => arr.push(f) });
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-  const afterStorage = (schedule, fn) => { storagePending++; schedule(() => { storagePending--; fn(); }); };
+  const afterStorage = (schedule, fn) => { storagePending++; schedule(() => { storagePending--; if (!storageHalted) fn(); }); };
   // 저장소는 부른 순서대로 바로 읽고 쓰되 답은 나중 차례에 준다. 실제처럼 그 사이에 다른 코드가 끼어든다.
   const answerLater = (v) => new Promise((resolve) => afterStorage((f) => setTimeout(f, STORAGE_DELAY_MS), () => resolve(v)));
   const chrome = {
@@ -147,9 +150,17 @@ function makeEnv(initial, opts) {
   ctx.importScripts = (...files) => files.forEach((f) => vm.runInContext(readScript(f), ctx, { filename: f }));
   vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), ctx, { filename: 'background.js' });
 
-  // 이어지는 저장소 호출이 30ms 를 넘겨도 끝까지 기다린다.
+  // 이어지는 저장소 호출이 30ms 를 넘겨도 끝까지 기다린다. 한도를 넘기면 던지고, 끝없는 저장소 호출이
+  // 시험 프로세스를 붙잡지 않게 이 환경의 저장소는 더 답하지 않는다.
   async function settle() {
-    do await new Promise((r) => setTimeout(r, 30)); while (storagePending > 0);
+    const deadline = Date.now() + SETTLE_LIMIT_MS;
+    do {
+      if (Date.now() > deadline) {
+        storageHalted = true;
+        throw new Error('settle: storage is still busy after ' + SETTLE_LIMIT_MS + 'ms. Does the code under test read or write storage in an endless loop?');
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    } while (storagePending > 0);
   }
   const tabSender = (tabId) => ({ id: EXT_ID, tab: { id: tabId, url: 'https://business.facebook.com/latest/inbox/wec' } });
   async function send(msg, sender) {

@@ -66,6 +66,9 @@ test('applyTokens returns null when the response cannot be used', () => {
   for (const expiresIn of [0, -1, '3600', NaN]) {
     assert.strictEqual(A.applyTokens(IN(), { idToken, expiresIn }, NOW), null, String(expiresIn));
   }
+  // 하나씩은 유한해도 만료 시각이 유한하지 않으면 쓰지 않는다
+  assert.strictEqual(A.applyTokens(IN(), { idToken, expiresIn: 1e306 }, NOW), null);
+  assert.strictEqual(A.applyTokens(IN(), { idToken, expiresIn: 60 }, NaN), null);
   assert.strictEqual(A.applyTokens({ state: 'out' }, { idToken, expiresIn: 60 }, NOW), null);
 });
 

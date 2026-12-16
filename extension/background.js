@@ -949,7 +949,7 @@ releaseAndFlush();
 // ---- 서버 기능이 끼어드는 자리(구조 문서 7-5) ----
 // 아래 파일은 하나씩 따로 읽는다. 없거나 던지는 파일이 있어도 나머지 파일과 위의 Slack 경로는 그대로 돈다.
 MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] };
-const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js'];
+const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js'];
 SW_EXTRA_FILES.forEach(function (f) {
   try { importScripts(f); } catch (e) { console.debug('extra script failed', f); }
 });

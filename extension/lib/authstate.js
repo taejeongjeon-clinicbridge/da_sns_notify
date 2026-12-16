@@ -43,6 +43,8 @@
   function applyTokens(auth, res, now) {
     if (!res || typeof res !== 'object' || !filled(res.idToken)) return null;
     if (!Number.isFinite(res.expiresIn) || res.expiresIn <= 0) return null;
+    const expiresAt = now + res.expiresIn * 1000;
+    if (!Number.isFinite(expiresAt)) return null; // 저장하면 만료 비교가 되지 않는다
     const refreshToken = filled(res.refreshToken) ? res.refreshToken : (auth && auth.refreshToken);
     if (!filled(refreshToken)) return null;
     const { email, name, role } = claimsForDisplay(res.idToken);
@@ -50,7 +52,7 @@
       state: 'in',
       idToken: res.idToken,
       refreshToken,
-      expiresAt: now + res.expiresIn * 1000,
+      expiresAt,
       email,
       name,
       role,
