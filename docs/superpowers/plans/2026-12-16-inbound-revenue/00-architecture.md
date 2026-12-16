@@ -561,7 +561,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 - 결과: `{ ok: true, status, json }`(204면 `json`이 `null`) 또는 `{ ok: false, code, status, message?, fields?, retryAfterSec? }`(응답이 없으면 `status`가 0. code는 7-4). `retryAfterSec`는 429의 `Retry-After`다.
 - 시간 제한은 `timeoutMs`, 없으면 `SERVER_TIMEOUT_MS`이고 본문을 다 읽을 때까지 잰다. `POST /api/reservations/parse`만 `PARSE_TIMEOUT_MS`를 준다. `credentials: 'omit'`, `redirect: 'error'`(다른 주소로 넘기는 응답을 따라가면 307·308에서 갱신 토큰이 든 본문이 새 주소로 다시 나간다. 넘기는 응답은 `SERVER_DOWN`이 된다).
 - `request`의 순서: `auth.state !== 'in'`이면 보내지 않고 `LOGIN_REQUIRED` → 만료 5분 전이면 먼저 `refreshOnce()` → 보낸다 → 401이면 저장된 토큰이 그 사이 바뀌었을 때는 갱신 없이 그 토큰으로, 아니면 `refreshOnce()` 뒤 **한 번만** 다시 보낸다 → 또 401이면 `LOGIN_REQUIRED`. 갱신이 실패하면 그 code를 돌려준다.
-- **로그인한 사람이 바뀌면 보내지 않는다(3단계의 "먼저 할 일"에서 고친다. 지금 코드는 보낸다)**: `request`가 처음 읽은 토큰의 `sub`와 보내려는 토큰의 `sub`가 다르면 보내지 않고 `LOGIN_REQUIRED`를 돌려준다. 갱신을 먼저 한 뒤와 401 뒤, 두 곳 모두에 적용한다. `sub`를 읽는 함수가 아직 없으므로(`claimsForDisplay`는 `sub`를 주지 않는다) `lib/authstate.js`에 `loginKey(auth)`를 더한다(`sub`, 읽을 수 없으면 이메일. 견주는 데만 쓰고 `auth`에 저장하지 않는다). 파일: `sw/server.js`, `lib/authstate.js`, 그 둘의 시험.
+- **로그인한 사람이 바뀌면 보내지 않는다(3단계 Task 1에서 고쳤다)**: `request`가 처음 읽은 토큰의 `sub`와 보내려는 토큰의 `sub`가 다르면 보내지 않고 `LOGIN_REQUIRED`를 돌려준다. 갱신을 먼저 한 뒤와 401 뒤, 두 곳 모두에 적용한다. `lib/authstate.js`의 `loginKey(auth)`로 견준다(`sub`, 읽을 수 없으면 이메일. 견주는 데만 쓰고 `auth`에 저장하지 않는다). 파일: `sw/server.js`, `lib/authstate.js`, 그 둘의 시험.
 - 서버가 멀쩡한 토큰을 계속 401로 거절하면 `request` 한 번에 갱신 한 번과 전송 두 번이 나간다. 되풀이해서 부르는 쪽(7-6의 보내기)은 401에서도 재시도 간격을 늘린다.
 
 **설정 상수가 사는 곳**: `extension/lib/serverconfig.js`의 `SERVER_BASE_URL` 한 줄과 `extension/manifest.json`의 `host_permissions` 한 줄, 두 곳뿐이다(`extension/test/`와 `make-dev-build.mjs`에는 시험과 바꿔 넣기에 쓰는 자리 표시가 있다). 지금 값은 자리 표시 `https://inbound.invalid`이고 사용자가 주소를 주면 2.7에서 바꾼다. `test/manifest.test.js`가 두 값이 같은 주소인지 확인한다. Cognito 도메인과 client id는 익스텐션에 없다(4-2). 서버 주소는 설정 화면에서 바꿀 수 없다.
@@ -729,7 +729,7 @@ thread = {
 - 실제 주소를 넣을 때 `extension/test/`와 `extension/tools/make-dev-build.mjs`에 적힌 자리 표시 `https://inbound.invalid`도 함께 바꾼다.
 
 **3단계 인입 (8)**
-먼저 할 일(번호 없음. 3단계 계획의 첫 Task) [local] `extension/sw/server.js`의 `request`가 기다리는 사이 로그인한 사람이 바뀌면 보내지 않게 고친다. 지금은 401이나 갱신을 기다리는 동안 다른 계정으로 로그인하면 앞 사람의 요청이 새 사람의 토큰으로 나간다(`sendWithLogin`). 규칙과 파일은 7-2의 "서버 호출" — 2.4
+먼저 할 일(번호 없음. 3단계 계획의 첫 Task) [local] `extension/sw/server.js`의 `request`가 기다리는 사이 로그인한 사람이 바뀌면 보내지 않게 고친다. 고치기 전에는 401이나 갱신을 기다리는 동안 다른 계정으로 로그인하면 앞 사람의 요청이 새 사람의 토큰으로 나갔다(`sendWithLogin`. 커밋 43c9ca8에서 고침). 규칙과 파일은 7-2의 "서버 호출" — 2.4
 3.1 [local] `0002_inbound.sql`, `db/types.ts`, `domain/schemas/inbound.ts`, `domain/inbound.ts`(`resolveDetectedAt` 등), `repos/inbound.ts`의 저장, `POST /api/inbound/batch`와 시험(중복, KST 경계, 같은 번호 두 번, 항목 하나의 형식 오류가 나머지를 막지 않음, 미래 시각은 서버 시각으로, 저장 중 DB 오류는 `retry`, DB에 접속하지 못하면 남은 항목을 시도하지 않음(5-2)). 핸들러의 DB 시험은 `users` 행이 있어야 하므로(`reported_by`가 참조한다) `users` 행을 넣고 `Ctx`를 돌려주는 도우미 하나를 `test/`에 둔다. 뒤 단계의 핸들러 시험도 이것을 쓴다 — 1.7
 3.2 [local] `POST /api/inbound/heartbeat`, `domain/detection.ts`, `repos/inbound.ts`의 `namedCells`·`unnamedDays`·`beats`(시와 건수는 SQL에서 형을 바꾼다, 3장), `inboundDays`, `GET /api/analytics/inbound-daily` — 3.1
 3.3 [local] `lib/inboundq.js`와 시험(결과별 처리, `retry`는 남김, 재시도 간격, 72시간, 오늘 본 이름) — 2.1
