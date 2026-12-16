@@ -83,6 +83,8 @@ describe('saveNamed', () => {
   });
 
   it('4. 같은 이름 넷을 동시에 저장해도 accepted 는 하나, 행도 하나다', async () => {
+    // 접속 넷을 먼저 열어 둔다. 없으면 첫 저장이 끝난 뒤에 나머지가 도착해 겹치지 않는다.
+    await Promise.all(Array.from({ length: 4 }, () => sql`select pg_sleep(0.05)`.execute(getTestDb())));
     const results = await Promise.all(Array.from({ length: 4 }, () => saveNamed(getTestDb(), named())));
     expect(results.sort()).toEqual(['accepted', 'duplicate', 'duplicate', 'duplicate']);
     expect(await namedRows()).toHaveLength(1);
