@@ -1,0 +1,3 @@
+# pnpm 11은 설정을 이 파일에서 읽는다. 의존 패키지의 설치 스크립트는 돌리지 않는다.
+allowBuilds:
+  esbuild: false
