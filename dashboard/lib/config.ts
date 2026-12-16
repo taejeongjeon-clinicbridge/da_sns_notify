@@ -1,0 +1,170 @@
+// 환경 값을 읽는 유일한 곳(구조 문서 4-1, 4-3).
+// import 될 때는 아무것도 읽지 않고, 함수를 부를 때마다 새로 읽는다. 결과를 기억해 두지 않는다.
+// 오류 글에는 키 이름만 넣고 값은 넣지 않는다(DATABASE_URL 에는 비밀번호가 든다).
+
+export type Env = Record<string, string | undefined>;
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+export const LOCAL_WEB_CLIENT_ID = 'local-web';
+export const LOCAL_EXT_CLIENT_ID = 'local-ext';
+
+export interface AuthConfig {
+  mode: 'local' | 'cognito';
+  issuer: string;
+  jwksUri: string;
+  webClientId: string;
+  extClientId: string;
+  cognito: { region: string; userPoolId: string; domain: string } | null;
+  local: { jwksFile: string; privateKeyFile: string } | null;
+}
+export interface AppConfig {
+  appOrigin: string;
+  allowedEmailDomain: string;
+  extRedirectUris: string[];
+  extAuthRelay: boolean;
+}
+export interface DbConfig {
+  url: string;
+  testUrl: string | null;
+}
+
+const REGION_RE = /^[a-z]{2}-[a-z]+-\d$/;
+const POOL_SUFFIX_RE = /^[A-Za-z0-9]+$/;
+// scheme, `/`, `:`, `@`, `?`, `#`, 공백이 없는 호스트 이름. 점이 하나 이상 있어야 한다.
+const HOSTNAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+
+export function isProduction(env: Env = process.env): boolean {
+  return env.NODE_ENV === 'production';
+}
+
+export function isLocalAuthEnabled(env: Env = process.env): boolean {
+  return !isProduction(env) && env.AUTH_MODE === 'local';
+}
+
+export function loadAuthConfig(env: Env = process.env): AuthConfig {
+  const mode = env.AUTH_MODE;
+  if (isProduction(env) && mode !== 'cognito') {
+    throw new ConfigError('AUTH_MODE: 운영에서는 cognito 여야 합니다.');
+  }
+  if (mode === 'cognito') return loadCognitoAuth(env);
+  if (isLocalAuthEnabled(env)) return loadLocalAuth(env);
+  throw new ConfigError('AUTH_MODE: local 또는 cognito 여야 합니다.');
+}
+
+export function loadAppConfig(env: Env = process.env): AppConfig {
+  // trim 하지 않는다: 값이 정확히 origin 이어야 한다.
+  const appOrigin = env.APP_ORIGIN ?? '';
+  if (appOrigin === '') throw new ConfigError('APP_ORIGIN: 값이 필요합니다.');
+  const origin = parseUrl(appOrigin, 'APP_ORIGIN');
+  if (origin.origin !== appOrigin || (origin.protocol !== 'https:' && origin.protocol !== 'http:')) {
+    throw new ConfigError('APP_ORIGIN: scheme 과 호스트(와 포트)만 있는 origin 이어야 합니다.');
+  }
+  if (isProduction(env) && origin.protocol !== 'https:') {
+    throw new ConfigError('APP_ORIGIN: 운영에서는 https 여야 합니다.');
+  }
+
+  const domain = (env.ALLOWED_EMAIL_DOMAIN ?? '').toLowerCase();
+  if (domain === '' || /[@\s]/.test(domain)) {
+    throw new ConfigError('ALLOWED_EMAIL_DOMAIN: @ 와 공백이 없는 도메인이어야 합니다.');
+  }
+
+  const extRedirectUris = (env.EXT_REDIRECT_URIS ?? '')
+    .split(',')
+    .map((uri) => uri.trim())
+    .filter((uri) => uri !== '');
+
+  return {
+    appOrigin,
+    allowedEmailDomain: domain,
+    extRedirectUris,
+    extAuthRelay: env.EXT_AUTH_RELAY === '1',
+  };
+}
+
+export function loadDbConfig(env: Env = process.env): DbConfig {
+  return {
+    url: required(env, 'DATABASE_URL'),
+    testUrl: env.DATABASE_URL_TEST?.trim() || null,
+  };
+}
+
+function loadCognitoAuth(env: Env): AuthConfig {
+  const region = required(env, 'COGNITO_REGION');
+  const userPoolId = required(env, 'COGNITO_USER_POOL_ID');
+  const domain = required(env, 'COGNITO_DOMAIN');
+  const webClientId = required(env, 'COGNITO_WEB_CLIENT_ID');
+  const extClientId = required(env, 'COGNITO_EXT_CLIENT_ID');
+
+  if (!REGION_RE.test(region)) {
+    throw new ConfigError('COGNITO_REGION: 리전 이름 형식이 아닙니다.');
+  }
+  const prefix = `${region}_`;
+  if (!userPoolId.startsWith(prefix) || !POOL_SUFFIX_RE.test(userPoolId.slice(prefix.length))) {
+    throw new ConfigError('COGNITO_USER_POOL_ID: COGNITO_REGION 과 _ 로 시작하고 뒤는 영문자·숫자여야 합니다.');
+  }
+  if (!HOSTNAME_RE.test(domain)) {
+    throw new ConfigError('COGNITO_DOMAIN: scheme 과 / 가 없는 호스트 이름이어야 합니다.');
+  }
+
+  const issuer = `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`;
+  return {
+    mode: 'cognito',
+    issuer,
+    jwksUri: jwksUriOf(issuer),
+    webClientId,
+    extClientId,
+    cognito: { region, userPoolId, domain },
+    local: null,
+  };
+}
+
+function loadLocalAuth(env: Env): AuthConfig {
+  const issuer = required(env, 'AUTH_ISSUER');
+  const jwksFile = required(env, 'AUTH_JWKS_FILE');
+  const privateKeyFile = required(env, 'DEV_JWT_PRIVATE_KEY_FILE');
+
+  const url = parseUrl(issuer, 'AUTH_ISSUER');
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    issuer.endsWith('/') ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new ConfigError('AUTH_ISSUER: 끝에 / 와 쿼리가 없는 http 또는 https 주소여야 합니다.');
+  }
+
+  return {
+    mode: 'local',
+    issuer,
+    jwksUri: jwksUriOf(issuer),
+    webClientId: LOCAL_WEB_CLIENT_ID,
+    extClientId: LOCAL_EXT_CLIENT_ID,
+    cognito: null,
+    local: { jwksFile, privateKeyFile },
+  };
+}
+
+function jwksUriOf(issuer: string): string {
+  return `${issuer}/.well-known/jwks.json`;
+}
+
+/** trim 한 값. 없거나 비면 키 이름만 든 ConfigError. */
+function required(env: Env, key: string): string {
+  const value = env[key]?.trim() ?? '';
+  if (value === '') throw new ConfigError(`${key}: 값이 필요합니다.`);
+  return value;
+}
+
+function parseUrl(value: string, key: string): URL {
+  try {
+    return new URL(value);
+  } catch {
+    throw new ConfigError(`${key}: 올바른 URL 이 아닙니다.`);
+  }
+}
