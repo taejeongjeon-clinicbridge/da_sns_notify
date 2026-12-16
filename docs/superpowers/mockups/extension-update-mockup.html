@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="ko" class="standalone">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>익스텐션 업데이트 목업 · Meta Inbox Helper</title>
+<style>
+/* 바깥 틀: 보는 곳의 테마를 따른다. 목업 상자 안쪽(.mx, .ox)은 실제 익스텐션처럼 밝은 색으로 고정한다. */
+* { box-sizing: border-box; }
+html.standalone body { max-width: 1180px; margin: 0 auto; padding: 24px; }
+body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); font-size: 14px; line-height: 1.5; color: var(--foreground, #171717); background: var(--background, #fff); }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+.x-h1 { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: -.01em; }
+.x-sub { color: var(--muted-foreground, #6b7280); font-size: 13px; margin: 2px 0 14px; max-width: 78ch; }
+.x-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border, #e5e7eb); margin-bottom: 14px; }
+.x-tabs button { border: 0; background: transparent; color: var(--muted-foreground, #6b7280); padding: 8px 12px; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.x-tabs button:hover { color: var(--foreground, #171717); }
+.x-tabs button[aria-selected="true"] { color: var(--foreground, #171717); border-bottom-color: var(--primary, #171717); }
+.x-ctl { display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.x-ctl .g { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.x-ctl .k { font-size: 12.5px; color: var(--muted-foreground, #6b7280); font-weight: 600; }
+.x-seg { display: inline-flex; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; overflow: hidden; }
+.x-seg button { border: 0; background: transparent; color: var(--foreground, #171717); padding: 4px 10px; font-size: 12.5px; border-left: 1px solid var(--border, #e5e7eb); }
+.x-seg button:first-child { border-left: 0; }
+.x-seg button:hover { background: var(--muted, #f3f4f6); }
+.x-seg button[aria-pressed="true"], .x-seg button[aria-pressed="true"]:hover { background: var(--primary, #171717); color: var(--primary-foreground, #fff); }
+.x-btn { border: 1px solid var(--border, #e5e7eb); background: var(--secondary, #f3f4f6); color: var(--secondary-foreground, #171717); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; }
+.x-btn:hover { background: var(--muted, #e5e7eb); }
+.x-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--foreground, #171717); }
+.x-check input { accent-color: #7C3AED; }
+.x-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted-foreground, #6b7280); }
+.x-legend i { width: 18px; height: 12px; border: 2px dashed #7C3AED; border-radius: 3px; display: inline-block; }
+:focus-visible { outline: 2px solid var(--ring, #1877F2); outline-offset: 2px; }
+
+/* 바뀌는 것 표 */
+.chg { width: 100%; border-collapse: collapse; font-size: 13px; }
+.chg th { text-align: left; font-size: 12.5px; color: var(--muted-foreground, #6b7280); font-weight: 600; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border, #e5e7eb); }
+.chg td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--border, #e5e7eb); vertical-align: top; }
+.chg tr.grp td { font-weight: 700; padding-top: 18px; border-bottom-color: var(--foreground, #171717); font-size: 13px; }
+.chg td.was { color: var(--muted-foreground, #6b7280); }
+.chg td:first-child { white-space: nowrap; }
+.chg .go { white-space: nowrap; }
+.tagk { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.tagk.new { background: #EDE9FE; color: #5B21B6; }
+.tagk.mod { background: #FFF4E5; color: #8A5200; }
+.tagk.same { background: var(--muted, #f3f4f6); color: var(--muted-foreground, #6b7280); }
+.tagk.sug { background: transparent; color: var(--muted-foreground, #6b7280); border: 1px solid var(--border, #d1d5db); font-weight: 600; }
+.chgwrap { overflow-x: auto; }
+.x-open { margin-top: 18px; }
+.x-open h2 { font-size: 14px; margin: 0 0 6px; }
+.x-open ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.x-open li { margin: 3px 0; }
+
+/* ---------- 목업 상자 공통(밝은 색 고정) ---------- */
+.mx, .ox { --t1: #1C1E21; --t2: #65676B; --t3: #8A8D91; --blue: #1877F2; --blue-h: #166FE5; --blue-bg: #E7F3FF; --btn: #E4E6EB; --btn-h: #D8DADF; --soft: #F0F2F5; --line: #E4E6EB; --field: #CED0D4; --err: #B3261E; --err-bg: #FCEDEC; --warn: #B26A00; --warn-bg: #FFF4E5; --ok: #1E7B34; --ok-bg: #E8F3EB;
+  background: #E9EBEE; color: var(--t1); padding: 16px; border-radius: var(--radius, 10px); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.45; container-type: inline-size; color-scheme: light; }
+.mx ::selection, .ox ::selection { background: #CCE4FF; color: #1C1E21; }
+.mx :focus-visible, .ox :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.hl-on [data-new] { outline: 2px dashed #7C3AED; outline-offset: 2px; }
+.mx .tagk.sug, .ox .tagk.sug { color: #65676B; border-color: #CED0D4; }
+.cap { font-size: 12px; color: var(--t2); margin-bottom: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cap b { color: var(--t1); }
+
+/* ---------- 수신함 목업 ---------- */
+.mx-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.mx-top .ttl { font-weight: 700; font-size: 15px; }
+.mx-ch { display: flex; gap: 4px; }
+.mx-ch button { border: 0; background: transparent; color: var(--t2); font-weight: 600; font-size: 13px; padding: 6px 10px; border-radius: 6px; }
+.mx-ch button:hover { background: var(--btn); }
+.mx-ch button[aria-pressed="true"] { background: var(--blue-bg); color: var(--blue); }
+.mx-url { margin-left: auto; font-size: 12px; color: var(--t2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #fff; border-radius: 999px; padding: 3px 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-body { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1fr) 340px; height: 640px; background: #fff; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.mx-list { border-right: 1px solid var(--line); overflow-y: auto; }
+.mx-ti { display: block; width: 100%; text-align: left; border: 0; background: #fff; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--t1); }
+.mx-ti:hover { background: var(--soft); }
+.mx-ti[aria-current="true"] { background: var(--blue-bg); }
+.mx-ti .nm { font-weight: 600; font-size: 13.5px; display: flex; gap: 6px; align-items: center; }
+.mx-ti .pv { font-size: 12.5px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chd { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.chd.ig { background: #C13584; } .chd.wa { background: #1FA855; }
+.mx-sim { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: #FAFBFC; }
+.mx-sim .h { font-size: 12px; color: var(--t2); font-weight: 600; }
+.simb { border: 1px dashed var(--field); background: #fff; border-radius: 6px; font-size: 12.5px; padding: 5px 8px; text-align: left; color: var(--t1); }
+.simb:hover { border-color: var(--t2); background: var(--soft); }
+.mx-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mx-chead { padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.mx-chead small { color: var(--t2); font-weight: 400; }
+.mx-msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.mx-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: min(520px, 86%); }
+.mx-msg.out { align-self: flex-end; align-items: flex-end; }
+.mx-bub { background: var(--soft); border-radius: 16px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.mx-msg.out .mx-bub { background: #0A7CFF; color: #fff; }
+.mbx-row { display: flex; align-items: center; gap: 6px; min-height: 24px; margin-top: 4px; flex-wrap: wrap; }
+.mbx-pill { font-size: 12px; font-weight: 500; line-height: 24px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: #E4E6EB; color: #1C1E21; white-space: nowrap; transition: background-color .12s ease-out; }
+.mbx-pill:hover { background: #D8DADF; } .mbx-pill:active { background: #CED0D4; }
+.mbx-pill:disabled { background: #F0F2F5; color: #8A8D91; cursor: default; }
+.mbx-tbox { margin-top: 4px; background: #fff; border: 1px solid #E4E6EB; font-size: 13px; padding: 8px 12px; border-radius: 12px; color: var(--t2); }
+.mx-comp { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; gap: 8px; align-items: center; }
+.mx-comp .in { flex: 1; background: var(--soft); border-radius: 18px; padding: 8px 12px; color: var(--t3); font-size: 13.5px; }
+.mx-comp .send { color: var(--blue); font-weight: 600; font-size: 13.5px; }
+.mbx-bar { height: 36px; padding: 0 12px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.mbx-bar .lft { display: flex; align-items: center; gap: 6px; }
+.mbx-bar .q { display: inline-flex; gap: 5px; align-items: center; }
+.mbx-qb { border: 0; background: transparent; display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; padding: 5px 8px; border-radius: 6px; color: var(--t1); white-space: nowrap; }
+.mbx-qb:hover { background: var(--soft); }
+.mbx-qb[aria-pressed="true"] { background: var(--blue-bg); color: var(--blue); }
+.mbx-qb svg { width: 15px; height: 15px; }
+.cnt { background: var(--blue); color: #fff; border-radius: 999px; min-width: 17px; height: 17px; padding: 0 5px; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+.mx-info { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mx-info .t { font-weight: 600; font-size: 13px; }
+.mx-info .ph { height: 10px; border-radius: 5px; background: var(--soft); }
+.mx-info .ph.s { width: 60%; } .mx-info .ph.b { height: 44px; border-radius: 8px; }
+.mx-info .nt { font-size: 12px; color: var(--t3); margin-top: 4px; }
+.mbx-bar .q svg { width: 15px; height: 15px; }
+.mbx-bar .r { display: flex; gap: 8px; align-items: center; color: var(--t2); }
+.mbx-bar .on { color: var(--blue); font-weight: 600; }
+.mbx-bar .dv { width: 1px; height: 14px; background: var(--line); }
+.sw { position: relative; width: 32px; height: 18px; border-radius: 999px; background: var(--blue); display: inline-block; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 16px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.sw.off { background: #CED0D4; } .sw.off::after { left: 2px; }
+
+/* 예약 사이드바: 오른쪽 가장자리에 붙어 켜고 끄는 겹침 창(LINE 익스텐션의 패널과 같은 방식) */
+.rp { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, calc(100% - 40px)); background: #fff; border-left: 1px solid #E4E6EB; border-radius: 12px 0 0 12px; box-shadow: -4px 0 16px rgba(0,0,0,.15); display: flex; flex-direction: column; z-index: 3; }
+.hl-on .rp[data-new] { outline-offset: -3px; }
+.rp-h .hl { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sb-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 3; border: 1px solid var(--line); border-right: 0; background: #fff; border-radius: 10px 0 0 10px; box-shadow: -2px 0 8px rgba(0,0,0,.12); padding: 10px 7px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--t1); }
+.sb-tab:hover { background: var(--soft); }
+.sb-cap { font-size: 12px; color: var(--t2); margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sb-cap b { color: var(--t1); }
+.rc { border: 1px solid var(--line); background: #fff; border-radius: 10px; margin-bottom: 8px; color: var(--t1); }
+.rc-open { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 10px 10px 0 0; padding: 10px 12px 8px; color: inherit; }
+.rc-open:hover { background: #FAFBFC; }
+.rc-open .l1 { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 14px; }
+.rc-open .l1 .more { font-size: 12px; color: var(--t2); font-weight: 400; white-space: nowrap; }
+.rc-open .l2 { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rc-open .l3 { font-size: 12px; color: var(--t2); }
+.rc-st { display: flex; gap: 4px; padding: 0 10px 10px; }
+.stb { flex: 1 1 auto; height: 30px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--t2); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; white-space: nowrap; }
+.stb:hover { background: var(--soft); color: var(--t1); }
+.stb[aria-pressed="true"] { color: var(--t1); border-color: transparent; background: var(--soft); cursor: default; }
+.stb[aria-pressed="true"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
+.stb.s1[aria-pressed="true"] { background: var(--warn-bg); } .stb.s1[aria-pressed="true"]::before { background: #E08A00; }
+.stb.s2[aria-pressed="true"] { background: var(--blue-bg); } .stb.s2[aria-pressed="true"]::before { background: var(--blue); }
+.stb.s3[aria-pressed="true"] { background: var(--ok-bg); } .stb.s3[aria-pressed="true"]::before { background: var(--ok); }
+.rc-x { border-top: 1px solid var(--line); padding: 9px 12px 10px; font-size: 12px; color: var(--t2); line-height: 1.5; }
+.rc-x label { display: block; font-size: 12px; font-weight: 600; color: var(--t1); margin-bottom: 4px; }
+.rc-x .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.rc-x .lk { border: 0; background: transparent; color: var(--blue); font-size: 12px; font-weight: 600; padding: 0; margin-left: 4px; }
+.rc-x .lk:hover { text-decoration: underline; }
+.rc-x .err { display: block; margin-top: 6px; }
+.autok { display: inline-block; font-size: 11px; font-weight: 700; background: var(--ok-bg); color: var(--ok); border-radius: 999px; padding: 0 7px; margin-right: 4px; }
+.sb-empty { border: 1px dashed var(--field); border-radius: 10px; padding: 16px 14px; font-size: 13px; color: var(--t2); line-height: 1.55; }
+.sb-empty b { display: block; color: var(--t1); margin-bottom: 4px; }
+.sb-empty .acts { margin-top: 10px; }
+.pasteb { margin-top: 4px; }
+.pasteb .btn { width: 100%; justify-content: center; text-align: center; }
+.exrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--field); font-size: 12px; color: var(--t2); }
+.exrow .simb { flex: none; }
+.exrow .nt { flex: 1 1 100%; line-height: 1.5; }
+.rp-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); min-height: 49px; }
+.rp-h b { font-size: 15px; }
+.rp-x { border: 0; background: transparent; width: 28px; height: 28px; border-radius: 6px; color: var(--t2); display: grid; place-items: center; }
+.rp-x:hover { background: var(--soft); }
+/* 머리줄 버튼은 화살표만 두지 않는다: 왼쪽은 "‹ 목록"(사이드바 안에서 돌아가기), 오른쪽은 창 그림 + "접기"(사이드바 끄기) */
+.rp-t { border: 0; background: transparent; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--t2); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: none; }
+.rp-t:hover { background: var(--soft); color: var(--t1); }
+.rp-t.back { margin-left: -6px; padding-left: 6px; }
+.rp-h .hl b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-h .sep { width: 1px; height: 14px; background: var(--line); flex: none; margin-right: 4px; }
+.rp-b { flex: 1; overflow-y: auto; padding: 12px 14px; min-height: 0; scrollbar-width: thin; scrollbar-color: #CED0D4 transparent; }
+.rp-f { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
+.rp-f .err { margin-right: auto; }
+.bn { border-radius: 8px; padding: 9px 11px; font-size: 13px; line-height: 1.5; background: var(--blue-bg); margin-bottom: 10px; }
+.bn.warn { background: var(--warn-bg); color: #6B3F00; }
+.bn.err { background: var(--err-bg); color: #7A1A14; }
+.bn.plain { background: var(--soft); }
+.bn .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.btn { font-size: 13px; font-weight: 600; height: 32px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--t1); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { background: var(--btn-h); }
+.btn.pri { background: var(--blue); color: #fff; } .btn.pri:hover { background: var(--blue-h); }
+.btn.sm { height: 28px; font-size: 12.5px; padding: 0 10px; }
+.btn.lg { height: 36px; font-size: 14px; padding: 0 14px; }
+.btn.ghost { background: transparent; color: var(--blue); } .btn.ghost:hover { background: var(--blue-bg); }
+.btn.danger { background: transparent; color: var(--err); } .btn.danger:hover { background: var(--err-bg); }
+.btn:disabled, .btn:disabled:hover { background: var(--soft); color: var(--t3); cursor: default; }
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fld.full { grid-column: 1 / -1; }
+.fld label { font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.flag { font-size: 11.5px; font-weight: 700; background: var(--warn-bg); color: #8A5200; border-radius: 999px; padding: 0 7px; }
+.why { font-size: 12px; color: #8A5200; }
+.inp { font-size: 13.5px; color: var(--t1); background: #fff; border: 1px solid var(--field); border-radius: 6px; height: 32px; padding: 0 8px; width: 100%; min-width: 0; }
+textarea.inp { height: auto; min-height: 60px; padding: 6px 8px; line-height: 1.45; resize: vertical; }
+.inp:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: var(--blue); }
+.inp.bad { border-color: var(--warn); }
+.sec { margin-top: 14px; }
+.sec h3 { font-size: 13px; margin: 0 0 6px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.sec h3 small { font-weight: 400; color: var(--t2); font-size: 12px; }
+.it { display: grid; grid-template-columns: minmax(0, 1fr) 86px 44px 26px; gap: 6px; align-items: center; padding: 4px 0; font-size: 13px; }
+.it.hd { font-size: 11.5px; color: var(--t2); font-weight: 600; padding-bottom: 0; }
+.it .r { text-align: right; } .it input.r { text-align: right; font-variant-numeric: tabular-nums; }
+.it .nm small { display: block; color: var(--t2); font-size: 11.5px; }
+.it .del { border: 0; background: transparent; color: var(--t2); width: 26px; height: 26px; border-radius: 6px; }
+.it .del:hover { background: var(--soft); color: var(--err); }
+.ev { font-size: 11px; background: var(--ok-bg); color: var(--ok); border-radius: 999px; padding: 0 6px; font-weight: 700; margin-left: 4px; }
+.tot { display: flex; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; font-size: 13px; }
+.tot b { font-variant-numeric: tabular-nums; font-size: 15px; }
+.addrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.addrow .inp { flex: 1 1 140px; }
+.hint { font-size: 12px; color: var(--t2); margin-top: 6px; }
+.err { font-size: 12.5px; color: var(--err); }
+.kvx { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin: 0; }
+.kvx dt { color: var(--t2); } .kvx dd { margin: 0; }
+.st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 9px; background: var(--soft); }
+.st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
+.st.s1 { background: var(--warn-bg); } .st.s1::before { background: #E08A00; }
+.st.s2 { background: var(--blue-bg); } .st.s2::before { background: var(--blue); }
+.st.s3 { background: var(--ok-bg); } .st.s3::before { background: var(--ok); }
+.spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; display: inline-block; animation: sp .8s linear infinite; vertical-align: -3px; margin-right: 8px; }
+@keyframes sp { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } .mbx-pill { transition: none; } }
+.mx-toast { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); background: #222; color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); z-index: 6; max-width: calc(100% - 32px); display: flex; gap: 10px; align-items: center; }
+.mx-toast button { border: 0; background: transparent; color: #8AB8FF; font-weight: 600; font-size: 13px; padding: 0; white-space: nowrap; }
+.mx-dlg { position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 5; display: grid; place-items: center; }
+.mx-dlg .box { background: #fff; border-radius: 10px; padding: 18px 20px; width: min(340px, calc(100% - 32px)); box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+.mx-dlg .box b { display: block; font-size: 15px; margin-bottom: 4px; }
+.mx-dlg .box p { margin: 0 0 14px; color: var(--t2); font-size: 13px; }
+
+/* 서버로 나가는 것 */
+.wire { margin-top: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.wire h3 { margin: 0; font-size: 14px; }
+.wire .sub { font-size: 12.5px; color: var(--t2); margin: 2px 0 10px; }
+.wire table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.wire th { text-align: left; color: var(--t2); font-weight: 600; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.wire td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.wire td.t { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--t2); }
+.wire td.k { white-space: nowrap; font-weight: 600; }
+.wire code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.wire .no { color: var(--t2); }
+.ws { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.ws.sent { background: var(--ok-bg); color: var(--ok); } .ws.wait { background: var(--warn-bg); color: #8A5200; } .ws.skip { background: var(--soft); color: var(--t2); }
+.wirewrap { overflow-x: auto; max-height: 250px; overflow-y: auto; }
+.wire .never { margin-top: 10px; font-size: 12.5px; color: var(--t2); }
+.wire .never b { color: var(--t1); }
+
+@container (max-width: 1040px) {
+  .mx-body { grid-template-columns: 232px minmax(0, 1fr); }
+  .mx-info { display: none; }
+}
+@container (max-width: 760px) {
+  .mx-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 700px; }
+  .mx-list { border-right: 0; border-bottom: 1px solid var(--line); display: flex; overflow-x: auto; overflow-y: hidden; }
+  .mx-ti { width: auto; min-width: 150px; max-width: 190px; border-bottom: 0; border-right: 1px solid var(--line); flex: none; }
+  .mx-sim { flex: none; flex-direction: row; align-items: center; padding: 8px 12px; }
+  .mx-sim .h { display: none; }
+  .simb { white-space: nowrap; }
+  .mx-ti .pv { max-width: 160px; }
+  .mx-url { display: none; }
+}
+
+/* ---------- 설정 화면 목업 ---------- */
+.tb { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.tb .addr { flex: 1 1 200px; background: var(--soft); border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--t2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .ic { position: relative; width: 28px; height: 28px; border-radius: 7px; background: var(--blue); display: grid; place-items: center; flex: none; }
+.tb .ic svg { width: 16px; height: 16px; }
+.tb .ic .bd { position: absolute; right: -6px; bottom: -5px; min-width: 16px; height: 14px; border-radius: 4px; background: #D93025; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; }
+.tb .tip { font-size: 12.5px; color: var(--t2); }
+.tb .tip b { color: var(--t1); }
+.o-page { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.o-top { background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 14px 18px; }
+.o-brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+.o-logo { width: 28px; height: 28px; border-radius: 7px; background: var(--blue); display: grid; place-items: center; }
+.o-logo svg { width: 16px; height: 16px; }
+.o-brand b { font-size: 16px; } .o-brand small { color: var(--t2); font-size: 12px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--t1); }
+.chip:hover { background: var(--soft); }
+.chip .k { color: var(--t2); } .chip .v { font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--t3); display: inline-block; }
+.tg .dot { background: var(--ok); } .tg .v { color: var(--ok); }
+.tr .dot { background: var(--err); } .tr .v { color: var(--err); }
+.ty .dot { background: var(--warn); } .ty .v { color: var(--warn); }
+.chip.tr { border-color: #F2C9C6; background: var(--err-bg); }
+.o-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: start; padding: 18px; }
+.o-nav { display: flex; flex-direction: column; gap: 2px; }
+.o-nav button { width: 100%; font-size: 14px; text-align: left; border: 0; background: transparent; color: var(--t1); padding: 9px 12px; border-radius: 8px; display: flex; align-items: center; gap: 10px; }
+.o-nav button:hover { background: var(--btn); }
+.o-nav button[aria-current="page"] { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
+.o-nav .nb { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--err); flex: none; }
+.o-main h1 { font-size: 20px; font-weight: 700; margin: 2px 0 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.card + .card { margin-top: 14px; }
+.card h2 { font-size: 16px; font-weight: 600; margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card .sub { font-size: 13px; color: var(--t2); margin: 3px 0 14px; }
+.card .sub.last { margin-bottom: 0; }
+.alert { background: var(--err-bg); color: #7A1A14; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 14px; }
+.alert.w { background: var(--warn-bg); color: #6B3F00; }
+.card h2 + .alert { margin-top: 12px; }
+.acct { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.acct .av { width: 36px; height: 36px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); display: grid; place-items: center; font-weight: 700; flex: none; }
+.acct .who { flex: 1; min-width: 160px; }
+.acct .who b { display: block; overflow-wrap: anywhere; } .acct .who small { color: var(--t2); font-size: 13px; }
+.gbtn { display: inline-flex; align-items: center; gap: 8px; }
+.gbtn .gm { width: 18px; height: 18px; border-radius: 50%; background: #fff; color: var(--blue); display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 9px 14px; margin: 0; font-size: 14px; }
+.kv dt { color: var(--t2); } .kv dd { margin: 0; }
+.kv dd small { display: block; color: var(--t2); font-size: 12.5px; }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-top: 1px solid var(--line); }
+.steps li:first-child { border-top: 0; padding-top: 0; }
+.steps .mk { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--field); flex: none; margin-top: 1px; display: grid; place-items: center; }
+.steps .mk.done { background: var(--ok); border-color: var(--ok); }
+.steps .mk.done::after { content: ""; width: 9px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.steps .bd { flex: 1; min-width: 0; }
+.steps .bd b { font-weight: 600; display: block; } .steps .bd small { color: var(--t2); font-size: 13px; display: block; }
+.hosts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.host { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--ok-bg); color: var(--ok); border-radius: 999px; padding: 2px 9px; }
+.prog { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.prog .bar { flex: 1; height: 6px; background: var(--soft); border-radius: 999px; overflow: hidden; }
+.prog .bar i { display: block; height: 100%; background: var(--blue); border-radius: 999px; }
+.ul { margin: 0; padding-left: 18px; font-size: 13.5px; } .ul li { margin: 4px 0; }
+.same { color: var(--t2); font-size: 13px; }
+.oflash { font-size: 13px; color: var(--t2); margin-left: 8px; }
+@container (max-width: 700px) {
+  .o-body { grid-template-columns: minmax(0, 1fr); }
+  .o-nav { flex-direction: row; overflow-x: auto; }
+  .o-nav button { width: auto; white-space: nowrap; }
+  .o-nav .nb { margin-left: 4px; }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; } .kv dd { margin-bottom: 8px; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function () {
+'use strict';
+var $ = function (s, r) { return (r || document).querySelector(s); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function n0(n) { return Math.round(n).toLocaleString('ko-KR'); }
+function won(n) { return n0(n) + '원'; }
+var SOURCES = ['Instagram', 'Google', '지인', 'TikTok', 'YouTube', '기타', '모름'];
+var CH = { ig: '인스타그램', wa: '왓츠앱' };
+var SERVER = 'inbox.clinicbridge.example'; // 서버 주소는 아직 정해지지 않았다(예시)
+var MAIL = 'counselor@clinicbridge.co.kr'; // 예시 계정
+
+// 아래 가격표와 폼 읽기 흉내는 웹 목업(inbound-revenue-mockup.html)과 같은 코드다. 실제로는 서버의 AI가 읽는다.
+// 단, 양식을 지키지 않은 글을 읽는 looseToForm 은 이 익스텐션 목업에만 있다(웹 목업에는 없다).
+// ---------- 가격표 ----------
+// 행: 시술명, 가격(원), 찾는 말(쉼표로 나눔), 적용 월(비우면 공통, 'YYYY-MM'이면 그 달 이벤트 가격)
+function seedMenus(today) {
+  var ym = today.slice(0, 7), rows = [
+    ['피코토닝 1회', 150000, 'pico toning, pico laser, pico, 피코'], ['레이저토닝 1회', 100000, 'laser toning, 레이저토닝'],
+    ['여드름 흉터 프락셀', 350000, 'acne scar, fraxel, 흉터'], ['리쥬란 힐러 2cc', 390000, 'rejuran, skin booster, 리쥬란'],
+    ['보톡스 사각턱', 120000, 'botox, jawline, 보톡스'], ['필러 1cc', 300000, 'filler, 필러'],
+    ['울쎄라 300샷', 1900000, 'ulthera, lifting, 울쎄라'], ['슈링크 300샷', 390000, 'shrink, 슈링크'],
+    ['기미 토닝 5회 패키지', 650000, 'melasma, pigmentation, 기미'], ['아쿠아필', 80000, 'aqua peel, pores, texture, 아쿠아필'],
+    ['피코토닝 1회', 120000, '', ym], ['리쥬란 힐러 2cc', 330000, '', ym]];
+  return rows.map(function (r, i) { return { id: i + 1, name: r[0], price: r[1], kw: r[2], ym: r[3] || '' }; });
+}
+// 같은 이름의 행 중 그 달 이벤트 행이 있으면 그것을, 없으면 공통 행을 쓴다(둘 다 넣지 않는다). 둘 다 없으면(다른 달 이벤트만 있으면) 넣지 않는다.
+function menuFor(name, ym, menus) {
+  var ms = (menus || S.menus).filter(function (m) { return m.name === name; });
+  return ms.filter(function (m) { return m.ym && m.ym === ym; })[0] || ms.filter(function (m) { return !m.ym; })[0] || null;
+}
+function itemOf(m) { return { name: m.name, unit: m.price, qty: 1, ym: m.ym || '' }; }
+// 희망 시술 글에 시술명이나 찾는 말이 들어 있으면 그 시술을 넣는다. 고객 폼은 원문(주로 영어)이라 찾는 말에 영어 표현을 적는다.
+// 찾는 말은 같은 이름의 행끼리 함께 쓴다(이벤트 행은 비워 두면 공통 행의 찾는 말로 찾힌다).
+function matchMenus(text, ym, menus) {
+  var ms = menus || S.menus, t = String(text || '').toLowerCase(), seen = {}, out = [];
+  ms.forEach(function (m) {
+    if (seen[m.name]) return; seen[m.name] = true;
+    var keys = [m.name]; ms.forEach(function (x) { if (x.name === m.name) keys = keys.concat(String(x.kw || '').split(',')); });
+    keys = keys.map(function (k) { return k.trim().toLowerCase(); }).filter(Boolean);
+    var u = keys.some(function (k) { return t.indexOf(k) >= 0; }) && menuFor(m.name, ym, ms);
+    if (u) out.push(itemOf(u));
+  });
+  return out;
+}
+function itemsTotal(its) { return (its || []).reduce(function (s, x) { return s + (Number(x.unit) || 0) * (Number(x.qty) || 0); }, 0); }
+function amountOf(its) { return its && its.length ? itemsTotal(its) : null; }
+function parseForm(text) {
+  var out = {}, flags = {};
+  function line(re) { var m = re.exec(text); return m ? m[1].trim() : null; }
+  var name = line(/full name[^:\n]*:[ \t]*(.*)/i), nat = line(/nationality[^:\n]*:[ \t]*(.*)/i), dob = line(/date of birth[^:\n]*:[ \t]*(.*)/i), phone = line(/phone[^:\n]*:[ \t]*(.*)/i),
+    gender = line(/gender[^:\n]*:[ \t]*(.*)/i), consult = line(/consultation[^:\n]*:[ \t]*(.*)/i), interp = line(/interpreter[^:\n]*:[ \t]*(.*)/i), concerns = line(/skin concerns[^:\n]*:[ \t]*(.*)/i),
+    p1 = line(/1st choice[ \t]*:[ \t]*(.*)/i), p2 = line(/2nd choice[ \t]*:[ \t]*(.*)/i), p3 = line(/3rd choice[ \t]*:[ \t]*(.*)/i), src = line(/how did you hear[^:\n]*:[ \t]*(.*)/i);
+  if (p3 != null) p3 = p3.replace(/\s*(\d+\.\s*)?-?\s*How did you hear.*$/i, '').trim();
+  var found = [name, nat, dob, phone, gender, consult, interp, concerns, p1, src].filter(function (x) { return x != null; }).length;
+  out.isForm = found >= 3;
+  function need(k, v, why) { if (!v) flags[k] = why || '폼에 값이 없습니다'; }
+  out.name = name || ''; need('name', name); out.nat = nat || ''; need('nat', nat); out.phone = phone || ''; need('phone', phone); out.concerns = concerns || ''; need('concerns', concerns);
+  // 생년월일
+  out.dob = '';
+  if (dob) {
+    var p = dob.split(/[\/.\-\s]+/).map(Number);
+    if (p.length === 3 && p.every(function (x) { return !isNaN(x); })) {
+      var yr = function (y) { return y > 99 ? y : (y > 26 ? 1900 + y : 2000 + y); }, c = [], ok = function (m, d) { return m >= 1 && m <= 12 && d >= 1 && d <= 31; };
+      var iso = function (y, m, d) { return yr(y) + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); };
+      if (p[0] > 999) { if (ok(p[1], p[2])) c.push(iso(p[0], p[1], p[2])); }
+      else { if (p[2] <= 31 && ok(p[1], p[2])) c.push(iso(p[0], p[1], p[2])); if (ok(p[1], p[0])) c.push(iso(p[2], p[1], p[0])); if (ok(p[0], p[1])) c.push(iso(p[2], p[0], p[1])); }
+      c = c.filter(function (x, i) { return c.indexOf(x) === i; });
+      if (c.length === 1) out.dob = c[0];
+      else if (c.length > 1) { out.dob = c[0]; flags.dob = '날짜 순서가 여러 가지로 읽힙니다 (' + c.join(' 또는 ') + '). 원문: ' + dob; }
+      else flags.dob = '날짜로 읽을 수 없습니다. 원문: ' + dob;
+    } else flags.dob = '날짜로 읽을 수 없습니다. 원문: ' + dob;
+  } else flags.dob = '폼에 값이 없습니다';
+  out.gender = !gender ? '모름' : /^\s*f/i.test(gender) ? '여' : /^\s*m/i.test(gender) ? '남' : '모름'; if (out.gender === '모름') flags.gender = gender ? '읽을 수 없습니다. 원문: ' + gender : '폼에 값이 없습니다';
+  function yn(v, k) { var r = !v ? '모름' : /^\s*y/i.test(v) ? '예' : /^\s*n/i.test(v) ? '아니오' : '모름'; if (r === '모름') flags[k] = v ? '읽을 수 없습니다. 원문: ' + v : '폼에 값이 없습니다'; return r; }
+  out.consult = yn(consult, 'consult'); out.interp = yn(interp, 'interp');
+  var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function when(v, k) {
+    if (!v) { if (k === 'p1') flags[k] = '폼에 값이 없습니다'; return ''; }
+    var mo, da, hr, mi, ap, m = /(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(v);
+    if (m) { mo = +m[1]; da = +m[2]; hr = +m[3]; mi = m[4] || '00'; ap = m[5]; }
+    else { m = /([a-z]{3})[a-z]*\.?\s+(\d{1,2})\D+?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(v); if (m && MON[m[1].toLowerCase()]) { mo = MON[m[1].toLowerCase()]; da = +m[2]; hr = +m[3]; mi = m[4] || '00'; ap = m[5]; } }
+    if (!mo || hr > 23) { flags[k] = '날짜와 시각으로 읽을 수 없습니다. 원문: ' + v; return ''; }
+    if (ap && /pm/i.test(ap) && hr < 12) hr += 12;
+    var y = Number(S.today.slice(0, 4)), d = y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + da).slice(-2);
+    if (d < S.today) d = (y + 1) + d.slice(4);
+    return d + 'T' + ('0' + hr).slice(-2) + ':' + mi;
+  }
+  out.p1 = when(p1, 'p1'); out.p2 = when(p2, 'p2'); out.p3 = when(p3, 'p3');
+  out.sourceRaw = src || '';
+  out.source = !src ? '모름' : /insta|\big\b/i.test(src) ? 'Instagram' : /google/i.test(src) ? 'Google' : /friend|family|recommend/i.test(src) ? '지인' : /tiktok/i.test(src) ? 'TikTok' : /youtube/i.test(src) ? 'YouTube' : '기타';
+  if (!src) flags.source = '폼에 값이 없습니다';
+  out.flags = flags; return out;
+}
+
+
+// ---------- 상태 ----------
+// 양식 없이 쓴 글에서 항목을 찾아 폼 모양으로 바꾼 뒤 parseForm 에 넘긴다. 실제로는 서버의 AI가 하는 일을 흉내 낸 것이라, 영어로 쓴 간단한 글만 읽는다.
+function looseToForm(text) {
+  var L = [], t = String(text || ''), m, rest = t;
+  function add(k, v) { if (v) L.push(k + ': ' + String(v).replace(/\s+/g, ' ').trim()); }
+  var NM = "[A-Z][A-Za-z'’\\-]+(?:[ \\t]+[A-Z][A-Za-z'’\\-]+){0,3}";
+  m = new RegExp("(?:[Mm]y name is|[Tt]his is|I am|I'm|[Nn]ame[ \\t]*[:\\-])[ \\t]*(" + NM + ")").exec(t); var nameRaw = m ? m[1] : '';
+  add('Full name', nameRaw.toUpperCase());
+  m = /(?:i'?m from|i am from|come from|from|country|nationality(?: is)?)[ \t]*[:\-]?[ \t]*(?:the[ \t]+)?([A-Z][A-Za-z]+(?:[ \t][A-Z][A-Za-z]+)?)/.exec(t); add('Nationality', m && m[1]);
+  m = /(?:born|birth\w*|bday|dob)[^\d\n]{0,20}(\d{1,4}[\/.\-]\d{1,2}[\/.\-]\d{1,4})/i.exec(t); if (m) { add('Date of birth', m[1]); rest = rest.replace(m[1], ' '); }
+  m = /\+\d[\d \-()]{7,}\d/.exec(rest) || /\b\d{2,4}[ \-]\d{3,4}[ \-]\d{3,4}\b/.exec(rest); add('Phone', m && m[0]);
+  m = /\b(female|woman|male|man)\b/i.exec(t); add('Gender', m && (/^(f|w)/i.test(m[1]) ? 'F' : 'M'));
+  if (/consult/i.test(t)) add('Consultation', /(?:\bno\b|don'?t|do not|without)[^.\n]{0,25}consult/i.test(t) ? 'No' : 'Yes');
+  if (/interpret|translat/i.test(t)) add('Interpreter', /(?:\bno\b|don'?t|do not|without)[^.\n]{0,25}(?:interpret|translat)/i.test(t) ? 'No' : 'Yes');
+  m = /(?:i'?d like|i would like|i want|want|interested in|looking for)[ \t]*:?[ \t]*(?:to (?:get|have|book|try)[ \t]+)?([^.?!\n]+)/i.exec(t); add('Skin concerns', m && m[1]);
+  var ds = [], re = /((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}|\b\d{1,2}\/\d{1,2})(?:st|nd|rd|th)?[ \t]*,?[ \t]*(?:at|around|@)?[ \t]*(\d{1,2}(?::\d{2})?[ \t]*(?:am|pm)?)?/gi;
+  while ((m = re.exec(rest)) && ds.length < 3) ds.push(m[1] + (m[2] ? ' ' + m[2] : ''));
+  add('1st choice', ds[0]); add('2nd choice', ds[1]); add('3rd choice', ds[2]);
+  m = /(instagram|google|tiktok|youtube|friend|recommend)/i.exec(t); add('How did you hear', m && m[1]);
+  return { text: L.join('\n'), found: L.length, nameRaw: nameRaw };
+}
+// 양식대로 쓴 글은 parseForm 으로, 아니면 looseToForm 을 거쳐 읽는다.
+function readText(text) {
+  var d = parseForm(text);
+  if (d.isForm) return d;
+  var lo = looseToForm(text); d = parseForm(lo.text); d.loose = true; d.isForm = lo.found >= 3;
+  Object.keys(d.flags).forEach(function (k) { if (d.flags[k] === '폼에 값이 없습니다') d.flags[k] = '글에서 찾지 못했습니다'; });
+  if (lo.nameRaw && !d.flags.name) d.flags.name = '여권에 적힌 이름과 같은지 확인하세요. 원문: ' + lo.nameRaw;
+  return d;
+}
+var EX = {
+  a: "Hi! This is Emily Carter from Australia. I was born on 1994-03-12 and my number is +61 412 345 678.\nI'd like pico toning and a skin booster. Can I come on Dec 24 at 4:30pm? If not, Dec 26 at 11am works too.\nI don't need an interpreter. I found you on Instagram.",
+  b: "name: Liam O'Brien\ncountry - Ireland\nbday 12.03.1990\nwhatsapp +353 87 123 4567\nwant: botox jawline + filler\ncan come 12/27 3pm or 12/28 10:30\nmale, no interpreter needed"
+};
+var S = {
+  today: '2026-12-15', min: 10 * 60 + 42,
+  view: 'changes', hl: true,
+  auth: 'in',        // in | out | expired
+  server: 'up',      // up | down
+  owner: true,       // 알림 담당 브라우저(Slack 알림 켬 + 주소 있음)
+  tab: 'ig',         // Meta 수신함 탭: all | ig | wa
+  thread: 't1', panels: {}, side: true, lookAt: null, cardUi: {}, fresh: null, dialog: false, toast: null, tbox: {},
+  resv: [], nextId: 1, log: [], queue: [], sent: { named: 0, unnamed: 0 }, lastOk: '10:40', lastBeat: '10:40', menuAt: '09:02',
+  onav: 'account', oflash: '', obusy: false
+};
+// 사이드바 안의 화면(등록 폼, 예약 카드 열기)은 대화마다 따로 기억한다. S.panel 은 지금 열린 대화의 것이다.
+Object.defineProperty(S, 'panel', { get: function () { return S.panels[S.thread] || null; }, set: function (v) { if (v) S.panels[S.thread] = v; else delete S.panels[S.thread]; } });
+S.menus = seedMenus(S.today);
+S.threads = [
+  { id: 't1', channel: 'ig', name: 'sarah.jnsn', resvId: null, msgs: [
+    { from: 'them', text: 'Hi! I will be in Seoul next week and would like to book an appointment.' },
+    { from: 'me', text: 'Thank you for contacting us! Please fill out the form below.' },
+    { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): SARAH JOHNSON\n- Nationality: USA\n- Date of birth (YY/MM/DD): 95/03/14\n- Phone number (with country code, e.g. +1 234 567 8900): +1 415 555 0132\n- Gender (Female / Male): Female\n- Consultation Required (Yes/No): Yes\n- Interpreter Required (Yes/No): No\n- Skin concerns & treatments you are interested in: acne scars, pico laser\n- Preferred date & time (KST)\n1st choice: 12/22 14:00\n2nd choice: 12/23 11:00\n3rd choice: 12/24 16:30\n- How did you hear about us? (Instagram, Google, friend, etc.): Instagram' } ] },
+  { id: 't2', channel: 'wa', name: '+84 90 555 0178', resvId: null, msgs: [
+    { from: 'them', text: 'Hello, I want to make a reservation' },
+    { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): NGUYEN THI LINH\n- Nationality: Vietnam\n- Date of birth (YY/MM/DD): 05/06/98\n- Phone number (with country code, e.g. +1 234 567 8900): +84 90 555 0178\n- Gender (Female / Male): F\n- Consultation Required (Yes/No): yes please\n- Interpreter Required (Yes/No):\n- Skin concerns & treatments you are interested in: melasma, skin booster\n- Preferred date & time (KST)\n1st choice: Jan 2, 2pm\n2nd choice: 1/3 10:30\n3rd choice: anytime on the 4th10. How did you hear about us? (Instagram, Google, friend, etc.): my friend recommended' } ] },
+  { id: 't3', channel: 'ig', name: 'mei_travels', resvId: null, msgs: [
+    { from: 'them', text: 'How much is the pico laser for the full face? Do you have any promotion in December?' },
+    { from: 'me', text: 'Hello! Prices depend on the consultation. Would you like to book a visit?' },
+    { from: 'them', text: 'Yes, I already sent the form last week. Can I change the time to 3pm?' } ] },
+  { id: 't4', channel: 'wa', name: 'Daniel M.', resvId: null, msgs: [
+    { from: 'them', text: 'Hi, sending my details in two messages.' },
+    { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): DANIEL MULLER\n- Nationality: Germany\n- Date of birth (YY/MM/DD): 88/11/02\n- Phone number: +49 151 555 0199\n- Gender (Female / Male): Male' },
+    { from: 'them', text: '- Consultation Required (Yes/No): Yes\n- Interpreter Required (Yes/No): Yes\n- Skin concerns & treatments you are interested in: botox, jawline\n1st choice: 12/19 13:00\n2nd choice: 12/20 13:00\n3rd choice:\n- How did you hear about us?: Google' } ] }
+];
+// mei_travels 대화에는 이미 등록한 예약이 있다(기획서 6-1의 예: 검토중, 12/20 14:00, 470,000원)
+(function () {
+  var its = [{ name: '피코토닝 1회', unit: 120000, qty: 1, ym: '2026-12' }, { name: '여드름 흉터 프락셀', unit: 350000, qty: 1, ym: '' }];
+  S.resv.push({ id: S.nextId++, threadId: 't3', channel: 'ig', name: 'WANG MEI', nat: 'China', interp: '예', status: '검토중', p1: '2026-12-20T14:00', confirmedAt: '', concerns: 'acne scar, pico toning', items: its, revenue: itemsTotal(its), regDate: '2026-12-09' });
+  S.threads[2].resvId = 1;
+})();
+
+function thread() { return S.threads.filter(function (t) { return t.id === S.thread; })[0]; }
+function byId(id) { return S.resv.filter(function (o) { return o.id === id; })[0]; }
+function tick() { S.min += 1; return clock(); }
+function clock() { return ('0' + Math.floor(S.min / 60) % 24).slice(-2) + ':' + ('0' + S.min % 60).slice(-2); }
+function online() { return S.auth === 'in' && S.server === 'up'; }
+function md(d) { return Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)); }
+function resvOf(tid) { return S.resv.filter(function (o) { return o.threadId === tid; }); }
+function convId(t) { return 1000 + Number(t.id.slice(1)); }
+function dt(v) { return v ? Number(v.slice(5, 7)) + '/' + Number(v.slice(8, 10)) + (v.length > 10 ? ' ' + v.slice(11) : '') : ''; }
+function stCls(s) { return s === '검토중' ? 's1' : s === '확정' ? 's2' : s === '방문완료' ? 's3' : ''; }
+// 토스트는 화면 전체를 다시 그리지 않고 그 요소만 지운다(입력 중인 칸의 커서를 지키려고)
+function toast(html, act) { S.toast = { html: html, act: act || null }; clearTimeout(toast.t); toast.t = setTimeout(function () { S.toast = null; var t = $('.mx-toast'); if (t) t.remove(); }, 5200); }
+function whyOff() { return S.auth === 'out' ? '로그인 안 됨' : S.auth === 'expired' ? '로그인 만료' : '서버 연결 안 됨'; }
+
+// ---------- 서버로 나가는 것 ----------
+// 인입은 대기열에 먼저 넣고 보낸다. 로그인이나 서버가 끊기면 쌓였다가 돌아오면 한꺼번에 나간다(72시간).
+function wire(kind, body, state, note) { S.log.unshift({ t: clock(), kind: kind, body: body, state: state, note: note || '' }); }
+function sendInbound(kind, body, note) {
+  tick();
+  if (online()) { wire(kind, body, 'sent', note); S.lastOk = clock(); if (kind === '인입 (이름 있음)') S.sent.named++; else S.sent.unnamed++; }
+  else { var e = { t: clock(), kind: kind, body: body, state: 'wait', note: (note ? note + ' · ' : '') + whyOff() + ' → 대기열에 보관' }; S.log.unshift(e); S.queue.push(e); }
+}
+function flush() {
+  if (!online() || !S.queue.length) return;
+  var n = S.queue.length; tick();
+  S.queue.forEach(function (e) { e.state = 'sent'; e.note = '대기열에서 ' + clock() + '에 보냄 · 날짜는 감지한 시각으로 계산'; if (e.kind === '인입 (이름 있음)') S.sent.named++; else S.sent.unnamed++; });
+  S.queue = []; S.lastOk = clock();
+  toast('보관하던 인입 ' + n + '건을 서버로 보냈습니다.');
+}
+function arrive(id) {
+  var t = S.threads.filter(function (x) { return x.id === id; })[0], ch, name;
+  if (t) { ch = t.channel; name = t.name; } else { ch = S.tab === 'wa' ? 'wa' : 'ig'; name = 'new_guest_' + (100 + S.log.length); }
+  sendInbound('인입 (이름 있음)', '계정 1784…, ' + CH[ch] + ', ' + name + ', 감지 ' + clock(), '서버가 날짜 + 계정 + 채널 + 이름으로 중복을 없앰 · 미리보기 문구는 보내지 않음');
+}
+function badgeOnly() {
+  if (!S.owner) { tick(); wire('인입 (이름 미확인)', '배지 +1, 이름 없음', 'skip', '이 브라우저는 알림 담당이 아니라 보내지 않음'); return; }
+  sendInbound('인입 (이름 미확인)', '계정 1784…, ' + CH[thread().channel] + ', 1건, 감지 ' + clock(), '2분 안에 이름이 붙지 않아 건수만 보냄 · Slack 알림은 지금처럼 따로 나감');
+}
+function beat() {
+  S.min += 4; tick();
+  var open = S.tab === 'all' ? '인스타그램, 왓츠앱' : CH[S.tab];
+  if (!S.owner) { wire('감지 신호', '5분 신호', 'skip', '알림 담당 브라우저만 보냄'); return; }
+  if (!online()) { wire('감지 신호', '계정 1784…, ' + clock() + ', 열린 채널: ' + open, 'skip', whyOff() + ' · 감지 신호를 보관할지는 기획서에 없음(미정)'); return; }
+  wire('감지 신호', '계정 1784…, ' + clock() + ', 열린 채널: ' + open, 'sent', '15분 넘게 비면 서버가 감지 중단으로 봄'); S.lastBeat = clock(); S.lastOk = clock();
+}
+
+// 사이드바가 켜져 있으면 대화를 열 때 대화 번호로 그 대화의 예약을 불러온다. 말풍선 글은 보내지 않는다.
+function lookup() {
+  if (!S.side || !online()) { S.lookAt = null; return; }
+  if (S.lookAt === S.thread) return;
+  S.lookAt = S.thread; tick();
+  wire('예약 조회', '대화 번호 ' + convId(thread()) + ', 계정 1784…', 'sent', '사이드바가 켜져 있을 때 대화를 열면 조회 · 말풍선 글은 보내지 않음'); S.lastOk = clock();
+}
+
+// ---------- 예약 등록 ----------
+function pnYm() { var d = S.panel.data; return String(d.confirmedAt || d.p1 || S.today).slice(0, 7); }
+function edYm() { var o = byId(S.panel.resvId); return String(o.confirmedAt || o.p1 || S.today).slice(0, 7); }
+function ctxYm() { return S.panel.mode === 'edit' ? edYm() : pnYm(); }
+function pressReg(i) {
+  var t = thread(), raw = t.msgs[i].text, P = S.panel;
+  if (S.auth !== 'in') { toast(S.auth === 'expired' ? '로그인이 만료됐습니다. 설정에서 다시 로그인하세요.' : '설정에서 로그인하세요.', 'login'); return; }
+  S.side = true;
+  // 이미 등록 폼을 쓰는 중이면 덮어쓰지 않고, 이어 붙일지 새로 읽을지 묻는다(폼을 여러 메시지로 나눠 보낸 고객)
+  if (P && P.mode === 'form') { P.pending = raw; return; }
+  // 붙여 넣는 중이면 덮어쓰지 않고 붙여넣기 칸 끝에 이어 붙인다(아직 서버로 보내지 않는다)
+  if (P && P.mode === 'paste') { P.raw = (P.raw.replace(/\s+$/, '') ? P.raw.replace(/\s+$/, '') + '\n' : '') + raw; P.err = ''; toast('말풍선 글을 붙여넣기 칸 끝에 이어 붙였습니다. [AI로 읽기]를 눌러야 읽습니다.'); return; }
+  startRead(raw, 'bubble');
+}
+function readKind(P) { return P.from === 'paste' ? 'paste' : P.from === 'bubble' && P.raw === P.orig ? 'bubble' : 'edit'; }
+function startRead(raw, from) {
+  // from: bubble(누른 말풍선 그대로) / paste(붙여 넣은 글) / edit(원문 칸에서 고친 글). orig 는 마지막으로 읽힌 글이다.
+  var t = thread(), P = S.panel = { src: t.id, mode: 'loading', raw: raw, orig: raw, err: '', from: from || 'bubble' };
+  setTimeout(function () {
+    if (S.panels[t.id] !== P) return;
+    if (S.server === 'down') { P.mode = 'fail'; render(); return; }
+    tick(); wire('예약폼 읽기 (AI)', (P.from === 'paste' ? '붙여 넣은 글 ' : P.from === 'edit' ? '사이드바 원문 칸의 글 ' : '누른 말풍선의 글 ') + raw.length + '자', 'sent', P.from === 'paste' ? '상담사가 사이드바에 넣고 [AI로 읽기]를 누른 글만 보냄' : P.from === 'edit' ? '상담사가 원문 칸에서 고치거나 더 붙여 넣고 [다시 읽기]를 누른 글만 보냄' : '상담사가 [예약 등록]을 누른 말풍선만 보냄'); S.lastOk = clock();
+    P.mode = 'form'; P.data = readText(raw); P.data.confirmedAt = ''; P.data.memo = ''; P.data.channel = S.tab === 'all' ? '' : t.channel; P.items = matchMenus(P.data.concerns, String(P.data.p1 || S.today).slice(0, 7)); render();
+  }, 800);
+}
+function saveNew() {
+  var P = S.panel, d = P.data, t = thread();
+  if (!String(d.name || '').trim()) { P.err = '여권 영문 이름을 넣으세요.'; return; }
+  if (!d.channel) { P.err = '채널을 고르세요.'; return; }
+  if (S.server === 'down') { P.err = '서버에 연결하지 못했습니다. 내용은 그대로 두었습니다. 잠시 뒤 다시 저장하세요.'; return; }
+  var its = P.items.filter(function (x) { return x.qty > 0; });
+  var o = { id: S.nextId++, threadId: t.id, channel: d.channel, name: d.name.trim(), nat: d.nat, interp: d.interp, status: '검토중', p1: d.p1, confirmedAt: d.confirmedAt, concerns: d.concerns, items: its, revenue: amountOf(its), regDate: S.today };
+  S.resv.push(o);
+  tick(); wire('예약 저장', '사이드바에 넣은 항목 전부 + 읽힌 원문, 대화 번호, 계정, 채널(' + CH[d.channel] + ')', 'sent', '검토중 예약 카드가 만들어짐'); S.lastOk = clock();
+  S.panel = null; S.fresh = o.id;
+  toast('검토중 예약을 만들었습니다: ' + esc(o.name));
+}
+function nowStr() { return S.today + 'T' + clock(); }
+function cu(id) { return S.cardUi[id] || (S.cardUi[id] = { conf: false, val: '', err: '' }); }
+function whenLine(o) {
+  var c = o.confirmedAt ? dt(o.confirmedAt) : '', h = o.p1 ? dt(o.p1) + ' 희망' : '일시 없음';
+  if (o.status === '확정') return c + ' 확정';
+  if (o.status === '방문완료') return c ? c + ' 방문' : h;
+  if (o.status === '취소') return (c || (o.p1 ? dt(o.p1) : '일시 없음')) + ' 취소됨';
+  return c && !o.passed ? c + ' 예정' : h;
+}
+// 상태는 사이드바 목록의 카드에서 바로 바꾼다. 확정만 확정 일시가 필요하다.
+function applyStatus(o, s) {
+  var from = o.status; o.status = s; o.auto = false;
+  tick(); wire('예약 상태 변경', esc(o.name) + ': ' + from + ' → ' + s + (s === '확정' ? ' (확정 일시 ' + dt(o.confirmedAt) + ')' : ''), 'sent', '변경 기록에 남음 · 웹 예약 관리에 바로 반영'); S.lastOk = clock();
+  toast(s === '확정' ? (o.revenue == null ? '확정했습니다. 금액이 없어 "금액 미입력"으로 잡힙니다.' : '확정했습니다. 이 금액이 예약 관리의 매출에 들어갑니다.') : '상태를 ' + s + '(으)로 바꿨습니다.');
+}
+function pressStatus(o, s) {
+  var u = cu(o.id); u.err = '';
+  if (o.status === s) return;
+  if (S.server === 'down') { u.err = '서버에 연결하지 못했습니다. 상태는 그대로입니다.'; return; }
+  if (s === '확정') {
+    if (o.confirmedAt && !o.passed && o.confirmedAt.slice(0, 10) >= S.today) { u.conf = false; applyStatus(o, s); return; }
+    u.conf = true; u.val = o.passed ? '' : (o.confirmedAt || o.p1 || ''); return;
+  }
+  u.conf = false; applyStatus(o, s);
+}
+function confirmAt(o) {
+  var u = cu(o.id); u.err = '';
+  if (S.server === 'down') { u.err = '서버에 연결하지 못했습니다. 상태는 그대로입니다.'; return; }
+  if (!u.val) { u.err = '확정 일시를 넣으세요.'; return; }
+  if (o.status === '확정' && o.confirmedAt === u.val && !o.passed) { u.conf = false; return; }
+  var was = o.confirmedAt; o.confirmedAt = u.val; o.passed = false; u.conf = false;
+  if (o.status !== '확정') applyStatus(o, '확정');
+  else { tick(); wire('확정 일시 변경', esc(o.name) + ': ' + dt(was) + ' → ' + dt(o.confirmedAt), 'sent', '변경 기록에 남음'); S.lastOk = clock(); toast('확정 일시를 ' + dt(o.confirmedAt) + '(으)로 바꿨습니다.'); }
+  if (o.confirmedAt.slice(0, 10) < S.today) { autoDone(o); toast('방문일이 이미 지난 날짜라 방문완료로 바로 바뀌었습니다: ' + esc(o.name)); }
+}
+// 방문완료는 서버가 자동으로 적용한다(기획서 7-1, 웹 목업과 같은 규칙): 확정 예약은 방문일 다음 날 0시(KST)에 방문완료. 확정이 아닌 예약은 건드리지 않는다.
+function autoDone(o) {
+  o.status = '방문완료'; o.auto = true; o.passed = true; cu(o.id).conf = false;
+  tick(); wire('자동 방문완료', esc(o.name) + ': 확정 → 방문완료', 'skip', '방문일(' + md(o.confirmedAt) + ') 다음 날 0시에 서버가 바꿈 · 이 브라우저가 보내는 것은 없음');
+}
+function passTime() {
+  var list = resvOf(S.thread).filter(function (o) { return o.status === '확정'; });
+  if (!list.length) { toast('이 대화에 확정된 예약이 없습니다. 카드에서 먼저 확정하세요.'); return; }
+  list.forEach(autoDone);
+  toast('방문일 다음 날이 되어 방문완료로 자동 적용됐습니다: ' + list.map(function (o) { return esc(o.name); }).join(', '));
+}
+
+// ---------- 화면: 바뀌는 것 ----------
+function tag(k) { return '<span class="tagk ' + k + '">' + ({ new: '새로 생김', mod: '바뀜', same: '그대로', sug: '제안' })[k] + '</span>'; }
+function go(view, label, extra) { return '<button class="x-btn go" data-go="' + view + '"' + (extra || '') + '>' + label + '</button>'; }
+function renderChanges() {
+  var rows = [
+    ['grp', '수신함 (Meta 화면 위)'],
+    ['new', '말풍선 아래 버튼', '[번역 보기] [원문 복사]', '[예약 등록]이 더해집니다. 모든 텍스트 말풍선에 보이고, 누르기 전에는 글을 읽지 않습니다.', go('inbox', '수신함에서 보기')],
+    ['new', '예약 사이드바', '없음', '오른쪽에 켜고 끄는 사이드바가 생깁니다. 사이드바 머리줄의 [접기]로 끄고, 입력창 도구 막대의 [예약] 버튼이나 접혔을 때의 가장자리 탭으로 엽니다. LINE 익스텐션의 패널과 같은 방식입니다. ' + tag('sug'), go('inbox', '사이드바 보기')],
+    ['new', '예약 카드', '없음', '대화를 열면 그 대화의 예약 카드가 사이드바에 보입니다. 카드를 누르면 시술·금액 수정과 웹에서 열기를 합니다.', go('inbox', '카드 있는 대화 보기', ' data-th="t3"')],
+    ['new', '상태 변경', '없음', '카드를 열지 않고 목록의 카드에서 검토중·확정·방문완료·취소를 바로 바꿉니다. 확정만 확정 일시를 묻고, 희망 1순위로 미리 채웁니다.', go('inbox', '카드에서 바꿔 보기', ' data-th="t3"')],
+    ['new', '방문완료 자동 적용', '없음', '확정한 예약은 방문일 다음 날 0시에 서버가 방문완료로 바꿉니다(웹과 같은 규칙). 카드에 "자동" 표시가 붙고, 오지 않은 고객은 취소로 고칩니다.', go('inbox', '수신함에서 보기', ' data-th="t3"')],
+    ['new', '예약 등록', '없음', '[예약 등록]을 누르면 사이드바 안에서 AI가 그 말풍선을 읽어 채웁니다. 확인 필요 표시, 시술·매출 초안, [다시 읽기], [저장]하면 검토중 카드가 됩니다. 다른 대화에 다녀와도 쓰던 내용이 남습니다.', go('inbox', '등록해 보기', ' data-th="t2"')],
+    ['new', '붙여 넣어 등록', '없음', '사이드바의 [글 붙여 넣어 등록]에 복사한 글을 붙여 넣고 [AI로 읽기]를 누르면 같은 등록 폼으로 채워 줍니다. 양식을 지키지 않은 글, 여러 메시지를 합친 글에 씁니다. 클립보드는 익스텐션이 읽지 않고 상담사가 직접 붙여 넣습니다.', go('inbox', '붙여 넣어 보기', ' data-th="t2" data-paste="1"')],
+    ['new', '나눠 보낸 폼', '없음', '등록 폼을 쓰는 중에 다른 말풍선의 [예약 등록]을 누르면 원문에 이어 붙여 다시 읽을 수 있습니다. ' + tag('sug'), go('inbox', '나눠 보낸 대화 보기', ' data-th="t4"')],
+    ['new', 'Meta 대화상자가 열릴 때', '없음', '사이드바가 잠시 숨었다가 대화상자를 닫으면 입력하던 내용 그대로 돌아옵니다. 말풍선 버튼과 입력창 도구 막대는 그대로 있습니다.', go('inbox', '대화상자 열어 보기')],
+    ['new', '인입 기록 전송', '없음 (화면에는 안 보임)', '새 문의를 감지하면 이름·채널·시각을 서버로 보냅니다. Slack을 끈 브라우저도 보냅니다. 서버나 로그인이 끊기면 72시간까지 보관합니다.', go('inbox', '보내는 내용 보기')],
+    ['new', '감지 신호', '없음 (화면에는 안 보임)', '알림 담당 브라우저가 5분마다 "감지 중" 신호를 보냅니다. 분석 화면의 감지 시간이 이 신호로 만들어집니다.', go('inbox', '보내는 내용 보기')],
+    ['grp', '설정 화면'],
+    ['new', '로그인·기록 메뉴', '없음', '[Google로 로그인], 로그인한 계정과 권한, 보내지 못한 인입 건수, 이 브라우저가 보내는 것을 보입니다. ' + tag('sug') + ' 메뉴 이름과 표시 항목', go('options', '설정에서 보기')],
+    ['mod', '위쪽 상태 줄', '감지 · Slack · 번역', '서버 칩이 더해집니다(로그인됨, 로그인 필요, 연결 안 됨). ' + tag('sug'), go('options', '설정에서 보기')],
+    ['mod', '처음 설정', '5단계, 사이트 액세스 4곳', '6단계(Google 로그인 추가), 사이트 액세스 5곳(서버 주소 추가).', go('options', '시작하기 보기', ' data-on="start"')],
+    ['mod', '아이콘 배지', 'Slack 전송 오류나 설정 누락일 때 "!"', '로그인이 필요할 때도 같은 "!"가 붙고, 풍선말에 "로그인 필요"를 적습니다. ' + tag('sug'), go('options', '로그인 만료 보기', ' data-auth="expired"')],
+    ['grp', '설치'],
+    ['mod', '익스텐션 ID 고정', 'PC마다 ID가 다름', 'manifest에 key를 넣어 어느 PC에서든 같은 ID가 됩니다. 이 버전으로 바꾸면 기존 설정이 따라오지 않습니다. 빠른 메시지는 JSON으로 내보낸 뒤 옮기고, Slack 주소와 DeepL 키는 다시 넣습니다.', ''],
+    ['mod', '권한', 'storage, alarms, clipboardWrite', 'identity 권한과 서버 주소(사이트 액세스)가 더해집니다.', ''],
+    ['grp', '바뀌지 않는 것'],
+    ['same', 'Slack 알림, 말풍선 번역, 번역 전송, 빠른 메시지', '지금 동작', '로그인하지 않아도, 서버가 죽어도 그대로 동작합니다.', go('inbox', '서버 끊고 보기', ' data-server="down"')],
+    ['same', '금지 사항', '지금 규칙', '대화를 자동으로 열거나 누르거나 스크롤하지 않습니다. 누르지 않은 말풍선은 읽지 않습니다. 미리보기 문구는 서버로 보내지 않습니다.', '']
+  ];
+  return '<div class="chgwrap"><table class="chg"><thead><tr><th>구분</th><th>무엇</th><th>지금</th><th>바뀐 뒤</th><th></th></tr></thead><tbody>' +
+    rows.map(function (r) { return r[0] === 'grp' ? '<tr class="grp"><td colspan="5">' + r[1] + '</td></tr>' : '<tr><td>' + tag(r[0]) + '</td><td><b>' + r[1] + '</b></td><td class="was">' + r[2] + '</td><td>' + r[3] + '</td><td>' + r[4] + '</td></tr>'; }).join('') +
+    '</tbody></table></div>' +
+    '<div class="x-open"><h2>처음 기획서와 달라 이 목업에서 정한 것 (2026-12-16 기획서에 반영)</h2><ul>' +
+    '<li>설정 화면에서 로그인과 인입 기록을 어느 메뉴에 둘지. 목업은 "로그인·기록" 메뉴를 새로 뒀습니다.</li>' +
+    '<li>예약 사이드바. 기획서는 [예약 등록]을 누를 때만 뜨는 패널이었습니다. 목업은 LINE 익스텐션처럼 켜고 끄는 사이드바로 바꿨습니다.</li>' +
+    '<li>사이드바가 켜져 있으면 대화를 열 때마다 대화 번호로 예약을 조회합니다. 말풍선 글은 보내지 않지만, 상담사가 누르지 않아도 조회가 나가므로 기획서 10장의 "서버로 보내는 것"에 예약 조회를 더했습니다.</li>' +
+    '<li>사이드바는 Meta 화면 오른쪽(고객 정보 칸)을 덮습니다. Meta 화면을 밀어낼 수 없어(Meta DOM 변경 금지) 겹쳐 띄우고, 접으면 다시 보입니다. Meta의 실제 오른쪽 칸 너비는 확인하지 않았고, 창이 좁으면 대화 영역과 보내기 버튼까지 덮을 수 있습니다.</li>' +
+    '<li>카드 조회는 대화 번호(selected_item_id)가 날이 바뀌어도, 다른 PC에서도 같아야 동작합니다. 기획서 0단계에서 확인하기로 한 항목입니다.</li>' +
+    '<li>붙여 넣어 등록. 기획서는 [예약 등록]을 누른 말풍선의 글만 AI로 보냅니다. 붙여 넣은 글은 무엇이든 그대로 AI 서버로 가므로 기획서 6장(등록)과 10장(서버로 보내는 것)에 적었습니다. 붙여 넣은 글이 어느 고객 것인지는 확인할 수 없어, 예약은 그때 열려 있던 대화에 붙습니다.</li>' +
+    '<li>방문완료 자동 적용은 기획서 7-1과 웹 목업의 규칙 그대로입니다: 확정 예약은 방문일 다음 날 0시에 방문완료가 됩니다. 위쪽 "방문일 다음 날이 됨" 버튼이 그 시점을 흉내 냅니다. 오지 않은 고객은 누가 취소로 고치기 전까지 방문완료로 세어지고, 사람이 고친 상태는 다시 자동으로 바꾸지 않습니다.</li>' +
+    '<li>서버가 끊긴 동안의 감지 신호를 보관할지. 보관하지 않으면 서버가 끊긴 시간이 분석 화면에서 감지 중단으로 보입니다.</li>' +
+    '<li>아이콘 배지. 지금도 Slack 오류 때 "!"를 쓰고 있어서, 목업은 같은 "!"에 풍선말 "로그인 필요"를 더했습니다. Slack 오류와 구분되는 표시가 필요한지 정해야 합니다.</li></ul></div>';
+}
+
+// ---------- 화면: 수신함 ----------
+function renderInbox() {
+  lookup();
+  var t = thread(), nres = S.auth === 'in' && S.server === 'up' ? resvOf(S.thread).length : 0, list = S.threads.filter(function (x) { return S.tab === 'all' || x.channel === S.tab; });
+  var url = 'business.facebook.com/latest/inbox/' + (S.tab === 'ig' ? 'instagram_direct' : S.tab === 'wa' ? 'wec' : 'all') + '?selected_item_id=' + (1000 + Number(t.id.slice(1)));
+  var h = '<div class="mx"><div class="mx-top"><span class="ttl">수신함</span><div class="mx-ch" role="group" aria-label="Meta 수신함 탭">' +
+    [['all', 'All messages'], ['ig', 'Instagram'], ['wa', 'WhatsApp']].map(function (c) { return '<button data-tab="' + c[0] + '" aria-pressed="' + (S.tab === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div><span class="mx-url">' + url + '</span></div>';
+  h += '<div class="mx-body"><div class="mx-list">' + list.map(function (x) {
+    var last = x.msgs[x.msgs.length - 1];
+    return '<button class="mx-ti" data-thread="' + x.id + '" aria-current="' + (x.id === t.id) + '"><span class="nm"><i class="chd ' + x.channel + '" title="' + CH[x.channel] + '"></i>' + esc(x.name) + '</span><span class="pv">' + esc((last.from === 'me' ? 'You: ' : '') + last.text.split('\n')[0]) + '</span></button>';
+  }).join('') +
+    '<div class="mx-sim"><span class="h">감지 흉내 내기 (목업 전용)</span>' +
+    '<button class="simb" data-sim="arrive">이 대화에 새 메시지 도착</button><button class="simb" data-sim="new">새 고객 메시지 도착</button><button class="simb" data-sim="badge">이름 없이 배지만 +1</button><button class="simb" data-sim="beat">5분 지남 (감지 신호)</button></div></div>';
+  h += '<div class="mx-chat"><div class="mx-chead"><i class="chd ' + t.channel + '"></i>' + esc(t.name) + ' <small>' + CH[t.channel] + '</small></div><div class="mx-msgs" id="msgs">' +
+    t.msgs.map(function (m, i) {
+      var k = t.id + ':' + i;
+      return '<div class="mx-msg ' + (m.from === 'me' ? 'out' : '') + '"><div class="mx-bub">' + esc(m.text) + '</div><div class="mbx-row"><button class="mbx-pill" data-tr="' + k + '">' + (S.tbox[k] ? '번역 닫기' : '번역 보기') + '</button><button class="mbx-pill" data-cp="1">원문 복사</button><button class="mbx-pill" data-new data-reg="' + i + '">예약 등록</button></div>' +
+        (S.tbox[k] ? '<div class="mbx-tbox">번역 상자는 지금과 같습니다(목업에서는 생략).</div>' : '') + '</div>';
+    }).join('') + '</div>' +
+    '<div class="mx-comp"><div class="in">메시지 입력…</div><span class="send">보내기</span></div>' +
+    '<div class="mbx-bar"><span class="lft"><span class="q"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 4 10h4.5L8 16l6-8H9.5L10 2Z"/></svg>빠른 메시지</span>' +
+    '<button class="mbx-qb" data-new data-side="1" aria-pressed="' + S.side + '" title="예약 사이드바 켜기/끄기"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="12" height="11" rx="2"/><path d="M3 7.5h12M6.5 2.5v3M11.5 2.5v3"/></svg>예약' + (nres ? '<span class="cnt">' + nres + '</span>' : '') + '</button></span><span class="r"><span class="on">번역 ON</span><i class="dv"></i><span>English ▾</span><i class="sw" aria-hidden="true"></i></span></div></div>';
+  h += '<div class="mx-info" aria-hidden="true"><span class="t">고객 정보 (Meta 화면)</span><i class="ph b"></i><i class="ph"></i><i class="ph s"></i><i class="ph"></i><i class="ph s"></i><span class="nt">사이드바를 켜면 이 칸이 가려지고, 끄면 다시 보입니다.</span></div>';
+  if (!S.dialog) h += S.side ? sideHtml(t) : '<button class="sb-tab" data-new data-side="1" aria-label="예약 사이드바 열기" title="예약 사이드바 열기"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="11" height="9" rx="2"/><path d="M8.75 2.5v9"/></svg>예약' + (nres ? '<span class="cnt">' + nres + '</span>' : '') + '</button>';
+  if (S.dialog) h += '<div class="mx-dlg"><div class="box" role="dialog" aria-label="Meta 대화상자"><b>Meta 대화상자 (예: 라벨 지정)</b><p>Meta의 대화상자가 열려 있는 동안 겹쳐 뜨는 창(예약 사이드바, 빠른 메시지 목록)은 숨습니다. 말풍선 버튼과 도구 막대는 그대로 있고, 대화상자를 닫으면 사이드바가 입력하던 내용 그대로 돌아옵니다.</p><button class="btn pri" data-dlg="close">대화상자 닫기</button></div></div>';
+  if (S.toast) h += '<div class="mx-toast" role="status"><span>' + S.toast.html + '</span>' + (S.toast.act === 'login' ? '<button data-go="options" data-on="account">설정 열기</button>' : '') + '</div>';
+  h += '</div>' + wireHtml() + '</div>';
+  return h;
+}
+function wireHtml() {
+  var lab = { sent: '보냄', wait: '보관 중', skip: '보내지 않음' };
+  return '<div class="wire"><h3>이 브라우저가 서버로 보내는 것</h3><div class="sub">실제 화면에는 보이지 않습니다. 무엇이 언제 나가는지 확인하려고 목업에만 둔 기록입니다. 왼쪽 "감지 흉내 내기"와 [예약 등록]을 누르거나 대화를 바꿔 보세요.' + (S.queue.length ? ' <b>보관 중 ' + S.queue.length + '건</b>' : '') + '</div>' +
+    (S.log.length ? '<div class="wirewrap"><table><thead><tr><th>시각</th><th>종류</th><th>보내는 내용</th><th>상태</th></tr></thead><tbody>' +
+      S.log.map(function (e) { return '<tr><td class="t">' + e.t + '</td><td class="k">' + e.kind + '</td><td><code>' + esc(e.body) + '</code>' + (e.note ? '<div class="no">' + e.note + '</div>' : '') + '</td><td><span class="ws ' + e.state + '">' + lab[e.state] + '</span></td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="no">아직 보낸 것이 없습니다.</div>') +
+    '<div class="never"><b>어떤 경우에도 보내지 않는 것</b>: 대화 목록의 미리보기 문구, 누르지 않은 말풍선의 글, 대화 내용 전체.</div></div>';
+}
+function pf(k, label, type, opts, full) {
+  var P = S.panel, val = P.data[k] == null ? '' : P.data[k], fl = P.data.flags[k], inner;
+  if (type === 'select') inner = '<select class="inp' + (fl ? ' bad' : '') + '" id="p-' + k + '" data-pf="' + k + '">' + opts.map(function (x) { var v = x.pop ? x[0] : x, l = x.pop ? x[1] : x; return '<option value="' + v + '"' + (v === val ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>';
+  else if (type === 'area') inner = '<textarea class="inp" id="p-' + k + '" data-pf="' + k + '">' + esc(val) + '</textarea>';
+  else inner = '<input class="inp' + (fl ? ' bad' : '') + '" id="p-' + k + '" data-pf="' + k + '" type="' + (type || 'text') + '" value="' + esc(val) + '">';
+  return '<div class="fld' + (full ? ' full' : '') + '"><label for="p-' + k + '">' + label + (fl ? '<span class="flag">확인 필요</span>' : '') + '</label>' + inner + (fl ? '<div class="why">' + esc(fl) + '</div>' : '') + '</div>';
+}
+function itemsEditor(its, ym) {
+  var names = [], dl = S.menus.filter(function (m) { if (names.indexOf(m.name) >= 0 || !menuFor(m.name, ym)) return false; names.push(m.name); return true; }).map(function (m) { var u = menuFor(m.name, ym); return '<option value="' + esc(m.name) + '" label="' + won(u.price) + (u.ym ? ' (' + Number(u.ym.slice(5, 7)) + '월 이벤트)' : '') + '"></option>'; }).join('');
+  var rows = its.map(function (x, i) {
+    return '<div class="it"><div class="nm">' + (x.manual ? '<input class="inp" aria-label="항목 이름" data-itf="name" data-i="' + i + '" value="' + esc(x.name) + '">' : esc(x.name) + (x.ym ? '<span class="ev">' + Number(x.ym.slice(5, 7)) + '월 이벤트</span>' : '')) + '</div>' +
+      '<input class="inp r" aria-label="단가 (원)" inputmode="numeric" data-itf="unit" data-i="' + i + '" value="' + n0(x.unit) + '">' +
+      '<input class="inp r" aria-label="수량" inputmode="numeric" data-itf="qty" data-i="' + i + '" value="' + x.qty + '">' +
+      '<button class="del" aria-label="' + esc(x.name) + ' 빼기" data-itdel="' + i + '">×</button></div>';
+  }).join('');
+  return '<div class="it hd"><div>시술</div><div class="r">단가 (원)</div><div class="r">수량</div><div></div></div>' + (rows || '<div class="hint">고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.</div>') +
+    '<div class="tot"><span>합계</span><b>' + (its.length ? won(itemsTotal(its)) : '-') + '</b></div>' +
+    '<div class="addrow"><input class="inp" list="menuList" id="it-add" placeholder="가격표에서 시술 찾기" aria-label="가격표에서 시술 찾기"><datalist id="menuList">' + dl + '</datalist><button class="btn sm" data-itadd="1">넣기</button><button class="btn sm" data-itman="1">직접 항목</button><button class="btn sm" data-itmatch="1">희망 시술로 다시 찾기</button></div>' +
+    '<div class="hint">' + Number(ym.slice(0, 4)) + '년 ' + Number(ym.slice(5, 7)) + '월 가격입니다. 가격표는 웹에서 고치고, 익스텐션은 서버에서 받아 옵니다(마지막으로 받은 시각 ' + S.menuAt + ').</div>';
+}
+function existLine(o) { return '<b>' + esc(o.name) + '</b> <span class="st ' + stCls(o.status) + '">' + o.status + '</span> ' + whenLine(o) + ' · 매출 ' + (o.revenue == null ? '금액 미입력' : '<b>' + won(o.revenue) + '</b>'); }
+function cardHtml(o) {
+  var u = cu(o.id), x = '';
+  if (u.conf) x = '<div class="rc-x"><label for="cf-' + o.id + '">확정 일시' + (o.passed ? ' (지난 일시라 새로 넣으세요)' : !o.confirmedAt && o.p1 ? ' (희망 1순위로 채움)' : '') + '</label><input class="inp" id="cf-' + o.id + '" data-cf="' + o.id + '" type="datetime-local" value="' + esc(u.val) + '">' +
+    (u.err ? '<span class="err">' + esc(u.err) + '</span>' : '') + '<div class="row"><button class="btn sm" data-stno="' + o.id + '">닫기</button><button class="btn sm pri" data-stok="' + o.id + '">' + (o.status === '확정' ? '일시 변경' : '확정') + '</button></div></div>';
+  else if (u.err) x = '<div class="rc-x"><span class="err" style="margin-top:0">' + esc(u.err) + '</span></div>';
+  else if (o.status === '확정') x = '<div class="rc-x">방문일 다음 날 0시에 방문완료로 자동 적용됩니다.<button class="lk" data-stedit="' + o.id + '">일시 변경</button></div>';
+  else if (o.status === '방문완료' && o.auto) x = '<div class="rc-x"><span class="autok">자동</span>방문일(' + md(o.confirmedAt) + ') 다음 날 0시에 방문완료가 됐습니다. 오지 않았다면 취소(노쇼)로 바꾸세요.</div>';
+  return '<div class="rc"><button class="rc-open" data-card="' + o.id + '" aria-label="' + esc(o.name) + ' 예약 카드 열기"><span class="l1"><b>' + esc(o.name) + '</b><span class="more">시술·금액 ›</span></span>' +
+    '<span class="l2">' + whenLine(o) + ' · ' + (o.revenue == null ? '금액 미입력' : won(o.revenue)) + '</span>' +
+    '<span class="l3">' + [esc(o.nat), o.interp === '예' ? '통역 필요' : '', '등록 ' + md(o.regDate)].filter(Boolean).join(' · ') + '</span></button>' +
+    '<div class="rc-st" role="group" aria-label="' + esc(o.name) + ' 예약 상태">' + ['검토중', '확정', '방문완료', '취소'].map(function (st) { return '<button class="stb ' + stCls(st) + '" data-st="' + st + '" data-rid="' + o.id + '" aria-pressed="' + (o.status === st) + '">' + st + '</button>'; }).join('') + '</div>' + x + '</div>';
+}
+// 예약 사이드바. 대화를 열면 그 대화의 예약 카드가 보이고, [예약 등록]을 누르면 이 안에서 등록한다.
+function sideHtml(t) {
+  var P = S.panel, o = P && P.resvId ? byId(P.resvId) : null, list = resvOf(t.id), body = '', foot = '', title = '예약', back = false;
+  if (S.auth !== 'in') {
+    body = '<div class="sb-empty"><b>로그인이 필요합니다</b>' + (S.auth === 'expired' ? '로그인이 만료됐습니다. ' : '') + '예약을 보거나 등록하려면 설정에서 회사 Google 계정으로 로그인하세요. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다.<div class="acts"><button class="btn sm pri" data-go="options" data-on="account">설정 열기</button></div></div>';
+  } else if (!P) {
+    if (S.server === 'down') body = '<div class="bn err"><b>예약을 불러오지 못했습니다.</b><br>서버에 연결되지 않습니다. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다.<div class="acts"><button class="btn sm" data-act="retry">다시 시도</button></div></div>';
+    else body = '<div class="sb-cap"><span>이 대화의 예약 <b>' + list.length + '건</b></span><span>' + esc(t.name) + ' · ' + CH[t.channel] + '</span></div>' +
+      (S.fresh && list.some(function (r) { return r.id === S.fresh; }) ? '<div class="bn">검토중 예약으로 등록했습니다. 웹 예약 관리의 검토중 탭에도 같은 카드가 생겼습니다. 상태는 아래 카드에서 바로 바꿉니다.</div>' : '') +
+      (list.length ? list.map(cardHtml).join('') : '<div class="sb-empty"><b>등록된 예약이 없습니다</b>말풍선 아래 [예약 등록]을 누르면 그 글만 읽어 여기에 채웁니다. 누르기 전에는 어떤 글도 읽지 않습니다.</div>') +
+      '<div class="pasteb" data-new><button class="btn" data-act="paste">글 붙여 넣어 등록</button><div class="hint">고객이 양식을 지키지 않았거나 여러 메시지로 나눠 보냈으면, 복사한 글을 붙여 넣어 AI가 읽게 합니다.</div></div>' +
+      '<div class="hint" style="margin-top:12px">예약 전체 목록과 분석은 웹에서 봅니다. <button class="btn sm ghost" data-act="webAll" style="margin-left:-6px">웹 예약 관리 열기</button></div>';
+  } else if (P.mode === 'loading') { title = '예약 등록'; body = '<div style="padding:18px 0"><span class="spin"></span>' + (P.from === 'paste' ? 'AI가 붙여 넣은 글을 읽는 중입니다…' : P.from === 'edit' ? 'AI가 원문 칸의 글을 읽는 중입니다…' : 'AI가 이 말풍선의 글을 읽는 중입니다…') + '</div><div class="hint">' + (P.from === 'paste' ? '붙여 넣은 글만 서버로 보냅니다.' : P.from === 'edit' ? '원문 칸에 있는 글만 서버로 보냅니다.' : '누른 말풍선의 글만 서버로 보냅니다.') + '</div>'; }
+  else if (P.mode === 'paste') {
+    title = '붙여 넣어 등록'; back = true;
+    body = '<div class="bn plain">고객이 보낸 글을 복사해 아래에 붙여 넣으세요. 양식을 지키지 않았거나 여러 메시지로 나눠 보낸 글도 한꺼번에 넣으면 됩니다. 예약은 지금 열린 대화 <b>' + esc(t.name) + '</b>(' + CH[t.channel] + ')에 붙습니다.</div>' +
+      '<div class="fld"><label for="p-raw">고객이 보낸 글</label><textarea class="inp" id="p-raw" style="min-height:200px;font-size:12.5px" placeholder="여기에 붙여 넣기 (Ctrl+V / ⌘V)">' + esc(P.raw) + '</textarea></div>' +
+      '<div class="hint">말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.</div>' +
+      '<div class="exrow"><span>목업 전용 예시</span><button class="simb" data-ex="a">양식 없이 쓴 글</button><button class="simb" data-ex="b">제멋대로 줄인 글</button><span class="nt">실제로는 서버의 AI가 읽습니다. 목업의 읽기는 흉내라서 영어로 쓴 간단한 글만 읽고, 직접 붙여 넣은 글은 빈칸으로 나올 수 있습니다.</span></div>';
+    foot = (P.err ? '<span class="err">' + esc(P.err) + '</span>' : '') + '<button class="btn" data-act="cancelForm">취소</button><button class="btn pri" data-act="pasteRead">AI로 읽기</button>';
+  }
+  else if (P.mode === 'fail') {
+    title = '예약 등록';
+    body = '<div class="bn err"><b>서버에 연결하지 못했습니다.</b><br>Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다. 잠시 뒤 [다시 읽기]를 누르세요.</div><div class="fld"><label for="p-raw">읽으려던 글</label><textarea class="inp" id="p-raw" style="min-height:140px;font-size:12.5px">' + esc(P.raw) + '</textarea></div>';
+    foot = '<button class="btn" data-act="cancelForm">취소</button><button class="btn pri" data-act="reparse">다시 읽기</button>';
+  } else if (P.mode === 'edit') {
+    title = '시술·금액 수정'; back = true;
+    body = '<div class="bn plain">' + existLine(o) + '<br>웹의 예약 관리와 같은 가격표로 고칩니다. 저장하면 웹에 바로 반영됩니다.</div>' + itemsEditor(P.items, edYm());
+    foot = (P.err ? '<span class="err">' + esc(P.err) + '</span>' : '') + '<button class="btn" data-act="editCancel">취소</button><button class="btn pri" data-act="editSave">저장</button>';
+  } else if (P.mode === 'view') {
+    title = '예약 카드'; back = true;
+    body = '<div class="bn plain"><dl class="kvx"><dt>이름</dt><dd><b>' + esc(o.name) + '</b> · ' + CH[o.channel] + '</dd><dt>상태</dt><dd><span class="st ' + stCls(o.status) + '">' + o.status + '</span>' + (o.auto ? ' <span class="autok">자동</span>' : '') + '</dd><dt>희망 1순위</dt><dd>' + (o.p1 ? dt(o.p1) : '-') + '</dd><dt>확정 일시</dt><dd>' + (o.confirmedAt ? dt(o.confirmedAt) : '-') + '</dd><dt>매출</dt><dd>' + (o.revenue == null ? '금액 미입력' : '<b>' + won(o.revenue) + '</b> (시술 ' + o.items.length + '개)') + '</dd><dt>등록</dt><dd>' + md(o.regDate) + '</dd></dl></div>' +
+      '<div class="hint" style="margin:-2px 0 4px">상태와 확정 일시는 이 화면이 아니라 목록의 카드에서 바로 바꿉니다. 확정하면 이 금액이 예약 관리의 매출에 들어갑니다.</div>' +
+      '<div class="sec"><h3>시술·매출</h3>' + (o.items.length ? o.items.map(function (x) { return '<div class="it" style="grid-template-columns:minmax(0,1fr) auto"><div>' + esc(x.name) + (x.ym ? '<span class="ev">' + Number(x.ym.slice(5, 7)) + '월 이벤트</span>' : '') + (x.qty !== 1 ? ' × ' + x.qty : '') + '</div><div class="r" style="font-variant-numeric:tabular-nums">' + won(x.unit * x.qty) + '</div></div>'; }).join('') : '<div class="hint">고른 시술이 없습니다.</div>') +
+      '<div class="addrow"><button class="btn sm" data-act="edit">시술·금액 수정</button><button class="btn sm ghost" data-act="web">웹에서 열기</button></div></div>';
+  } else {
+    title = '예약 등록';
+    var d = P.data, nflag = Object.keys(d.flags).length, all = S.tab === 'all';
+    if (P.pending) body += '<div class="bn warn" data-new>이 대화에서 쓰고 있는 등록이 있습니다. 방금 누른 말풍선을 어떻게 할까요?<div class="acts"><button class="btn sm pri" data-act="appendRead">원문에 이어 붙여 다시 읽기</button><button class="btn sm" data-act="replaceRead">이 말풍선으로 새로 읽기</button><button class="btn sm ghost" data-act="dropPending">그대로 두기</button></div></div>';
+    if (list.length) body += '<div class="bn plain">이 대화에는 이미 예약 ' + list.length + '건이 있습니다. 지금 저장하면 새 예약으로 따로 등록됩니다.</div>';
+    if (!d.isForm) body += '<div class="bn warn">' + (P.from === 'paste' ? '예약 정보를 거의 읽지 못했습니다.' : '예약폼으로 보이지 않습니다.') + ' 아래 원문을 고치거나 글을 더 붙여 넣고 [다시 읽기]를 누르세요. 칸을 직접 채워 저장해도 됩니다.</div>';
+    else body += '<div class="bn">' + (d.loose ? '양식 없이 쓴 글에서 읽었습니다. ' : '') + (nflag ? '확인이 필요한 항목이 <b>' + nflag + '개</b> 있습니다. 고친 뒤 저장하세요.' : '모든 항목을 읽었습니다. 확인하고 저장하세요.') + '</div>';
+    if (all && !d.flags.channel && !d.channel) d.flags.channel = 'All messages 탭에서는 주소로 채널을 알 수 없습니다. 골라 주세요.';
+    body += '<div class="form">' + (all ? pf('channel', '채널', 'select', [['', '고르세요'], ['ig', '인스타그램'], ['wa', '왓츠앱']], true) : '') +
+      pf('name', '여권 영문 이름') + pf('nat', '국적') + pf('dob', '생년월일', 'date') + pf('phone', '전화번호') +
+      pf('gender', '성별', 'select', ['여', '남', '모름']) + pf('source', '유입 경로', 'select', SOURCES) + pf('consult', '상담 필요', 'select', ['예', '아니오', '모름']) + pf('interp', '통역 필요', 'select', ['예', '아니오', '모름']) +
+      pf('concerns', '피부 고민·관심 시술 (원문 그대로)', 'area', null, true) + pf('p1', '희망 1순위 (KST)', 'datetime-local', null, true) + pf('p2', '희망 2순위', 'datetime-local', null, true) + pf('p3', '희망 3순위', 'datetime-local', null, true) +
+      pf('confirmedAt', '확정 일시 (비워 둘 수 있음)', 'datetime-local', null, true) + pf('memo', '메모', 'area', null, true) + '</div>';
+    body += '<div class="sec"><h3>시술·매출 <small>희망 시술에서 가격표로 찾은 초안</small></h3>' + itemsEditor(P.items, pnYm()) + '</div>';
+    body += '<div class="sec"><div class="fld"><label for="p-raw">' + (P.from === 'paste' ? '붙여 넣은 글' : '폼 원문') + ' (고쳐 쓸 수 있음)</label><textarea class="inp" id="p-raw" style="min-height:110px;font-size:12.5px">' + esc(P.raw) + '</textarea></div><div class="hint">고객이 폼을 여러 메시지로 나눠 보냈으면 이어지는 말풍선의 [예약 등록]을 누르고 [원문에 이어 붙여 다시 읽기]를 고릅니다. 이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.</div></div>';
+    foot = (P.err ? '<span class="err">' + esc(P.err) + '</span>' : '') + '<button class="btn" data-act="cancelForm">취소</button><button class="btn" data-act="reparse">다시 읽기</button><button class="btn pri" data-act="save">저장</button>';
+  }
+  var X = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  return '<aside class="rp" data-new aria-label="예약 사이드바"><div class="rp-h"><span class="hl">' + (back ? '<button class="rp-t back" data-act="back" aria-label="예약 목록으로 돌아가기" title="이 대화의 예약 목록으로">' + X + '<path d="M7.5 2 3.5 6l4 4"/></svg>목록</button><i class="sep"></i>' : '') + '<b>' + title + '</b></span>' +
+    '<button class="rp-t" data-side="1" aria-label="사이드바 접기" title="사이드바 접기 (입력창 아래 [예약] 버튼으로 다시 엽니다)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="11" height="9" rx="2"/><path d="M8.75 2.5v9"/></svg>접기</button></div><div class="rp-b" id="rpb">' + body + '</div>' + (foot ? '<div class="rp-f">' + foot + '</div>' : '') + '</aside>';
+}
+
+// ---------- 화면: 설정 ----------
+function renderOptions() {
+  var need = S.auth !== 'in', sv = S.auth === 'in' ? (S.server === 'up' ? ['tg', '로그인됨'] : ['tr', '연결 안 됨']) : ['tr', '로그인 필요'];
+  var ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>';
+  var h = '<div class="ox"><div class="cap"><b>브라우저 도구 모음</b>익스텐션 아이콘' + (need ? '에 배지가 붙습니다' : '은 평소와 같습니다(Slack 오류가 있으면 지금처럼 "!")') + '</div>' +
+    '<div class="tb"><span class="addr">chrome-extension://…/options/options.html</span><span class="ic"' + (need ? ' data-new' : '') + ' title="Meta Inbox Helper' + (need ? ' · 로그인 필요' : '') + '">' + ICON + (need ? '<span class="bd">!</span>' : '') + '</span><span class="tip">' + (need ? '풍선말: <b>Meta Inbox Helper · 로그인 필요</b>' : '배지 없음') + '</span></div>';
+  h += '<div class="o-page"><div class="o-top"><div class="o-brand"><span class="o-logo">' + ICON + '</span><b>Meta Inbox Helper</b><small>설정</small></div><div class="chips">' +
+    '<span class="chip tg"><span class="dot"></span><span class="k">감지</span><span class="v">정상</span></span>' +
+    '<span class="chip ' + (S.owner ? 'tg' : '') + '"><span class="dot"></span><span class="k">Slack</span><span class="v">' + (S.owner ? '켜짐' : '꺼짐') + '</span></span>' +
+    '<span class="chip tg"><span class="dot"></span><span class="k">번역</span><span class="v">켜짐</span></span>' +
+    '<button class="chip ' + sv[0] + '" data-new data-on="account"><span class="dot"></span><span class="k">서버</span><span class="v">' + sv[1] + '</span></button></div></div>';
+  var nav = [['start', '시작하기'], ['slack', 'Slack 알림'], ['translate', '번역'], ['quick', '빠른 메시지'], ['account', '로그인·기록'], ['help', '도움말']];
+  h += '<div class="o-body"><nav class="o-nav" aria-label="설정 메뉴">' + nav.map(function (n) { return '<button data-on="' + n[0] + '"' + (n[0] === 'account' ? ' data-new' : '') + (S.onav === n[0] ? ' aria-current="page"' : '') + '>' + n[1] + (n[0] === 'account' && (need || S.server === 'down') ? '<span class="nb" title="확인 필요"></span>' : '') + '</button>'; }).join('') + '</nav><div class="o-main">';
+  if (S.onav === 'account') h += optAccount();
+  else if (S.onav === 'start') h += optStart();
+  else if (S.onav === 'slack') h += '<h1>Slack 알림</h1><section class="card"><h2>운영 안내 ' + tag('mod') + '</h2><p class="sub">더해지는 안내 두 줄입니다.</p><ul class="ul" data-new><li>Slack 알림을 켠 브라우저(알림 담당)가 이름 미확인 인입과 5분마다의 감지 신호도 서버로 보냅니다. 알림 담당 브라우저는 한 대만 둡니다.</li><li>인입을 정확히 세려면 인스타그램 탭과 왓츠앱 탭을 하나씩 열어 둡니다. 한쪽만 열면 다른 채널 문의는 이름 없이 건수로만 잡힙니다.</li></ul></section><section class="card"><p class="same">연결, 알림 대상 계정, 알림 내용 카드는 지금과 같습니다. Slack 알림은 서버를 거치지 않고 지금처럼 직접 보냅니다.</p></section>';
+  else if (S.onav === 'help') h += '<h1>도움말</h1><section class="card"><h2>자주 생기는 문제 ' + tag('mod') + '</h2><p class="sub">더해지는 항목입니다. ' + tag('sug') + '</p><ul class="ul" data-new><li><b>[예약 등록]을 눌렀는데 "설정에서 로그인하세요"가 나옵니다.</b> 로그인·기록 메뉴에서 회사 Google 계정으로 로그인합니다.</li><li><b>분석 화면의 인입이 실제보다 적습니다.</b> 수신함 탭이 닫혀 있던 시간의 문의는 이름 미확인으로만 잡힙니다. 인스타그램 탭과 왓츠앱 탭을 열어 둡니다.</li><li><b>보내지 못한 인입이 쌓여 있습니다.</b> 로그인이나 서버가 돌아오면 자동으로 나갑니다. 72시간이 지난 것은 버립니다.</li></ul></section><section class="card"><p class="same">나머지 도움말과 알려진 한계, 버전 카드는 지금과 같습니다.</p></section>';
+  else h += '<h1>' + nav.filter(function (n) { return n[0] === S.onav; })[0][1] + '</h1><section class="card"><p class="same">이 메뉴는 바뀌지 않습니다. 로그인하지 않아도, 서버가 죽어도 지금처럼 동작합니다.</p></section>';
+  return h + '</div></div></div></div>';
+}
+function optAccount() {
+  var h = '<h1>로그인·기록 ' + tag('new') + '</h1>';
+  h += '<section class="card" data-new><h2>로그인</h2>';
+  if (S.auth === 'in') h += '<p class="sub">로그인한 동안 인입 기록과 예약 등록을 씁니다.</p><div class="acct"><span class="av">C</span><span class="who"><b>' + MAIL + '</b><small>상담사 · 예약 등록·수정·상태 변경·매출 입력</small></span><button class="btn" data-oact="logout">로그아웃</button></div>';
+  else {
+    if (S.auth === 'expired') h += '<div class="alert"><b>로그인이 만료됐습니다.</b> 다시 로그인할 때까지 인입 전송과 예약 등록이 멈춥니다. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다.</div>';
+    h += '<p class="sub">회사 Google 계정(@clinicbridge.co.kr)으로 로그인합니다. 로그인하지 않아도 Slack 알림, 번역, 빠른 메시지는 그대로 동작하고, 인입 전송과 예약 등록만 멈춥니다.</p>' +
+      '<div class="acct"><button class="btn pri lg gbtn" data-oact="login"' + (S.obusy ? ' disabled' : '') + '><span class="gm">G</span>' + (S.obusy ? '로그인 창을 여는 중…' : S.auth === 'expired' ? 'Google로 다시 로그인' : 'Google로 로그인') + '</button><button class="btn ghost sm" data-oact="wrong">다른 도메인 계정으로 해 보기</button><span class="oflash" role="status">' + S.oflash + '</span></div>';
+  }
+  h += '</section>';
+  var q = S.queue.length, role = S.owner ? '<b>알림 담당</b><small>이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.</small>' : '<b>Slack 꺼짐</b><small>이름 있는 인입만 보냅니다. 이름 미확인 인입과 감지 신호는 알림 담당 브라우저가 보냅니다.</small>';
+  h += '<section class="card" data-new><h2>인입 기록 ' + tag('sug') + '</h2><p class="sub">새 문의를 감지하면 서버에 기록합니다. 10초마다 다시 읽습니다.</p>' + (S.auth === 'in' && S.server === 'down' ? '<div class="alert w"><b>서버에 연결하지 못했습니다.</b> 인입은 보관했다가 연결되면 보냅니다. Slack 알림과 번역은 그대로 동작합니다.</div>' : '') + '<dl class="kv">' +
+    '<dt>서버 연결</dt><dd>' + (S.auth !== 'in' ? '로그인 필요' : S.server === 'up' ? '정상 · 마지막 전송 ' + S.lastOk : '연결 안 됨 · 마지막 성공 ' + S.lastOk) + '</dd>' +
+    '<dt>보내지 못한 인입</dt><dd>' + (q ? '<b>' + q + '건</b> 보관 중 · 가장 오래된 것 ' + S.queue[0].t + '<small>72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.</small>' : '없음') + '</dd>' +
+    '<dt>오늘 보낸 인입</dt><dd>이름 있는 인입 ' + (128 + S.sent.named) + '건 · 이름 미확인 ' + (9 + S.sent.unnamed) + '건<small>같은 고객은 서버가 하루 1건으로 합칩니다.</small></dd>' +
+    '<dt>이 브라우저의 역할</dt><dd>' + role + '</dd>' +
+    '<dt>감지 신호</dt><dd>' + (S.owner ? (online() ? '5분마다 보냄 · 마지막 ' + S.lastBeat : '멈춤 · 마지막 ' + S.lastBeat) + '<small>열린 채널: ' + (S.tab === 'all' ? '인스타그램, 왓츠앱' : CH[S.tab]) + '</small>' : '보내지 않음') + '</dd>' +
+    '<dt>가격표</dt><dd>시술 ' + S.menus.length + '개 · 마지막으로 받은 시각 ' + S.menuAt + ' <button class="btn sm" data-oact="menus"' + (online() ? '' : ' disabled') + '>지금 다시 받기</button><small>가격표는 웹에서 고칩니다.</small></dd></dl></section>';
+  h += '<section class="card" data-new><h2>서버로 보내는 것</h2><p class="sub">회사 서버(' + SERVER + ')로 나가는 것은 아래 셋뿐입니다.</p><ul class="ul"><li><b>인입</b>: 계정, 채널, 목록에 보이는 이름, 감지 시각, 건수</li><li><b>감지 신호</b>: 계정, 시각, 열려 있는 채널</li><li><b>예약</b>: 상담사가 [예약 등록]을 누른 말풍선의 글, 사이드바에 붙여 넣고 [AI로 읽기]를 누른 글, 사이드바에 직접 넣은 내용(상태, 확정 일시, 시술·금액 포함), 대화 번호, 계정, 채널</li></ul><p class="sub last" style="margin-top:10px">미리보기 문구와 누르지 않은 말풍선의 글은 보내지 않습니다.</p></section>';
+  return h;
+}
+function optStart() {
+  var done = S.auth === 'in', n = 5 + (done ? 1 : 0);
+  var step = function (ok, t, d, extra) { return '<li' + (extra || '') + '><span class="mk' + (ok ? ' done' : '') + '"></span><div class="bd"><b>' + t + '</b><small>' + d + '</small></div></li>'; };
+  return '<h1>시작하기</h1><section class="card"><h2>처음 설정 ' + tag('mod') + '</h2><p class="sub">위에서부터 차례로 끝내면 알림, 번역, 인입 기록, 예약 등록이 모두 동작합니다.</p>' +
+    '<div class="prog"><span>' + n + ' / 6 완료</span><span class="bar" aria-hidden="true"><i style="width:' + Math.round(n / 6 * 100) + '%"></i></span></div><ol class="steps">' +
+    '<li><span class="mk done"></span><div class="bd"><b>사이트 액세스 권한 허용</b><small>다섯 곳이 모두 허용되어 있습니다.</small><div class="hosts"><span class="host">business.facebook.com</span><span class="host">hooks.slack.com</span><span class="host">api.deepl.com</span><span class="host">api-free.deepl.com</span><span class="host" data-new>' + SERVER + '</span></div></div></li>' +
+    step(true, 'Slack Webhook 주소 입력', '저장되어 있습니다.') + step(true, '알림 대상 계정 지정', '계정 1784…') + step(true, 'DeepL 키 입력', '확인됨') + step(true, 'Slack 테스트 메시지 보내기', '12/15 09:12에 보냈습니다.') +
+    '<li data-new><span class="mk' + (done ? ' done' : '') + '"></span><div class="bd"><b>Google 로그인</b><small>' + (done ? MAIL + ' · 상담사' : '인입 기록과 예약 등록에 필요합니다. 건너뛰어도 알림과 번역은 동작합니다.') + '</small></div>' + (done ? '' : '<button class="btn sm" data-on="account">로그인하기</button>') + '</li></ol></section>' +
+    '<section class="card"><h2>현재 상태 ' + tag('mod') + '</h2><p class="sub">10초마다 다시 읽습니다. 아래 세 줄이 더해집니다. ' + tag('sug') + '</p><dl class="kv"><dt>마지막 감지 신호</dt><dd>방금 전</dd><dt>감지 담당 탭</dt><dd>인스타그램 수신함</dd><dt>마지막 Slack 전송</dt><dd>10:31</dd><dt>대기 중 알림</dt><dd>없음</dd><dt>최근 오류</dt><dd>없음</dd></dl>' +
+    '<dl class="kv" data-new style="margin-top:9px;padding-top:9px;border-top:1px solid var(--line)"><dt>로그인</dt><dd>' + (S.auth === 'in' ? MAIL : S.auth === 'expired' ? '<b style="color:var(--err)">만료됨</b> · 다시 로그인하세요' : '로그인 안 됨') + '</dd><dt>마지막 서버 전송</dt><dd>' + S.lastOk + (S.auth === 'in' && S.server === 'down' ? ' · <b style="color:var(--err)">지금 연결 안 됨</b>' : '') + '</dd><dt>보내지 못한 인입</dt><dd>' + (S.queue.length ? S.queue.length + '건 보관 중' : '없음') + '</dd></dl></section>';
+}
+
+// ---------- 틀 ----------
+function seg(name, opts, cur) { return '<span class="x-seg" role="group">' + opts.map(function (o) { return '<button data-set="' + name + '" data-val="' + o[0] + '" aria-pressed="' + (String(cur) === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</span>'; }
+function render() {
+  var keep = {}; ['msgs', 'rpb'].forEach(function (id) { var e = document.getElementById(id); if (e) keep[id] = e.scrollTop; });
+  var pk = S.thread + (S.panel ? S.panel.mode : 'list');
+  var h = '<h1 class="x-h1">익스텐션 업데이트 목업 · Meta Inbox Helper</h1><p class="x-sub">웹(예약 관리·분석)에 맞춰 익스텐션에서 바뀌는 곳만 모았습니다. 실제 익스텐션과 같은 모양으로 그렸고 예시 데이터로 눌러 볼 수 있습니다. Meta 화면은 구조만 본뜬 그림입니다.</p>';
+  h += '<div class="x-tabs" role="tablist">' + [['changes', '바뀌는 것'], ['inbox', '수신함'], ['options', '설정 화면']].map(function (v) { return '<button role="tab" data-go="' + v[0] + '" aria-selected="' + (S.view === v[0]) + '">' + v[1] + '</button>'; }).join('') + '</div>';
+  if (S.view !== 'changes') {
+    h += '<div class="x-ctl"><span class="g"><span class="k">로그인</span>' + seg('auth', [['in', '로그인됨'], ['out', '로그인 전'], ['expired', '만료']], S.auth) + '</span>' +
+      '<span class="g"><span class="k">서버</span>' + seg('server', [['up', '정상'], ['down', '연결 안 됨']], S.server) + '</span>' +
+      '<span class="g"><span class="k">이 브라우저</span>' + seg('owner', [['true', '알림 담당'], ['false', 'Slack 끔']], S.owner) + '</span>' +
+      (S.view === 'inbox' ? '<button class="x-btn" data-dlg="open">Meta 대화상자 열기</button><button class="x-btn" data-sim="pass" title="이 대화의 확정 예약이 방문일 다음 날 0시를 지난 것으로 봅니다(목업 전용)">방문일 다음 날이 됨</button>' : '') +
+      '<label class="x-check"><input type="checkbox" id="hl"' + (S.hl ? ' checked' : '') + '>새로 생기거나 바뀌는 곳 표시</label>' + (S.hl ? '<span class="x-legend"><i></i>보라색 점선</span>' : '') + '</div>';
+  }
+  h += '<div class="' + (S.hl ? 'hl-on' : '') + '">' + (S.view === 'changes' ? renderChanges() : S.view === 'inbox' ? renderInbox() : renderOptions()) + '</div>';
+  $('#app').innerHTML = h;
+  Object.keys(keep).forEach(function (id) { var e = document.getElementById(id); if (e && (id !== 'rpb' || pk === render.pk)) e.scrollTop = keep[id]; });
+  if (!('msgs' in keep)) { var m = document.getElementById('msgs'); if (m) m.scrollTop = m.scrollHeight; }
+  render.pk = pk;
+}
+function syncCards() { [].forEach.call(document.querySelectorAll('[data-cf]'), function (e) { cu(Number(e.dataset.cf)).val = e.value; }); }
+function syncPanel() {
+  syncCards();
+  var P = S.panel; if (!P) return;
+  var r = $('#p-raw'); if (r) P.raw = r.value;
+}
+function num(v) { v = String(v).replace(/[,\s원]/g, ''); return /^-?\d+$/.test(v) ? Number(v) : null; }
+
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  var ds = b.dataset, P = S.panel, o = P && P.resvId ? byId(P.resvId) : null;
+  syncCards();
+  if (ds.set) {
+    syncPanel();
+    S[ds.set] = ds.set === 'owner' ? ds.val === 'true' : ds.val; S.oflash = '';
+    flush(); render(); return;
+  }
+  if (ds.go) {
+    syncPanel(); S.view = ds.go;
+    if (ds.th) { S.thread = ds.th; S.tab = thread().channel; S.side = true; }
+    if (ds.paste && online() && !S.panel) S.panel = { src: S.thread, mode: 'paste', raw: '', err: '', from: 'paste' };
+    if (ds.go === 'inbox' && !ds.th && e.target.closest('.chg')) S.side = true;
+    if (ds.on) S.onav = ds.on;
+    if (ds.auth) S.auth = ds.auth;
+    if (ds.server) S.server = ds.server;
+    if (ds.go === 'options' && !ds.on) S.onav = 'account';
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (ds.on) { S.onav = ds.on; S.oflash = ''; render(); return; }
+  if (ds.oact) {
+    if (ds.oact === 'login') { S.obusy = true; S.oflash = ''; render(); setTimeout(function () { S.obusy = false; S.auth = 'in'; flush(); render(); }, 700); return; }
+    if (ds.oact === 'wrong') { S.oflash = '<span style="color:var(--err)">회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.</span>'; render(); return; }
+    if (ds.oact === 'logout') { S.auth = 'out'; S.panel = null; render(); return; }
+    if (ds.oact === 'menus') { tick(); S.menuAt = clock(); render(); return; }
+  }
+  if (ds.tab) { syncPanel(); S.fresh = null; S.tab = ds.tab; var vis = S.threads.filter(function (x) { return S.tab === 'all' || x.channel === S.tab; }); if (vis.indexOf(thread()) < 0) S.thread = vis[0].id; render(); return; }
+  if (ds.thread) { syncPanel(); S.fresh = null; S.thread = ds.thread; render(); var m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; return; }
+  if (ds.sim) { if (ds.sim === 'arrive') arrive(S.thread); else if (ds.sim === 'new') arrive(null); else if (ds.sim === 'badge') badgeOnly(); else if (ds.sim === 'pass') { syncPanel(); passTime(); } else beat(); render(); return; }
+  if (ds.dlg) { syncPanel(); S.dialog = ds.dlg === 'open'; if (!S.dialog && S.side) toast('대화상자를 닫아 사이드바가 돌아왔습니다. 입력하던 내용은 그대로입니다.'); render(); return; }
+  if (ds.side) { syncPanel(); S.side = !S.side; render(); return; }
+  if (ds.card) { syncPanel(); S.fresh = null; S.panel = { src: S.thread, mode: 'view', resvId: Number(ds.card) }; render(); return; }
+  if (ds.tr) { S.tbox[ds.tr] = !S.tbox[ds.tr]; render(); return; }
+  if (ds.ex && P && P.mode === 'paste') { P.raw = EX[ds.ex]; P.err = ''; render(); return; }
+  if (ds.cp) {
+    var txt = b.closest('.mx-msg').querySelector('.mx-bub').textContent, old = '원문 복사';
+    var done = function (ok) {
+      if (!ok) { toast('이 화면에서는 복사가 막혀 있습니다. 말풍선 글을 끌어서 선택해 복사하거나, 붙여넣기 화면에서 말풍선의 [예약 등록]을 누르세요.'); syncPanel(); render(); return; }
+      b.textContent = '복사됨'; setTimeout(function () { if (b.isConnected) b.textContent = old; }, 1400);
+    };
+    var fallback = function () { var ok = false, ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (err) { ok = false; } ta.remove(); done(ok); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done(true); }, fallback); else fallback(); } catch (err) { fallback(); }
+    return;
+  }
+  if (ds.reg != null) { syncPanel(); pressReg(Number(ds.reg)); render(); return; }
+  if (ds.st) { syncPanel(); S.fresh = null; pressStatus(byId(Number(ds.rid)), ds.st); render(); return; }
+  if (ds.stok) { syncPanel(); confirmAt(byId(Number(ds.stok))); render(); return; }
+  if (ds.stno) { var un = cu(Number(ds.stno)); un.conf = false; un.err = ''; render(); return; }
+  if (ds.stedit) { syncPanel(); var oe = byId(Number(ds.stedit)), ue = cu(oe.id); ue.conf = true; ue.err = ''; ue.val = oe.confirmedAt || ''; render(); return; }
+  if (ds.itadd) { syncPanel(); var nm = ($('#it-add') || {}).value || '', mm = nm.trim() && menuFor(nm.trim(), ctxYm()); if (!mm) { P.err = nm.trim() ? '가격표에 "' + nm.trim() + '"이 없습니다. 목록에서 고르거나 직접 항목을 쓰세요.' : '넣을 시술을 고르세요.'; render(); return; } P.err = ''; var ex = P.items.filter(function (x) { return x.name === mm.name && !x.manual; })[0]; if (ex) ex.qty++; else P.items.push(itemOf(mm)); render(); return; }
+  if (ds.itman) { syncPanel(); P.items.push({ name: '직접 입력', unit: 0, qty: 1, manual: true }); render(); return; }
+  if (ds.itmatch) { syncPanel(); var src = P.mode === 'edit' ? o.concerns : P.data.concerns, found = matchMenus(src, ctxYm()); P.items = found; render(); return; }
+  if (ds.itdel != null) { syncPanel(); P.items.splice(Number(ds.itdel), 1); render(); return; }
+  if (ds.act) {
+    syncPanel();
+    if (ds.act === 'back') { if (P.mode === 'edit') { P.mode = 'view'; P.err = ''; } else S.panel = null; }
+    else if (ds.act === 'cancelForm') S.panel = null;
+    else if (ds.act === 'retry') { if (S.server === 'down') toast('아직 서버에 연결되지 않습니다.'); }
+    else if (ds.act === 'webAll') toast('웹 예약 관리가 새 탭으로 열립니다(목업에서는 생략).');
+    else if (ds.act === 'reparse') startRead(P.raw, readKind(P));
+    else if (ds.act === 'paste') { S.fresh = null; S.panel = { src: S.thread, mode: 'paste', raw: '', err: '', from: 'paste' }; }
+    else if (ds.act === 'pasteRead') { if (!P.raw.trim()) P.err = '읽을 글을 붙여 넣으세요.'; else startRead(P.raw, 'paste'); }
+    else if (ds.act === 'appendRead') startRead(P.raw.replace(/\s+$/, '') + '\n' + P.pending, readKind(P));
+    else if (ds.act === 'replaceRead') startRead(P.pending, 'bubble');
+    else if (ds.act === 'dropPending') delete P.pending;
+    else if (ds.act === 'save') { P.err = ''; saveNew(); }
+    else if (ds.act === 'edit') { P.mode = 'edit'; P.err = ''; P.items = JSON.parse(JSON.stringify(o.items || [])); }
+    else if (ds.act === 'editCancel') { P.mode = 'view'; P.err = ''; }
+    else if (ds.act === 'editSave') {
+      if (S.server === 'down') P.err = '서버에 연결하지 못했습니다.';
+      else { var its = P.items.filter(function (x) { return x.qty > 0; }), was = o.revenue; o.items = its; o.revenue = amountOf(its); tick(); wire('시술·금액 수정', esc(o.name) + ': ' + (was == null ? '미입력' : won(was)) + ' → ' + (o.revenue == null ? '미입력' : won(o.revenue)) + ' (시술 ' + its.length + '개, 수신함에서)', 'sent', '변경 기록에 남음'); S.lastOk = clock(); P.mode = 'view'; P.err = ''; toast('시술·금액을 저장했습니다.' + (o.status === '확정' || o.status === '방문완료' ? ' 예약 관리의 매출에 바로 반영됩니다.' : ' 검토중이라 아직 매출에는 넣지 않습니다.')); }
+    }
+    else if (ds.act === 'web') toast('웹 예약 관리에서 이 예약이 새 탭으로 열립니다(목업에서는 생략).');
+    render(); return;
+  }
+});
+document.addEventListener('input', function (e) {
+  var el = e.target, P = S.panel;
+  if (el.id === 'hl') { S.hl = el.checked; render(); return; }
+  if (P && el.dataset && el.dataset.pf && P.data) { P.data[el.dataset.pf] = el.value; if (P.data.flags[el.dataset.pf] && el.dataset.pf === 'channel') delete P.data.flags.channel; }
+});
+document.addEventListener('change', function (e) {
+  var el = e.target, P = S.panel; if (!P || !el.dataset) return;
+  if (el.dataset.itf) {
+    var x = P.items[Number(el.dataset.i)], f = el.dataset.itf; if (!x) return;
+    if (f === 'name') x.name = el.value; else { var v = num(el.value); if (v != null && (f !== 'qty' || v >= 1)) x[f] = v; }
+    syncPanel(); render(); return;
+  }
+  // 예약일의 달이 바뀌면 이벤트 가격이 달라질 수 있어 다시 그린다
+  if (el.dataset.pf === 'p1' || el.dataset.pf === 'confirmedAt' || el.dataset.pf === 'channel') { syncPanel(); render(); }
+});
+
+render();
+// 시험용
+window.__mock = { S: S, render: render };
+})();
+</script>
+</body>
+</html>

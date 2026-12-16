@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>인입·예약·매출 목업</title>
+<meta name="claude:search" content="클리닉 상담 인입, 예약, 매출을 보는 관리 화면의 인터랙티브 목업. 분석, 예약 관리, 가격표, 수신함(익스텐션) 네 화면을 오가며 예시 데이터로 상태 변경과 금액 입력을 해 본다. 분석은 기간과 일별·주별, 등록일·방문일 기준을 고르고 전기 대비 증감, 요일·시간대별 인입, 단계별 인원(확정 시점에 매출 발생), 국적·시술·채널·성별·연령별 표를 본다. 예약 관리는 매출과 객단가, 예약 현황, 응대 지연 예약을 보고 20건씩 나눈 목록에서 예약을 고르며 폼을 붙여 넣어 등록한다. 한국어 업무용 화면이다.">
+<style>
+/* 레이아웃: 위쪽 고정 머리줄 + 화면 3개(분석 / 예약 관리 / 수신함). 숫자는 모두 한 상태(state)에서 계산한다. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --ink: #16191d; --muted: #5d6570;
+  --line: #e2e5ea; --axis: #c2c7cf; --accent: #1f5fbf; --accent-ink: #ffffff; --accent-wash: #e8f0fc;
+  --ig: #257de0; --wa: #f47230; --unnamed: #c2c7cf; --rev: #00b894; --funnel: #6a4ce2; --lowdet: #f3e9d2;
+  --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d;
+  --good-bg: #e3f6e6; --warn-bg: #fdf1d0; --serious-bg: #fde6da; --info-bg: #e3eefc; --neutral-bg: #eceef1;
+  --good-ink: #0b7a1e; --crit-ink: #c22f30;
+  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0f12; --surface: #191b1f; --surface-2: #22252a; --ink: #eef0f3; --muted: #9aa1ab;
+    --line: #2e3238; --axis: #474c55; --accent: #5b9bf0; --accent-ink: #0d0f12; --accent-wash: #1d2a3e;
+    --ig: #338ced; --wa: #e76624; --unnamed: #474c55; --rev: #00a888; --funnel: #9887ef; --lowdet: #3a3222;
+    --good-bg: #16331b; --warn-bg: #3b3013; --serious-bg: #40261a; --info-bg: #1b2c45; --neutral-bg: #2a2d33;
+  --good-ink: #5fd472; --crit-ink: #ff8585;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0f12; --surface: #191b1f; --surface-2: #22252a; --ink: #eef0f3; --muted: #9aa1ab;
+  --line: #2e3238; --axis: #474c55; --accent: #5b9bf0; --accent-ink: #0d0f12; --accent-wash: #1d2a3e;
+  --ig: #338ced; --wa: #e76624; --unnamed: #474c55; --rev: #00a888; --funnel: #9887ef; --lowdet: #3a3222;
+  --good-bg: #16331b; --warn-bg: #3b3013; --serious-bg: #40261a; --info-bg: #1b2c45; --neutral-bg: #2a2d33;
+  --good-ink: #5fd472; --crit-ink: #ff8585;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+.num { font-variant-numeric: tabular-nums; }
+html { accent-color: var(--accent); scrollbar-color: var(--axis) transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+input, textarea { caret-color: var(--accent); }
+.btn, .seg button, .tabs a, .stabs button, .titem, .inp, button.note, .pager button { transition: background-color .15s, color .15s, border-color .15s; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.top { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.brand { font-weight: 700; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.tag { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--warn-bg); color: var(--ink); border: 1px solid var(--line); }
+.tabs { display: flex; gap: 2px; background: var(--surface-2); padding: 3px; border-radius: 8px; }
+.tabs a { padding: 6px 14px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 600; }
+.tabs a:hover { color: var(--ink); }
+.tabs a.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.clock { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.clock b { font-variant-numeric: tabular-nums; }
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 6px; font-weight: 600; }
+.btn:hover { background: var(--surface-2); }
+.btn.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.pri:hover { filter: brightness(1.08); background: var(--accent); }
+.btn.sm { padding: 3px 9px; font-size: 12.5px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 60px; }
+.view { display: none; flex-direction: column; gap: 16px; }
+.view.on { display: flex; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.card h2 { font-size: 15px; }
+.card .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: transparent; padding: 6px 12px; font-weight: 600; color: var(--muted); border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg { flex-wrap: wrap; max-width: 100%; }
+.filters select.inp, .drange .inp { width: auto; }
+.drange { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.seg button:hover { background: var(--surface-2); color: var(--ink); }
+.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: var(--accent-wash); color: var(--ink); }
+.flabel { font-size: 12.5px; color: var(--muted); margin-right: 6px; font-weight: 600; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+.tgroups { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3.4fr); gap: 12px; }
+@media (max-width: 1180px) { .tgroups { grid-template-columns: minmax(0, 1fr); } }
+.tgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tgroup .tiles { flex: 1; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.tgroup .tiles.two { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.card .sub, .tile .n, .tgh { word-break: keep-all; }
+.tgh { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.tgh b { color: var(--ink); font-size: 12.5px; }
+.bpill { display: inline-block; vertical-align: 1px; font-size: 11.5px; font-weight: 600; line-height: 1.5; padding: 0 8px; border-radius: 999px; background: var(--accent-wash); color: var(--ink); white-space: nowrap; }
+.bpill.fixed { background: var(--neutral-bg); color: var(--muted); }
+.tgroup.follow .tile { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+th .thb { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.tile .l { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.tile .v { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 22px; font-weight: 700; line-height: 1.25; margin-top: 2px; }
+.tile .v small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.tile .n { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.notes { display: flex; flex-wrap: wrap; gap: 8px; }
+.note { font-size: 12.5px; padding: 5px 10px; border-radius: 6px; background: var(--neutral-bg); display: inline-flex; gap: 6px; align-items: center; }
+.note.w { background: var(--warn-bg); }
+.note b { font-variant-numeric: tabular-nums; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin: 8px 0 4px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.chart { width: 100%; }
+.chart svg { display: block; width: 100%; }
+.chart text { fill: var(--muted); font-size: 11.5px; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.chart text.vl { fill: var(--ink); font-weight: 600; }
+.chart text.x2 { font-size: 10.5px; }
+.chead { display: flex; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; align-items: flex-start; }
+.chead .ctl { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.rsum { font-size: 13px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.rsum b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.revbody { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; margin-top: 8px; }
+@media (max-width: 960px) { .revbody { grid-template-columns: minmax(0, 1fr); } }
+.amts { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.amts table { font-size: 12.5px; }
+.amts th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.amts td, .amts th { padding: 6px 9px; }
+.amts .part { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
+.amts .rg { display: block; font-size: 11.5px; color: var(--muted); }
+.amts tr.zero td { color: var(--muted); }
+.tip { position: fixed; z-index: 50; pointer-events: none; background: var(--ink); color: var(--bg); padding: 8px 10px; border-radius: 6px; font-size: 12.5px; line-height: 1.5; max-width: 260px; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.tip b { font-variant-numeric: tabular-nums; }
+.tip .tt { font-weight: 700; margin-bottom: 2px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+.funnel { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.frow { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; align-items: center; }
+.frow .fl { font-size: 12.5px; font-weight: 600; }
+.fbar-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fbar { height: 22px; background: var(--funnel); border-radius: 0 4px 4px 0; min-width: 2px; }
+.fval { font-size: 12.5px; white-space: nowrap; }
+.fval span { color: var(--muted); margin-left: 4px; }
+.explain { font-size: 12.5px; color: var(--muted); background: var(--surface-2); border-radius: 6px; padding: 8px 10px; margin-top: 12px; }
+
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+.minibar { display: inline-block; height: 8px; background: var(--rev); border-radius: 0 3px 3px 0; vertical-align: middle; margin-right: 6px; }
+details > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--neutral-bg); }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.pill.s-review { background: var(--warn-bg); } .pill.s-review::before { background: var(--warn); }
+.pill.s-confirmed { background: var(--info-bg); } .pill.s-confirmed::before { background: var(--ig); }
+.pill.s-visited { background: var(--good-bg); } .pill.s-visited::before { background: var(--good); }
+.pill.s-cancel::before { background: var(--muted); }
+.pill.s-norev { background: var(--serious-bg); } .pill.s-norev::before { background: var(--serious); }
+.pill.s-ev { background: var(--info-bg); font-size: 11.5px; padding: 0 7px; } .pill.s-ev::before { display: none; }
+/* 시술 목록 */
+.items { display: flex; flex-direction: column; gap: 4px; }
+.itrow { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px 92px 26px; gap: 4px; align-items: center; font-size: 12.5px; }
+.itrow.ro { grid-template-columns: minmax(0, 1fr) auto 96px; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.itrow.hd { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.itrow .inp { padding: 4px 6px; font-size: 12.5px; }
+.itrow .btn.sm { padding: 2px 0; }
+.r { text-align: right; }
+.ittotal { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; padding-top: 4px; }
+.ittotal b { font-size: 15px; }
+.addrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.addrow .inp { flex: 1 1 160px; width: auto; }
+/* 가격표 */
+.madd { display: grid; grid-template-columns: minmax(0, 1.3fr) 130px minmax(0, 1.6fr) 170px auto; gap: 8px; margin-top: 8px; }
+@media (max-width: 800px) { .madd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.mtable td { padding: 4px 6px; }
+.mtable .inp { padding: 4px 7px; }
+.mtable td:nth-child(2) { width: 130px; } .mtable td:nth-child(4) { width: 170px; } .mtable td:nth-child(5) { width: 60px; }
+.chan { font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.chan::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--ig); }
+.chan.wa::before { background: var(--wa); }
+
+.resv { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .resv { grid-template-columns: minmax(0, 1fr); } }
+.stabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.stabs button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-weight: 600; color: var(--muted); }
+.stabs button:hover { border-color: var(--axis); color: var(--ink); }
+.stabs button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.stabs button b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+tr.row { cursor: pointer; }
+tr.row:hover td { background: var(--surface-2); }
+tr.row.sel td { background: var(--accent-wash); }
+.inp { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 6px 9px; width: 100%; min-width: 0; }
+textarea.inp { resize: vertical; min-height: 64px; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.wpanel { display: flex; flex-direction: column; gap: 12px; }
+.form .full { grid-column: 1 / -1; }
+.fld label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.flag { font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--warn-bg); color: var(--ink); }
+.fld .why { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.err { color: var(--crit); font-size: 12.5px; font-weight: 600; }
+.hist { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow: auto; }
+.sect { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.sect h3 { font-size: 13px; }
+.empty { color: var(--muted); padding: 30px 10px; text-align: center; }
+
+.inbox { display: grid; grid-template-columns: 230px minmax(0, 1fr) 380px; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); min-height: 620px; }
+@media (max-width: 1050px) { .inbox { grid-template-columns: 200px minmax(0, 1fr); } .inbox .panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 640px) { .inbox { grid-template-columns: minmax(0, 1fr); } }
+.tlist { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+.tlist .ctabs { display: flex; border-bottom: 1px solid var(--line); }
+.tlist .ctabs button { flex: 1; border: 0; background: transparent; padding: 10px 4px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
+.tlist .ctabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.titem { padding: 10px 12px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.titem:hover { background: var(--surface-2); }
+.titem.on, .titem.on:hover { background: var(--accent-wash); }
+.titem .nm { font-weight: 600; }
+.titem .pv { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat { display: flex; flex-direction: column; min-width: 0; }
+.chat-h { padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 700; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.msgs { padding: 14px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 82%; display: flex; flex-direction: column; gap: 3px; }
+.msg.me { align-self: flex-end; align-items: flex-end; }
+.bubble { background: var(--surface-2); border-radius: 12px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.msg.me .bubble { background: var(--accent-wash); }
+.arow { display: flex; gap: 10px; font-size: 12.5px; align-items: center; }
+.arow .old { color: var(--muted); }
+.arow button { border: 0; background: transparent; padding: 0; font-weight: 700; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.panel { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; background: var(--surface); }
+.panel h3 { font-size: 14px; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp .7s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes sp { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.hint { font-size: 12.5px; color: var(--muted); }
+.banner { font-size: 12.5px; padding: 8px 10px; border-radius: 6px; background: var(--info-bg); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-weight: 600; z-index: 60; display: none; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+.toast button { margin-left: 12px; border: 0; background: transparent; color: inherit; text-decoration: underline; font-weight: 700; }
+
+/* 전기 대비 증감 */
+.tile .vn { white-space: nowrap; }
+.dl { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.dl.up { color: var(--good-ink); } .dl.down { color: var(--crit-ink); } .dl.flat { color: var(--muted); }
+/* 요일·시간대 인입: 한 색의 옅고 진함으로 건수를 나타낸다 */
+.heatwrap { overflow-x: auto; margin-top: 10px; }
+.heat { display: grid; grid-template-columns: 30px repeat(24, minmax(20px, 1fr)) 118px; gap: 2px; min-width: 720px; font-size: 11.5px; align-items: center; }
+.heat .hh { color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.heat .hd { font-weight: 600; font-size: 12.5px; }
+.heat .hc { height: 22px; border-radius: 3px; background: var(--surface-2); }
+.heat .hc.pk { outline: 2px solid var(--ink); outline-offset: -2px; }
+.heat .ht { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.heat .ht b { color: var(--ink); }
+.heatleg { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
+.heatleg i { display: inline-block; width: 18px; height: 10px; border-radius: 2px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; margin-top: 10px; }
+.facts span { color: var(--muted); } .facts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* 예약 상태 구성 막대 */
+.mix { display: flex; height: 14px; gap: 2px; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+.mix i { display: block; min-width: 3px; }
+.mixleg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; margin-top: 8px; }
+.mixleg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.mixleg b { font-variant-numeric: tabular-nums; } .mixleg em { font-style: normal; color: var(--muted); margin-left: 3px; font-variant-numeric: tabular-nums; }
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 20px; margin-top: 12px; }
+.kv .k { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.kv .kvv { font-size: 18px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.kv .kvv small { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.kv .kn { font-size: 11.5px; color: var(--muted); word-break: keep-all; }
+.card .sect:first-of-type { margin-top: 12px; }
+tr.subh td { font-size: 11.5px; font-weight: 700; color: var(--muted); background: var(--surface-2); padding-top: 4px; padding-bottom: 4px; }
+tr.total td { font-weight: 700; border-top: 1px solid var(--axis); border-bottom: 0; }
+td.share { color: var(--muted); }
+td.neg { color: var(--crit-ink); }
+/* 예약 관리: 요약 줄, 응대 지연, 목록 쪽 이동 */
+.rtop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
+@media (max-width: 980px) { .rtop { grid-template-columns: minmax(0, 1fr); } }
+.tile.wide .mix { margin-top: 6px; }
+button.note { border: 0; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+button.note:hover { text-decoration-color: var(--ink); }
+.age { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.age.late { color: var(--ink); background: var(--warn-bg); padding: 0 6px; border-radius: 4px; font-weight: 600; }
+.tgroup > .tile.wide { flex: 1; }
+td .subt { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; }
+#detail { scroll-margin-top: 120px; }
+#rlist { scroll-margin-top: 76px; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 10px 2px; }
+.pager .pinfo { font-size: 12.5px; color: var(--muted); }
+.pager .pinfo b { color: var(--ink); }
+.pager nav { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.pager button { min-width: 30px; height: 30px; padding: 0 9px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pager button:hover:not(:disabled):not([aria-current]) { border-color: var(--axis); background: var(--surface-2); }
+.pager button[aria-current="page"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pager button:disabled { color: var(--axis); cursor: default; }
+.pager .gap { color: var(--muted); padding: 0 2px; }
+.funnel.wide { max-width: 860px; }
+@media (min-width: 1001px) { #detail { position: sticky; top: 70px; max-height: calc(100vh - 86px); overflow: auto; } }
+</style>
+</head>
+<body>
+<div class="top"><div class="top-in">
+  <div class="brand">인입·예약·매출 <span class="tag">목업 · 예시 데이터</span></div>
+  <nav class="tabs" aria-label="화면">
+    <a href="#analytics" data-tab="analytics">분석</a>
+    <a href="#reservations" data-tab="reservations">예약 관리</a>
+    <a href="#prices" data-tab="prices">가격표</a>
+    <a href="#inbox" data-tab="inbox">수신함 (익스텐션)</a>
+  </nav>
+  <div class="clock">
+    <span>오늘 <b id="today"></b></span>
+    <button class="btn sm" id="nextDay" title="자정이 지난 것으로 치고, 방문일이 지난 확정 예약을 방문완료로 바꿉니다">하루 넘기기</button>
+    <button class="btn sm" id="reset">처음 상태로</button>
+  </div>
+</div></div>
+
+<main>
+  <section class="view" id="v-analytics"></section>
+  <section class="view" id="v-reservations"></section>
+  <section class="view" id="v-prices"></section>
+  <section class="view" id="v-inbox"></section>
+</main>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+'use strict';
+// ---------- 공통 ----------
+var $ = function (s, r) { return (r || document).querySelector(s); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function dAdd(d, n) { var t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+function dDiff(a, b) { return Math.round((new Date(a + 'T00:00:00Z') - new Date(b + 'T00:00:00Z')) / 864e5); }
+function md(d) { return Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)); }
+function dow(d) { return new Date(d + 'T00:00:00Z').getUTCDay(); }
+function n0(n) { return Math.round(n).toLocaleString('ko-KR'); }
+function won(n) { return n0(n) + '원'; }
+function pct(a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '-'; }
+function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+var ST = { review: '검토중', confirmed: '확정', visited: '방문완료', cancel: '취소' };
+var ST_CLASS = { '검토중': 's-review', '확정': 's-confirmed', '방문완료': 's-visited', '취소': 's-cancel' };
+var CH = { ig: '인스타그램', wa: '왓츠앱' };
+var SOURCES = ['Instagram', 'Google', '지인', 'TikTok', 'YouTube', '기타', '모름'];
+var START_TODAY = '2026-12-15';
+var S; // 전체 상태
+var UI = { period: '30', channel: 'all', basis: 'reg', runit: 'day', week: null, from: null, to: null, rperiod: 'month', rbasis: 'resv', rweek: null, rfrom: null, rto: null, mym: 'all', mq: '', ed: null, funnel: 'current', bd: 'nat', rpage: 1, rsig: '', rjump: false, stab: '전체', q: '', rch: 'all', sel: null, ichan: 'ig', thread: 't1', panel: null, err: '' };
+
+// ---------- 예시 데이터 ----------
+// ---------- 가격표 ----------
+// 행: 시술명, 가격(원), 찾는 말(쉼표로 나눔), 적용 월(비우면 공통, 'YYYY-MM'이면 그 달 이벤트 가격)
+function seedMenus(today) {
+  var ym = today.slice(0, 7), rows = [
+    ['피코토닝 1회', 150000, 'pico toning, pico laser, pico, 피코'], ['레이저토닝 1회', 100000, 'laser toning, 레이저토닝'],
+    ['여드름 흉터 프락셀', 350000, 'acne scar, fraxel, 흉터'], ['리쥬란 힐러 2cc', 390000, 'rejuran, skin booster, 리쥬란'],
+    ['보톡스 사각턱', 120000, 'botox, jawline, 보톡스'], ['필러 1cc', 300000, 'filler, 필러'],
+    ['울쎄라 300샷', 1900000, 'ulthera, lifting, 울쎄라'], ['슈링크 300샷', 390000, 'shrink, 슈링크'],
+    ['기미 토닝 5회 패키지', 650000, 'melasma, pigmentation, 기미'], ['아쿠아필', 80000, 'aqua peel, pores, texture, 아쿠아필'],
+    ['피코토닝 1회', 120000, '', ym], ['리쥬란 힐러 2cc', 330000, '', ym]];
+  return rows.map(function (r, i) { return { id: i + 1, name: r[0], price: r[1], kw: r[2], ym: r[3] || '' }; });
+}
+// 같은 이름의 행 중 그 달 이벤트 행이 있으면 그것을, 없으면 공통 행을 쓴다(둘 다 넣지 않는다). 둘 다 없으면(다른 달 이벤트만 있으면) 넣지 않는다.
+function menuFor(name, ym, menus) {
+  var ms = (menus || S.menus).filter(function (m) { return m.name === name; });
+  return ms.filter(function (m) { return m.ym && m.ym === ym; })[0] || ms.filter(function (m) { return !m.ym; })[0] || null;
+}
+function itemOf(m) { return { name: m.name, unit: m.price, qty: 1, ym: m.ym || '' }; }
+// 희망 시술 글에 시술명이나 찾는 말이 들어 있으면 그 시술을 넣는다. 고객 폼은 원문(주로 영어)이라 찾는 말에 영어 표현을 적는다.
+// 찾는 말은 같은 이름의 행끼리 함께 쓴다(이벤트 행은 비워 두면 공통 행의 찾는 말로 찾힌다).
+function matchMenus(text, ym, menus) {
+  var ms = menus || S.menus, t = String(text || '').toLowerCase(), seen = {}, out = [];
+  ms.forEach(function (m) {
+    if (seen[m.name]) return; seen[m.name] = true;
+    var keys = [m.name]; ms.forEach(function (x) { if (x.name === m.name) keys = keys.concat(String(x.kw || '').split(',')); });
+    keys = keys.map(function (k) { return k.trim().toLowerCase(); }).filter(Boolean);
+    var u = keys.some(function (k) { return t.indexOf(k) >= 0; }) && menuFor(m.name, ym, ms);
+    if (u) out.push(itemOf(u));
+  });
+  return out;
+}
+function itemsTotal(its) { return (its || []).reduce(function (s, x) { return s + (Number(x.unit) || 0) * (Number(x.qty) || 0); }, 0); }
+function amountOf(its) { return its && its.length ? itemsTotal(its) : null; }
+
+function zero24() { var a = []; for (var i = 0; i < 24; i++) a.push(0); return a; }
+function seed() {
+  var r = rng(20261215), today = START_TODAY, days = {}, resv = [], id = 1;
+  var FN = ['SARAH', 'EMMA', 'OLIVIA', 'MIA', 'CHLOE', 'ANNA', 'LINH', 'YUKI', 'MEI', 'SOFIA', 'ISABELLA', 'NOAH', 'LIAM', 'DANIEL', 'AISHA', 'FATIMA', 'HANNAH', 'JULIA', 'NINA', 'GRACE', 'AMELIA', 'ZOE', 'LAURA', 'MARIA', 'ELENA', 'KEVIN', 'RYAN', 'THAO', 'SIRI', 'PRIYA'];
+  var LN = ['JOHNSON', 'NGUYEN', 'TANAKA', 'WANG', 'GARCIA', 'MULLER', 'SMITH', 'KHAN', 'LEE', 'BROWN', 'DUBOIS', 'ROSSI', 'SILVA', 'IVANOVA', 'CHEN', 'TRAN', 'ALI', 'MARTIN', 'WILSON', 'SUZUKI', 'PATEL', 'LOPEZ', 'KIM', 'TAYLOR'];
+  var NAT = ['USA', 'Vietnam', 'Japan', 'China', 'Singapore', 'Germany', 'UK', 'UAE', 'Australia', 'Thailand', 'France', 'Canada'];
+  var CON = ['Acne scars, laser toning', 'Pigmentation, pico laser', 'Botox for jawline', 'Skin booster (Rejuran)', 'Pores and texture', 'Filler consultation', 'Lifting (Ulthera)', 'Melasma treatment'];
+  var SRCW = [0.44, 0.2, 0.16, 0.08, 0.05, 0.04, 0.03];
+  function pick(a) { return a[Math.floor(r() * a.length)]; }
+  function wsrc() { var x = r(), c = 0; for (var i = 0; i < SRCW.length; i++) { c += SRCW[i]; if (x < c) return SOURCES[i]; } return '모름'; }
+  for (var i = -59; i <= 0; i++) {
+    var d = dAdd(today, i), wk = dow(d), wkf = (wk === 0 || wk === 6) ? 0.7 : 1, trend = 1 + (i + 59) / 59 * 0.35;
+    var low = (i === -41 || i === -40 || i === -17 || i === -6);
+    var ig = Math.round((9 + r() * 8) * wkf * trend), wa = Math.round((5 + r() * 6) * wkf * trend);
+    var hours = low ? Math.round(r() * 3) : Math.round(9 + r() * 5);
+    var igU = Math.round(r() * 2), waU = Math.round(r() * 3);
+    if (low) { igU += Math.round(ig * 0.6); waU += Math.round(wa * 0.6); ig = Math.round(ig * 0.25); wa = Math.round(wa * 0.25); }
+    if (i === 0) { ig = Math.round(ig * 0.6); wa = Math.round(wa * 0.6); hours = 10; }
+    days[d] = { ig: ig, wa: wa, igU: igU, waU: waU, hours: hours };
+    var n = Math.round((ig + wa) * 0.13 + r() * 0.9);
+    for (var k = 0; k < n; k++) {
+      var ch = r() < ig / (ig + wa + 0.01) ? 'ig' : 'wa';
+      var visit = dAdd(d, 3 + Math.floor(r() * 12)), hh = 10 + Math.floor(r() * 9);
+      var o = { id: id++, name: pick(FN) + ' ' + pick(LN), nat: pick(NAT), dob: (1975 + Math.floor(r() * 30)) + '-' + ('0' + (1 + Math.floor(r() * 12))).slice(-2) + '-' + ('0' + (1 + Math.floor(r() * 28))).slice(-2),
+        phone: '+' + (1 + Math.floor(r() * 90)) + ' ' + (100 + Math.floor(r() * 900)) + ' ' + (1000000 + Math.floor(r() * 8999999)), gender: r() < 0.82 ? '여' : '남', consult: r() < 0.7 ? '예' : '아니오', interp: r() < 0.35 ? '예' : '아니오',
+        concerns: pick(CON), source: wsrc(), channel: ch, threadId: null, regDate: d, p1: visit + 'T' + ('0' + hh).slice(-2) + ':00', p2: '', p3: '', confirmedAt: '', visitDate: '', revenue: null, cancelReason: '', memo: '', raw: '(예시 데이터: 폼 원문 생략)', hist: [], everConfirmed: false, everVisited: false, status: '검토중' };
+      var x = r();
+      if (visit < today) {
+        if (x < 0.72) { o.status = '방문완료'; o.confirmedAt = visit + 'T' + hh + ':00'; o.visitDate = visit; o.everConfirmed = o.everVisited = true; var y = r(); o.revenue = y < 0.12 ? null : y < 0.16 ? 0 : Math.round((150000 + Math.pow(r(), 2) * 1300000) / 10000) * 10000; }
+        else if (x < 0.84) { o.status = '취소'; o.cancelReason = '노쇼'; o.confirmedAt = visit + 'T' + hh + ':00'; o.visitDate = visit; o.everConfirmed = o.everVisited = true; }
+        else if (x < 0.94) { o.status = '취소'; o.cancelReason = '고객 요청'; o.everConfirmed = r() < 0.5; if (o.everConfirmed) o.confirmedAt = visit + 'T' + hh + ':00'; }
+        else { o.status = '검토중'; }
+      } else {
+        if (x < 0.6) { o.status = '확정'; o.confirmedAt = visit + 'T' + hh + ':00'; o.visitDate = visit; o.everConfirmed = true; }
+        else if (x < 0.87) { o.status = '검토중'; }
+        else { o.status = '취소'; o.cancelReason = '일정 불가'; }
+      }
+      o.hist.push(d + ' 등록 (검토중)');
+      resv.push(o);
+    }
+  }
+  // 시간대별 인입(문의를 처음 감지한 시각의 시). 분석 숫자가 바뀌지 않도록 다른 난수(r3)를 쓴다.
+  // 해외 고객이 많아 한국 시간으로 낮과 늦은 밤에 몰리는 모양을 흉내 낸다.
+  var r3 = rng(909), HW = [1.4, 1, 0.6, 0.4, 0.3, 0.3, 0.5, 0.9, 1.6, 2.6, 3.4, 3.6, 3, 3.2, 3.4, 3, 2.6, 2.4, 2.6, 3, 3.2, 3, 2.6, 2], HT = HW.reduce(function (a, b) { return a + b; }, 0);
+  function spread(n) { var a = zero24(); for (var q = 0; q < n; q++) { var x = r3() * HT, c = 0; for (var hh2 = 0; hh2 < 24; hh2++) { c += HW[hh2]; if (x < c) { a[hh2]++; break; } } } return a; }
+  Object.keys(days).sort().forEach(function (d) { days[d].hig = spread(days[d].ig); days[d].hwa = spread(days[d].wa); });
+  // 가격표(예시)와 예약별 시술 목록. 분석 숫자가 바뀌지 않도록 다른 난수(r2)를 쓰고, 방문완료의 금액은 그대로 둔다.
+  var menus = seedMenus(today), r2 = rng(4242);
+  resv.forEach(function (o) {
+    var its = matchMenus(o.concerns, (resvDay(o) || o.regDate).slice(0, 7), menus);
+    its.forEach(function (x) { if (/토닝/.test(x.name) && r2() < 0.3) x.qty = 3; });
+    if (o.status === '방문완료') {
+      // 실제 결제는 견적과 다를 수 있다: 차이를 "현장 변경" 줄로 맞춘다. 금액이 없거나 0이면 시술 목록도 비운다.
+      if (o.revenue == null || o.revenue === 0) its = [];
+      else { var diff = o.revenue - itemsTotal(its); if (diff) its.push({ name: diff > 0 ? '현장 추가 시술' : '현장 할인', unit: diff, qty: 1, manual: true }); }
+      o.items = its;
+    } else if ((o.status === '확정' && r2() < 0.15) || (o.status === '검토중' && r2() < 0.25)) { o.items = []; o.revenue = null; }
+    else { o.items = its; o.revenue = its.length ? itemsTotal(its) : null; }
+  });
+  var threads = [
+    { id: 't1', channel: 'ig', name: 'sarah.jnsn', resvId: null, msgs: [
+      { from: 'them', text: 'Hi! I will be in Seoul next week and would like to book an appointment.' },
+      { from: 'me', text: 'Thank you for contacting us! Please fill out the form below.' },
+      { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): SARAH JOHNSON\n- Nationality: USA\n- Date of birth (YY/MM/DD): 95/03/14\n- Phone number (with country code, e.g. +1 234 567 8900): +1 415 555 0132\n- Gender (Female / Male): Female\n- Consultation Required (Yes/No): Yes\n- Interpreter Required (Yes/No): No\n- Skin concerns & treatments you are interested in: acne scars, pico laser\n- Preferred date & time (KST)\n1st choice: 12/22 14:00\n2nd choice: 12/23 11:00\n3rd choice: 12/24 16:30\n- How did you hear about us? (Instagram, Google, friend, etc.): Instagram' } ] },
+    { id: 't2', channel: 'wa', name: '+84 90 555 0178', resvId: null, msgs: [
+      { from: 'them', text: 'Hello, I want to make a reservation' },
+      { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): NGUYEN THI LINH\n- Nationality: Vietnam\n- Date of birth (YY/MM/DD): 05/06/98\n- Phone number (with country code, e.g. +1 234 567 8900): +84 90 555 0178\n- Gender (Female / Male): F\n- Consultation Required (Yes/No): yes please\n- Interpreter Required (Yes/No):\n- Skin concerns & treatments you are interested in: melasma, skin booster\n- Preferred date & time (KST)\n1st choice: Jan 2, 2pm\n2nd choice: 1/3 10:30\n3rd choice: anytime on the 4th10. How did you hear about us? (Instagram, Google, friend, etc.): my friend recommended' } ] },
+    { id: 't3', channel: 'ig', name: 'mei_travels', resvId: null, msgs: [
+      { from: 'them', text: 'How much is the pico laser for the full face? Do you have any promotion in December?' },
+      { from: 'me', text: 'Hello! Prices depend on the consultation. Would you like to book a visit?' } ] },
+    { id: 't4', channel: 'wa', name: 'Daniel M.', resvId: null, msgs: [
+      { from: 'them', text: 'Hi, sending my details in two messages.' },
+      { from: 'them', text: '[Appointment Request]\n- Full name (as shown on passport): DANIEL MULLER\n- Nationality: Germany\n- Date of birth (YY/MM/DD): 88/11/02\n- Phone number: +49 151 555 0199\n- Gender (Female / Male): Male' },
+      { from: 'them', text: '- Consultation Required (Yes/No): Yes\n- Interpreter Required (Yes/No): Yes\n- Skin concerns & treatments you are interested in: botox, jawline\n1st choice: 12/19 13:00\n2nd choice: 12/20 13:00\n3rd choice:\n- How did you hear about us?: Google' } ] }
+  ];
+  // t3 고객은 이미 예약이 있는 대화로 둔다
+  var ex = resv.filter(function (o) { return o.status === '확정' && o.channel === 'ig'; })[0];
+  if (ex) { ex.threadId = 't3'; ex.name = 'WANG MEI'; threads[2].resvId = ex.id; }
+  return { today: today, days: days, resv: resv, nextId: id, threads: threads, seenToday: { ig: {}, wa: {} }, menus: menus, nextMenuId: menus.length + 1 };
+}
+
+// ---------- 계산 ----------
+function firstDay() { return Object.keys(S.days).sort()[0]; }
+// 기간 계산. 분석은 오늘까지만 본다. 예약 관리의 예약일 기준(future)은 앞으로 잡힌 예약까지 본다.
+function monthEnd(d) { var y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)); return dAdd((m === 12 ? (y + 1) + '-01' : y + '-' + ('0' + (m + 1)).slice(-2)) + '-01', -1); }
+// 앞으로 볼 수 있는 끝 날짜: 가장 늦은 예약일과 이번 달 말일 중 늦은 날
+function lastResvDay() { var mx = monthEnd(S.today); S.resv.forEach(function (o) { var d = resvDay(o); if (d > mx) mx = d; }); return mx; }
+function rangeOf(c) {
+  var max = c.future ? lastResvDay() : S.today, to = S.today, from;
+  if (c.period === 'month') { from = S.today.slice(0, 8) + '01'; if (c.future) to = monthEnd(S.today); }
+  else if (c.period === 'week') { var w = weekInfo(c.week && c.week <= max ? c.week : S.today); from = w.mon; to = c.future || w.sun < to ? w.sun : to; }
+  else if (c.period === 'custom') { from = c.from || dAdd(S.today, -13); to = c.to || S.today; }
+  else from = dAdd(S.today, -(Number(c.period) - 1));
+  var first = firstDay(); if (from < first) from = first; if (from > max) from = max; if (to > max) to = max; if (to < from) to = from;
+  return [from, to];
+}
+function periodRange() { return rangeOf({ period: UI.period, week: UI.week, from: UI.from, to: UI.to }); }
+// 예약일: 확정·방문한 날. 아직 확정 전이면 희망 1순위 날짜.
+function resvDay(o) { return o.visitDate || (o.confirmedAt || '').slice(0, 10) || (o.p1 || '').slice(0, 10); }
+function resvRange() { return rangeOf({ period: UI.rperiod, week: UI.rweek, from: UI.rfrom, to: UI.rto, future: UI.rbasis === 'resv' }); }
+function dayList(from, to) { var a = []; for (var d = from; d <= to; d = dAdd(d, 1)) a.push(d); return a; }
+function inRange(d, rg) { return d && d >= rg[0] && d <= rg[1]; }
+function chOk(c) { return UI.channel === 'all' || UI.channel === c; }
+// 한 기간·한 채널의 숫자. 전기 대비와 채널별 비교에서도 같은 계산을 쓴다.
+function calc(rg, ch) {
+  var chOk = function (c) { return ch === 'all' || ch === c; }, ds = dayList(rg[0], rg[1]);
+  var m = { rg: rg, ds: ds, ig: 0, wa: 0, igU: 0, waU: 0, lowDays: 0 };
+  ds.forEach(function (d) { var x = S.days[d] || { ig: 0, wa: 0, igU: 0, waU: 0, hours: 0 }; if (chOk('ig')) { m.ig += x.ig; m.igU += x.igU; } if (chOk('wa')) { m.wa += x.wa; m.waU += x.waU; } if (x.hours < 4) m.lowDays++; });
+  m.inbound = m.ig + m.wa; m.unnamed = m.igU + m.waU;
+  var R = S.resv.filter(function (o) { return chOk(o.channel); });
+  var reg = R.filter(function (o) { return inRange(o.regDate, rg); });
+  m.registered = reg.length;
+  // 실적(방문완료·매출·객단가)은 위쪽 기준을 따른다.
+  // 등록일: 이 기간에 등록한 예약 중 방문완료. 방문일: 이 기간에 방문한 예약(등록은 더 전일 수 있음).
+  // 인입 대비 매출 발생률과 단계별 인원은 인입과 같은 사람들을 세야 하므로 등록일로 고정한다.
+  // 매출 발생: 확정되면 매출이 생긴 것으로 본다. 지금 확정이거나 방문완료이고 금액이 있는 예약.
+  var vis = UI.basis === 'visit'
+    ? R.filter(function (o) { return o.status === '방문완료' && inRange(o.visitDate, rg); })
+    : reg.filter(function (o) { return o.status === '방문완료'; });
+  m.visited = vis.length;
+  m.revenue = vis.reduce(function (s, o) { return s + (o.revenue || 0); }, 0);
+  m.paying = vis.filter(function (o) { return o.revenue > 0; }).length;
+  m.noRev = vis.filter(function (o) { return o.revenue == null; }).length;
+  m.regPaying = reg.filter(function (o) { return (o.status === '확정' || o.status === '방문완료') && o.revenue > 0; }).length;
+  m.pending = reg.filter(function (o) { return o.status === '검토중' || o.status === '확정'; }).length;
+  m.vis = vis; m.reg = reg;
+  m.regRev = reg.reduce(function (s, o) { return s + (o.status === '방문완료' ? o.revenue || 0 : 0); }, 0);
+  var cur = UI.funnel === 'current';
+  // 세 번째 값은 비율의 분모가 되는 단계. 매출 발생과 방문완료는 서로 포함 관계가 아니라서 둘 다 확정에 견준다.
+  m.funnel = [
+    ['인입', m.inbound, -1],
+    ['예약 등록', reg.length, 0],
+    ['확정', reg.filter(function (o) { return cur ? (o.status === '확정' || o.status === '방문완료') : o.everConfirmed; }).length, 1],
+    ['매출 발생', m.regPaying, 2],
+    ['방문완료', reg.filter(function (o) { return cur ? o.status === '방문완료' : o.everVisited; }).length, 2]
+  ];
+  return m;
+}
+// 전기: 주차 선택은 지난주의 같은 요일들, 이번 달은 지난달의 같은 날짜 범위, 그 밖은 바로 앞의 같은 길이 기간.
+// 예시 데이터가 없는 날까지 걸치면 비교하지 않는다.
+function prevRange(rg, period) {
+  var from, to;
+  if (period === 'week') { from = dAdd(rg[0], -7); to = dAdd(rg[1], -7); }
+  else if (period === 'month') { var pe = dAdd(rg[0].slice(0, 8) + '01', -1), day = function (d) { var x = pe.slice(0, 8) + d.slice(8); return x > pe ? pe : x; }; from = day(rg[0]); to = day(rg[1]); }
+  else { var n = dDiff(rg[1], rg[0]) + 1; from = dAdd(rg[0], -n); to = dAdd(rg[0], -1); }
+  return from < firstDay() ? null : [from, to];
+}
+function metrics() {
+  var m = calc(periodRange(), UI.channel), p = prevRange(m.rg, UI.period); m.prev = p ? calc(p, UI.channel) : null;
+  // 전기가 데이터 시작 직후면 그때의 방문은 아직 쌓이는 중이라 실적(방문일 기준)을 비교하지 않는다
+  m.prevVisOk = !!p && dDiff(p[0], firstDay()) >= 14;
+  return m;
+}
+
+// 주차: ISO 8601(KS X ISO 8601)의 목요일 규칙을 달에 적용한다.
+// 한 주는 월요일~일요일. 두 달에 걸친 주는 목요일이 있는 달의 주다. 그 달 첫 목요일이 있는 주가 1주차.
+function weekInfo(d) {
+  var mon = dAdd(d, -((dow(d) + 6) % 7)), thu = dAdd(mon, 3), dd = Number(thu.slice(8, 10));
+  return { mon: mon, sun: dAdd(mon, 6), y: Number(thu.slice(0, 4)), m: Number(thu.slice(5, 7)), n: Math.floor((dd - 1) / 7) + 1, last: dAdd(thu, 7).slice(5, 7) !== thu.slice(5, 7) };
+}
+function weekName(w) { return (w.y !== Number(S.today.slice(0, 4)) ? w.y + '년 ' : '') + w.m + '월 ' + w.n + '주'; }
+var DOW = '일월화수목금토';
+function groupDays(ds, unit) {
+  var out = [], cur = null;
+  ds.forEach(function (d) {
+    var k = unit === 'week' ? weekInfo(d).mon : d;
+    if (!cur || cur.key !== k) { cur = { key: k, from: d, to: d, days: [] }; if (unit === 'week') cur.w = weekInfo(d); out.push(cur); }
+    cur.to = d; cur.days.push(d);
+  });
+  out.forEach(function (b) { if (b.w) { b.ongoing = b.to === S.today && b.w.sun > S.today; b.partial = b.from !== b.w.mon || b.to !== b.w.sun; } });
+  return out;
+}
+function revBuckets(ds, list, key, unit) {
+  var byDay = {};
+  list.forEach(function (o) { var k = key(o), b = byDay[k] || (byDay[k] = { rev: 0, n: 0, noRev: 0, pay: 0 }); b.rev += o.revenue || 0; b.n++; if (o.revenue == null) b.noRev++; if (o.revenue > 0) b.pay++; });
+  return groupDays(ds, unit).map(function (b) {
+    b.rev = 0; b.n = 0; b.noRev = 0; b.pay = 0;
+    b.days.forEach(function (d) { var x = byDay[d]; if (x) { b.rev += x.rev; b.n += x.n; b.noRev += x.noRev; b.pay += x.pay; } });
+    return b;
+  });
+}
+function inBuckets(ds, unit) {
+  return groupDays(ds, unit).map(function (b) {
+    b.ig = 0; b.wa = 0; b.igU = 0; b.waU = 0; b.hours = 0; b.low = 0;
+    b.days.forEach(function (d) { var x = S.days[d]; b.ig += x.ig; b.wa += x.wa; b.igU += x.igU; b.waU += x.waU; b.hours += x.hours; if (x.hours < 4) b.low++; });
+    return b;
+  });
+}
+function bLab(b) { return b.w ? [weekName(b.w), md(b.from) + '~' + md(b.to)] : [md(b.key)]; }
+function bTitle(b) {
+  if (!b.w) return b.key + ' (' + DOW[dow(b.key)] + ')';
+  return weekName(b.w) + '차' + (b.w.last ? ' · ' + b.w.m + '월 마지막 주' : '') + '<br>' + b.w.mon + ' ~ ' + b.w.sun + (b.partial ? '<br>기간 안: ' + md(b.from) + '~' + md(b.to) + (b.ongoing ? ' · 진행 중' : ' · 일부') : '');
+}
+
+// ---------- 툴팁 ----------
+var tips = [];
+function tipAttr(html) { tips.push(html); return ' data-tip="' + (tips.length - 1) + '"'; }
+var tipEl = $('#tip');
+document.addEventListener('mousemove', function (e) {
+  var t = e.target.closest && e.target.closest('[data-tip]');
+  if (!t) { tipEl.style.display = 'none'; return; }
+  tipEl.innerHTML = tips[Number(t.getAttribute('data-tip'))] || '';
+  tipEl.style.display = 'block';
+  var w = tipEl.offsetWidth, h = tipEl.offsetHeight, x = e.clientX + 14, y = e.clientY + 14;
+  if (x + w > window.innerWidth - 8) x = e.clientX - w - 14;
+  if (y + h > window.innerHeight - 8) y = e.clientY - h - 14;
+  tipEl.style.left = Math.max(8, x) + 'px'; tipEl.style.top = Math.max(8, y) + 'px';
+});
+var toastT;
+function toast(html, ms) { var t = $('#toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, ms || 3800); }
+
+// ---------- 막대 그래프 ----------
+function niceScale(v) {
+  var p = Math.pow(10, Math.floor(Math.log10(v / 5))), best = null;
+  [1, 2, 2.5, 5, 10, 20, 25, 50].forEach(function (c) {
+    var st = Number((c * p).toPrecision(12)); if (st % 1) return;
+    [4, 5].forEach(function (n) { var mx = st * n; if (mx >= v && (!best || mx < best.max)) best = { max: mx, n: n, step: st }; });
+  });
+  return best;
+}
+function topRound(x, y, w, h, r) { r = Math.min(r, h, w / 2); return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z'; }
+function columns(el, o) {
+  var keys = o.keys, n = keys.length, xlab = o.xlab || function (d) { return [md(d)]; }, two = !!o.two;
+  var sc = niceScale(Math.max.apply(null, keys.map(function (d) { return o.series.reduce(function (s, se) { return s + se.get(d); }, 0); }).concat([o.floor || 4]))), max = sc.max;
+  var ticks = []; for (var ti = 0; ti <= sc.n; ti++) ticks.push(String(o.tick(sc.step * ti)));
+  var L = Math.max(36, Math.max.apply(null, ticks.map(function (x) { return x.length; })) * 6.4 + 12);
+  var W = Math.max(320, el.clientWidth), H = two ? 236 : 220, R = 8, B = two ? 38 : 24, pw = W - L - R, band = pw / n;
+  var vls = o.vlab ? keys.map(o.vlab) : [], vlw = Math.max.apply(null, vls.map(function (x) { return x.length * 6.3; }).concat([0]));
+  var showV = vls.length && band >= vlw + 6, T = showV ? 22 : 10, ph = H - T - B;
+  var bw = Math.max(2, Math.min(o.bwMax || 24, band - 2)), s = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="' + esc(o.label) + '">';
+  for (var t = 0; t <= sc.n; t++) { var y = T + ph - ph * t / sc.n; s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="' + (t ? 'var(--line)' : 'var(--axis)') + '"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + ticks[t] + '</text>'; }
+  var every = Math.ceil(n / Math.max(2, Math.floor(pw / (o.xw || 46))));
+  keys.forEach(function (d, i) {
+    var x0 = L + band * i, cx = x0 + band / 2;
+    if (o.shade && o.shade(d)) s += '<rect x="' + x0 + '" y="' + T + '" width="' + band + '" height="' + (o.strip ? 6 : ph) + '" fill="' + (o.strip ? 'var(--warn)' : 'var(--lowdet)') + '"/>';
+    var acc = 0, op = o.fade && o.fade(d) ? ' fill-opacity="0.45"' : '', segs = o.series.map(function (se) { return { v: se.get(d), c: se.color }; }).filter(function (g) { return g.v > 0; });
+    segs.forEach(function (g, j) {
+      var h = ph * g.v / max, y = T + ph - ph * acc / max - h, gap = j < segs.length - 1 ? 2 : 0, hh = Math.max(1, h - gap), yy = y + gap;
+      s += j === segs.length - 1 ? '<path d="' + topRound(cx - bw / 2, yy, bw, hh, 4) + '" fill="' + g.c + '"' + op + '/>' : '<rect x="' + (cx - bw / 2) + '" y="' + yy + '" width="' + bw + '" height="' + hh + '" fill="' + g.c + '"' + op + '/>';
+      acc += g.v;
+    });
+    if (showV) s += '<text class="vl" x="' + cx + '" y="' + (T + ph - ph * acc / max - 6) + '" text-anchor="middle">' + esc(vls[i]) + '</text>';
+    if ((n - 1 - i) % every === 0) {
+      // 라벨이 그래프 오른쪽 끝을 넘으면 끝에 맞춰 붙인다
+      var xl = xlab(d, i), lw = Math.max.apply(null, xl.map(function (x) { return String(x || '').length * 6.2; })), atEnd = cx + lw / 2 > W - 2, lx = atEnd ? W - 2 : cx, an = atEnd ? 'end' : 'middle';
+      s += '<text x="' + lx + '" y="' + (H - (two ? 22 : 7)) + '" text-anchor="' + an + '">' + esc(xl[0]) + '</text>' + (xl[1] ? '<text class="x2" x="' + lx + '" y="' + (H - 7) + '" text-anchor="' + an + '">' + esc(xl[1]) + '</text>' : '');
+    }
+    s += '<rect x="' + x0 + '" y="' + T + '" width="' + band + '" height="' + (ph + B) + '" fill="transparent"' + tipAttr(o.tip(d)) + '/>';
+  });
+  el.innerHTML = s + '</svg>';
+}
+
+// ---------- 분석 화면 ----------
+function segHtml(name, opts, cur) { return '<span class="seg" role="group">' + opts.map(function (o) { return '<button data-set="' + name + '" data-val="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</span>'; }
+function tile(l, val, unit, note, d) { return '<div class="tile"><div class="l">' + l + '</div><div class="v num"><span class="vn">' + val + (unit ? '<small>' + unit + '</small>' : '') + '</span>' + (d || '') + '</div>' + (note ? '<div class="n">' + note + '</div>' : '') + '</div>'; }
+function kv(k, v, unit, note) { return '<div><div class="k">' + k + '</div><div class="kvv">' + v + (unit ? '<small>' + unit + '</small>' : '') + '</div>' + (note ? '<div class="kn">' + note + '</div>' : '') + '</div>'; }
+function thb(t) { return '<span class="thb">' + t + '</span>'; }
+// 전기 대비 증감. kind 'p' 는 비율끼리의 차이(%p), 그 밖은 늘거나 준 비율(%)
+function delta(cur, prev, kind, tipHtml) {
+  if (cur == null || prev == null || (kind !== 'p' && !prev)) return '';
+  var x = kind === 'p' ? (cur - prev) * 100 : (cur - prev) / prev * 100, flat = Math.abs(x) < 0.05;
+  return '<span class="dl ' + (flat ? 'flat' : x > 0 ? 'up' : 'down') + '"' + tipAttr('<div class="tt">전기 대비</div>' + tipHtml) + '>' + (flat ? '' : x > 0 ? '+' : '−') + Math.abs(x).toFixed(1) + (kind === 'p' ? '%p' : '%') + '</span>';
+}
+// 예약 묶음의 지금 상태 구성. 노쇼는 취소 중 사유가 노쇼인 것이다.
+function mixOf(list) {
+  var c = { n: list.length, v: 0, c: 0, r: 0, x: 0, ns: 0, why: {} };
+  list.forEach(function (o) {
+    if (o.status === '방문완료') c.v++; else if (o.status === '확정') c.c++; else if (o.status === '검토중') c.r++;
+    else { if (o.cancelReason === '노쇼') c.ns++; else c.x++; var k = o.cancelReason || '사유 없음'; c.why[k] = (c.why[k] || 0) + 1; }
+  });
+  c.whyText = Object.keys(c.why).sort(function (a, b) { return c.why[b] - c.why[a]; }).map(function (k) { return k + ' ' + c.why[k]; }).join(' · ');
+  return c;
+}
+function mixHtml(c) {
+  if (!c.n) return '<div class="hint" style="margin-top:8px">이 기간에 예약이 없습니다.</div>';
+  var seg = [['방문완료', c.v, 'var(--good)'], ['확정', c.c, 'var(--ig)'], ['검토중', c.r, 'var(--warn)'], ['취소', c.x, 'var(--axis)'], ['노쇼', c.ns, 'var(--serious)']];
+  return '<div class="mix" role="img" aria-label="예약 상태 구성: ' + seg.map(function (g) { return g[0] + ' ' + g[1] + '건'; }).join(', ') + '">' +
+    seg.filter(function (g) { return g[1] > 0; }).map(function (g) { return '<i style="flex:' + g[1] + ' 1 0;background:' + g[2] + '"' + tipAttr('<div class="tt">' + g[0] + '</div><b>' + g[1] + '</b>건 · ' + pct(g[1], c.n)) + '></i>'; }).join('') + '</div>' +
+    '<div class="mixleg">' + seg.map(function (g) { return '<span><i style="background:' + g[2] + '"></i>' + g[0] + ' <b>' + g[1] + '</b><em>' + pct(g[1], c.n) + '</em></span>'; }).join('') + '</div>';
+}
+// 요일·시간대별 인입: 문의를 처음 감지한 시각(KST)의 요일과 시로 모은다. 합계는 인입과 같다.
+function heatCard(m) {
+  var WD = '월화수목금토일', g = [], tot = [], cnt = [0, 0, 0, 0, 0, 0, 0], w, hr, all = 0, night = 0, max = 0, pk = null;
+  for (w = 0; w < 7; w++) { g.push(zero24()); tot.push(0); }
+  m.ds.forEach(function (d) {
+    var x = S.days[d] || {}, wd = (dow(d) + 6) % 7; cnt[wd]++;
+    for (var q = 0; q < 24; q++) { var v = (chOk('ig') && x.hig ? x.hig[q] : 0) + (chOk('wa') && x.hwa ? x.hwa[q] : 0); g[wd][q] += v; tot[wd] += v; all += v; if (q >= 22 || q < 8) night += v; }
+  });
+  // 요일마다 기간 안에 든 횟수가 다르다(30일이면 5번인 요일과 4번인 요일). 색과 가장 몰리는 때는 하루 평균으로 잡는다.
+  var avg = function (ww, hh) { return cnt[ww] ? g[ww][hh] / cnt[ww] : 0; };
+  for (w = 0; w < 7; w++) for (hr = 0; hr < 24; hr++) if (avg(w, hr) > max) { max = avg(w, hr); pk = [w, hr]; }
+  var head = '<div class="card"><h2>요일·시간대별 인입 <span class="bpill fixed">문의 시각 기준</span></h2><div class="sub">문의를 처음 감지한 시각(한국 시간)으로 셉니다. 색은 그 요일 하루 평균 건수입니다. 합계는 위쪽 인입과 같습니다. 감지가 멈춘 시간의 문의는 이름 미확인으로 잡혀 여기에 없습니다.</div>';
+  if (!all) return head + '<div class="empty">이 기간에 이름이 확인된 인입이 없습니다.</div></div>';
+  var bw = 0; for (w = 1; w < 7; w++) if (cnt[w] && (!cnt[bw] || tot[w] / cnt[w] > tot[bw] / cnt[bw])) bw = w;
+  var s = '<div class="heatwrap"><div class="heat"><div></div>';
+  for (hr = 0; hr < 24; hr++) s += '<div class="hh">' + hr + '</div>';
+  s += '<div class="ht">합계 · 하루 평균</div>';
+  for (w = 0; w < 7; w++) {
+    s += '<div class="hd">' + WD[w] + '</div>';
+    for (hr = 0; hr < 24; hr++) {
+      var v = g[w][hr];
+      s += '<div class="hc' + (pk[0] === w && pk[1] === hr ? ' pk' : '') + '"' + (v ? ' style="background:color-mix(in srgb, var(--accent) ' + Math.round(14 + 86 * avg(w, hr) / max) + '%, var(--surface-2))"' : '') +
+        tipAttr('<div class="tt">' + WD[w] + '요일 ' + hr + '시~' + (hr + 1) + '시</div>' + (cnt[w] ? '하루 평균 <b>' + avg(w, hr).toFixed(1) + '</b>건<br>기간 안 ' + WD[w] + '요일 ' + cnt[w] + '번 · 합계 <b>' + v + '</b>건' : '기간 안에 ' + WD[w] + '요일이 없습니다')) + '></div>';
+    }
+    s += '<div class="ht"><b>' + tot[w] + '</b> · ' + (cnt[w] ? (tot[w] / cnt[w]).toFixed(1) : '-') + '</div>';
+  }
+  s += '</div></div><div class="heatleg"><span>적음</span>' + [14, 35, 57, 78, 100].map(function (p) { return '<i style="background:color-mix(in srgb, var(--accent) ' + p + '%, var(--surface-2))"></i>'; }).join('') + '<span>많음 · 색은 하루 평균 · 가장 많은 칸 하루 평균 ' + max.toFixed(1) + '건 (테두리)</span></div>';
+  s += '<div class="facts"><span>가장 몰리는 때 <b>' + WD[pk[0]] + '요일 ' + pk[1] + '시</b> (하루 평균 ' + max.toFixed(1) + '건)</span><span>하루 평균이 가장 많은 요일 <b>' + WD[bw] + '요일 ' + (tot[bw] / cnt[bw]).toFixed(1) + '건</b></span><span>밤 10시~아침 8시 문의 <b>' + pct(night, all) + '</b> (' + night + '건)</span></div>';
+  return head + s + '</div>';
+}
+// 나눠 보기: 예약(등록일)과 실적(위쪽 기준)을 국적·시술·채널·성별·연령으로 나눈다
+function ageBand(o) {
+  if (!o.dob) return '모름';
+  var a = Number(S.today.slice(0, 4)) - Number(o.dob.slice(0, 4)) - (S.today.slice(5) < o.dob.slice(5) ? 1 : 0);
+  return a < 30 ? '20대 이하' : a < 40 ? '30대' : a < 50 ? '40대' : '50대 이상';
+}
+function dimRows(m, keyFn, order, top) {
+  var map = {}, keys = [];
+  function row(k) { if (!map[k]) { map[k] = { s: k, n: 0, v: 0, rev: 0, pay: 0, it: 0 }; keys.push(k); } return map[k]; }
+  m.reg.forEach(function (o) { var x = row(keyFn(o) || '모름'); x.n++; if (o.interp === '예') x.it++; });
+  m.vis.forEach(function (o) { var x = row(keyFn(o) || '모름'); x.v++; x.rev += o.revenue || 0; if (o.revenue > 0) x.pay++; });
+  var rows = keys.map(function (k) { return map[k]; });
+  rows.sort(order ? function (a, b) { return order.indexOf(a.s) - order.indexOf(b.s); } : function (a, b) { return b.n - a.n || b.rev - a.rev; });
+  if (top && rows.length > top + 1) {
+    var rest = rows.slice(top).reduce(function (t, x) { t.n += x.n; t.v += x.v; t.rev += x.rev; t.pay += x.pay; t.it += x.it; return t; }, { s: '그 외 ' + (rows.length - top) + '개국', n: 0, v: 0, rev: 0, pay: 0, it: 0 });
+    rows = rows.slice(0, top).concat([rest]);
+  }
+  return rows;
+}
+function dimTable(head, sections, basisName, interp) {
+  var all = []; sections.forEach(function (sec) { all = all.concat(sec.rows); });
+  var smax = Math.max.apply(null, all.map(function (x) { return x.rev; }).concat([1])), cols = interp ? 7 : 6;
+  return '<table><thead><tr><th>' + head + '</th><th class="r">예약' + thb('등록일') + '</th><th class="r">비중' + thb('예약 중') + '</th>' + (interp ? '<th class="r">통역 필요' + thb('예약 중') + '</th>' : '') +
+    '<th class="r">방문완료' + thb(basisName) + '</th><th>매출' + thb(basisName) + '</th><th class="r">객단가' + thb(basisName) + '</th></tr></thead><tbody>' +
+    (all.length ? sections.map(function (sec) {
+      var tot = sec.rows.reduce(function (t, x) { return t + x.n; }, 0);
+      return (sec.title ? '<tr class="subh"><td colspan="' + cols + '">' + sec.title + '</td></tr>' : '') + sec.rows.map(function (x) {
+        return '<tr><td>' + esc(x.s) + '</td><td class="r">' + x.n + '</td><td class="r share">' + pct(x.n, tot) + '</td>' + (interp ? '<td class="r">' + x.it + '</td>' : '') + '<td class="r">' + x.v + '</td><td class="num"><span class="minibar" style="width:' + Math.round(x.rev / smax * 80) + 'px"></span>' + won(x.rev) + '</td><td class="r">' + (x.pay ? won(x.rev / x.pay) : '-') + '</td></tr>';
+      }).join('');
+    }).join('') : '<tr><td colspan="' + cols + '" class="empty">이 기간에 예약이 없습니다.</td></tr>') + '</tbody></table>';
+}
+function itemTable(m, basisName) {
+  var map = {}, keys = [];
+  m.vis.forEach(function (o) {
+    var seen = {};
+    (o.items || []).forEach(function (x) {
+      var k = x.manual ? (x.unit < 0 ? '현장 할인 (직접 항목)' : /추가/.test(x.name) ? '현장 추가 (직접 항목)' : '그 밖의 직접 항목') : x.name;
+      if (!map[k]) { map[k] = { s: k, n: 0, qty: 0, rev: 0, ev: 0, manual: !!x.manual }; keys.push(k); }
+      var r = map[k]; if (!seen[k]) { r.n++; seen[k] = true; } r.qty += x.qty; r.rev += x.unit * x.qty; if (x.ym) r.ev++;
+    });
+  });
+  var rows = keys.map(function (k) { return map[k]; }).sort(function (a, b) { return (a.manual ? 1 : 0) - (b.manual ? 1 : 0) || b.rev - a.rev; });
+  var total = rows.reduce(function (t, x) { return t + x.rev; }, 0), smax = Math.max.apply(null, rows.map(function (x) { return x.rev; }).concat([1]));
+  return '<table><thead><tr><th>시술</th><th class="r">예약 수' + thb('이 시술이 든 방문완료') + '</th><th class="r">수량</th><th>매출' + thb(basisName) + '</th><th class="r">매출 비중</th><th class="r">평균 단가</th><th class="r">이벤트 가격' + thb('적용 건수') + '</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(function (x) {
+      return '<tr><td>' + esc(x.s) + '</td><td class="r">' + x.n + '</td><td class="r">' + (x.manual ? '-' : x.qty) + '</td><td class="num' + (x.rev < 0 ? ' neg' : '') + '"><span class="minibar" style="width:' + Math.round(Math.max(0, x.rev) / smax * 80) + 'px"></span>' + won(x.rev) + '</td><td class="r share">' + (total > 0 ? pct(x.rev, total) : '-') + '</td><td class="r">' + (x.manual || !x.qty ? '-' : won(x.rev / x.qty)) + '</td><td class="r">' + (x.ev || '-') + '</td></tr>';
+    }).join('') + '<tr class="total"><td>합계</td><td class="r"></td><td class="r"></td><td class="num">' + won(total) + '</td><td class="r"></td><td class="r"></td><td class="r"></td></tr>'
+      : '<tr><td colspan="7" class="empty">이 기간에 시술이 든 방문완료 예약이 없습니다.</td></tr>') + '</tbody></table>';
+}
+function channelTable(m, basisName) {
+  var row = function (name, c, cls) {
+    return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + name + '</td><td class="r">' + n0(c.inbound) + '</td><td class="r">' + c.registered + '</td><td class="r">' + pct(c.registered, c.inbound) + '</td><td class="r">' + c.visited + '</td><td class="r">' + won(c.revenue) + '</td><td class="r">' + (c.paying ? won(c.revenue / c.paying) : '-') + '</td><td class="r">' + (c.inbound ? won(c.regRev / c.inbound) : '-') + '</td></tr>';
+  };
+  return '<table><thead><tr><th>채널</th><th class="r">인입</th><th class="r">예약 등록' + thb('등록일') + '</th><th class="r">인입 대비 예약률</th><th class="r">방문완료' + thb(basisName) + '</th><th class="r">매출' + thb(basisName) + '</th><th class="r">객단가' + thb(basisName) + '</th><th class="r">인입당 매출' + thb('등록일') + '</th></tr></thead><tbody>' +
+    row('<span class="chan ig">인스타그램</span>', calc(m.rg, 'ig')) + row('<span class="chan wa">왓츠앱</span>', calc(m.rg, 'wa')) + row('통합', calc(m.rg, 'all'), 'total') + '</tbody></table>';
+}
+function breakdownCard(m, basisName) {
+  var v = UI.bd, title, sub, body, tail = ' 예약은 등록일, 방문완료·매출·객단가는 ' + basisName + ' 기준입니다.';
+  if (v === 'item') { title = '시술별 매출'; sub = basisName + ' 기준 방문완료 예약의 시술 목록을 시술별로 더했습니다. 합계는 위쪽 매출과 같습니다. 현장에서 더하거나 깎은 금액은 직접 항목으로 따로 보입니다.'; body = itemTable(m, basisName); }
+  else if (v === 'channel') { title = '채널별'; sub = '두 채널을 나란히 봅니다. 위쪽 채널 필터와 상관없습니다. 인입당 매출은 등록일 기준 매출 ÷ 인입이고, 최근 기간은 아직 방문 전인 예약이 있어 낮게 나옵니다.'; body = channelTable(m, basisName); }
+  else if (v === 'demo') { title = '성별·연령대별'; sub = '폼의 성별과 생년월일(오늘 기준 나이)로 나눕니다.' + tail; body = dimTable('구분', [{ title: '성별', rows: dimRows(m, function (o) { return o.gender; }, ['여', '남', '모름']) }, { title: '연령대', rows: dimRows(m, ageBand, ['20대 이하', '30대', '40대', '50대 이상', '모름']) }], basisName, false); }
+  else { title = '국적별'; sub = '폼의 국적으로 나눕니다. 예약이 많은 8개국과 그 외입니다. 통역 필요는 폼에서 통역을 원한 예약 수입니다.' + tail; body = dimTable('국적', [{ rows: dimRows(m, function (o) { return o.nat; }, null, 8) }], basisName, true); }
+  return '<div class="card"><div class="chead"><div><h2>' + title + '</h2><div class="sub">' + sub + '</div></div><div class="ctl">' +
+    segHtml('bd', [['nat', '국적'], ['item', '시술'], ['channel', '채널'], ['demo', '성별·연령']], v) + '</div></div><div class="tablewrap" style="margin-top:8px">' + body + '</div></div>';
+}
+// 기간 필터 (분석과 예약 관리가 같이 쓴다). p: '' 이면 분석(UI.period…), 'r' 이면 예약 관리(UI.rperiod…)
+function periodFilterHtml(p, rg, future) {
+  var kp = p + 'period', kw = p + 'week', per = UI[kp], first = firstDay(), max = future ? lastResvDay() : S.today;
+  var curMon = weekInfo(S.today).mon, lastMon = weekInfo(max).mon, selW = UI[kw] && UI[kw] <= max ? UI[kw] : curMon, weeks = [];
+  for (var wm = weekInfo(first).mon; wm <= lastMon; wm = dAdd(wm, 7)) weeks.unshift(weekInfo(wm));
+  return '<div><span class="flabel">기간</span>' + segHtml(kp, [['7', '최근 7일'], ['30', '최근 30일'], ['month', '이번 달'], ['60', '최근 60일'], ['week', '주차 선택'], ['custom', '직접 지정']], per) + '</div>' +
+    (per === 'week' ? '<div><label class="flabel" for="' + p + 'wk">주차</label><select class="inp" id="' + p + 'wk">' + weeks.map(function (w) { return '<option value="' + w.mon + '"' + (w.mon === selW ? ' selected' : '') + '>' + weekName(w) + (w.last ? ' (마지막 주)' : '') + ' · ' + md(w.mon) + '~' + md(w.sun) + (w.mon > S.today ? ' · 앞으로' : w.sun > S.today ? ' · 진행 중' : '') + '</option>'; }).join('') + '</select></div>' : '') +
+    (per === 'custom' ? '<div class="drange"><label class="flabel" for="' + p + 'pfrom">시작일</label><input class="inp" type="date" id="' + p + 'pfrom" min="' + first + '" max="' + max + '" value="' + rg[0] + '"><span>~</span><label class="flabel" for="' + p + 'pto">종료일</label><input class="inp" type="date" id="' + p + 'pto" min="' + first + '" max="' + max + '" value="' + rg[1] + '"><button class="btn sm pri" id="' + p + 'applyRange">적용</button><span class="hint">예시 데이터는 ' + first + '부터' + (future ? ', 예약은 ' + max + '까지' : '') + ' 있습니다</span></div>' : '');
+}
+function renderAnalytics() {
+  var m = metrics(), v = $('#v-analytics');
+  var basisName = UI.basis === 'reg' ? '등록일' : '방문일', week = UI.runit === 'week', unitName = week ? '주차별' : '날짜별';
+  var rkey = function (o) { return UI.basis === 'reg' ? o.regDate : o.visitDate; };
+  var rvis = m.vis; // 숫자 카드의 실적과 같은 목록
+  var bpill = '<span class="bpill">' + basisName + ' 기준</span>', fixedPill = '<span class="bpill fixed">등록일 기준</span>';
+  var bk = revBuckets(m.ds, rvis, rkey, UI.runit), ib = inBuckets(m.ds, UI.runit);
+  var rsum = bk.reduce(function (a, b) { return { rev: a.rev + b.rev, n: a.n + b.n, noRev: a.noRev + b.noRev }; }, { rev: 0, n: 0, noRev: 0 });
+  var anyPart = week && bk.some(function (b) { return b.partial; });
+  var partLeg = function (c) { return anyPart ? '<span><i style="background:' + c + ';opacity:.45"></i>기간 안의 날짜만 더한 주 (일부·진행 중)</span>' : ''; };
+  // 위쪽 필터: 기간(주차 선택·직접 지정 포함), 보기 단위, 채널
+  var h = '<div class="card filters">' + periodFilterHtml('', m.rg, false) +
+    '<div><span class="flabel">보기</span>' + segHtml('runit', [['day', '일별'], ['week', '주별']], UI.runit) + '</div>' +
+    '<div><span class="flabel">기준</span>' + segHtml('basis', [['reg', '등록일'], ['visit', '방문일']], UI.basis) + '<span class="hint" style="margin-left:6px">실적에만 적용</span></div>' +
+    '<div><span class="flabel">채널</span>' + segHtml('channel', [['all', '통합'], ['ig', '인스타그램'], ['wa', '왓츠앱']], UI.channel) + '</div>' +
+    '<div class="hint num">' + m.rg[0] + ' ~ ' + m.rg[1] + ' · ' + m.ds.length + '일' + (m.prev ? ' · 전기 ' + m.prev.rg[0] + ' ~ ' + m.prev.rg[1] : ' · 앞선 기간의 데이터가 없어 전기 대비는 보이지 않습니다') + '</div>' +
+    (week || UI.period === 'week' ? '<div class="explain" style="flex-basis:100%;margin-top:0"><b>주차 기준 (ISO 8601 · KS X ISO 8601의 목요일 규칙)</b>: 한 주는 월요일에 시작해 일요일에 끝납니다. 두 달에 걸친 주는 목요일이 있는 달의 주로 셉니다. 그래서 그 달의 첫 목요일이 있는 주가 1주차, 마지막 목요일이 있는 주가 마지막 주입니다. 예: 11/30~12/6은 12월 1주, 12/28~1/3은 12월 5주(마지막 주)입니다. 기간 경계에 걸린 주는 기간 안의 날짜만 더합니다.</div>' : '') + '</div>';
+  // 숫자 카드는 두 묶음: 문의·전환(기준과 상관없음)과 실적(위쪽 기준을 따름)
+  var byVisit = UI.basis === 'visit';
+  // 전기 대비: 문의·전환은 늘 보이고, 실적은 방문일 기준일 때만 보인다(등록일 기준은 최근 예약이 아직 방문 전이라 공정하지 않다)
+  var P = m.prev || {}, ptip = function (t) { return '전기 ' + md(P.rg[0]) + '~' + md(P.rg[1]) + '<br><b>' + t + '</b>'; }, ratio = function (a, b) { return b ? a / b : null; };
+  var dl = function (cur, prev, kind, t) { return m.prev ? delta(cur, prev, kind, ptip(t)) : ''; }, dlv = function (cur, prev, kind, t) { return byVisit && m.prevVisOk ? dl(cur, prev, kind, t) : ''; };
+  h += '<div class="tgroups">' +
+    '<section class="tgroup" aria-label="문의·전환"><div class="tgh"><b>문의·전환</b><span class="bpill fixed">기준 고정</span><span>문의한 날·등록한 날로 셉니다. 위쪽 기준을 바꿔도 그대로입니다</span></div><div class="tiles">' +
+    tile('인입', m.inbound.toLocaleString(), '건', UI.channel === 'all' ? '인스타그램 ' + m.ig + ' · 왓츠앱 ' + m.wa : '하루 1인 1건', dl(m.inbound, P.inbound, 'n', n0(P.inbound || 0) + '건')) +
+    tile('예약 등록', m.registered, '건', '취소 포함', dl(m.registered, P.registered, 'n', P.registered + '건')) +
+    tile('인입 대비 예약률', pct(m.registered, m.inbound), '', '예약 등록 ÷ 인입', dl(ratio(m.registered, m.inbound), ratio(P.registered, P.inbound), 'p', pct(P.registered, P.inbound))) +
+    tile('인입 대비 매출 발생률', pct(m.regPaying, m.inbound), '', '매출 발생 ' + m.regPaying + '건 ÷ 인입 · 확정되고 금액이 있는 예약') + '</div></section>' +
+    '<section class="tgroup follow" aria-label="실적"><div class="tgh"><b>실적</b>' + bpill + '<span>위쪽 기준에 따라 바뀝니다' + (!m.prev ? '' : !byVisit ? '. 전기 대비는 방문일 기준에서 보입니다' : !m.prevVisOk ? '. 전기가 데이터 시작 직후라 전기 대비는 보이지 않습니다' : '') + '</span></div><div class="tiles">' +
+    tile('방문완료', m.visited, '건', byVisit ? '이 기간에 방문' : '이 기간 등록 예약 중', dlv(m.visited, P.visited, 'n', P.visited + '건')) +
+    tile('매출', n0(m.revenue), '원', byVisit ? '이 기간에 실제로 번 금액' : '이 기간 등록 예약이 낸 금액', dlv(m.revenue, P.revenue, 'n', won(P.revenue || 0))) +
+    tile('객단가', m.paying ? n0(m.revenue / m.paying) : '-', m.paying ? '원' : '', '매출 ÷ 금액이 있는 방문완료 ' + m.paying + '건', dlv(ratio(m.revenue, m.paying), ratio(P.revenue, P.paying), 'n', P.paying ? won(P.revenue / P.paying) : '-')) + '</div></section></div>';
+  h += '<div class="notes">' +
+    '<span class="note' + (m.unnamed ? ' w' : '') + '">이름 미확인 인입 <b>' + m.unnamed + '건</b> (인입 합계에 넣지 않음)</span>' +
+    '<span class="note' + (m.noRev ? ' w' : '') + '">매출 미입력 방문 <b>' + m.noRev + '건</b></span>' +
+    '<span class="note">아직 방문 전인 예약 <b>' + m.pending + '건</b>' + (byVisit ? ' (이 기간 등록분)' : '') + '</span>' +
+    (m.lowDays ? '<span class="note w">감지 4시간 미만인 날 <b>' + m.lowDays + '일</b></span>' : '') + '</div>';
+  h += '<div class="card"><h2>' + unitName + ' 인입</h2><div class="sub">한 고객은 하루 1건. 같은 고객이 다음 날 다시 문의하면 그날 또 1건.</div>' +
+    '<div class="legend">' + (chOk('ig') ? '<span><i style="background:var(--ig)"></i>인스타그램</span>' : '') + (chOk('wa') ? '<span><i style="background:var(--wa)"></i>왓츠앱</span>' : '') +
+    '<span><i style="background:var(--unnamed)"></i>이름 미확인 (합계 제외)</span>' + (week ? '<span><i style="background:var(--warn);height:4px;vertical-align:2px"></i>위쪽 띠: 감지 4시간 미만인 날이 있는 주</span>' : '<span><i style="background:var(--lowdet);border:1px solid var(--line)"></i>감지 4시간 미만인 날</span>') + partLeg('var(--ig)') + '</div>' +
+    '<div class="chart" id="c-in"></div></div>';
+  h += heatCard(m);
+  // 날짜별 매출: 위쪽 기준을 따른다. 기간 합계는 숫자 카드의 매출과 같다.
+  h += '<div class="card"><div class="chead"><div><h2>' + unitName + ' 매출 ' + bpill + '</h2><div class="sub">' + (UI.basis === 'reg'
+      ? '예약을 등록한 날에 그 예약이 나중에 낸 금액을 넣습니다. 최근 날짜는 아직 방문 전이라 낮게 나옵니다.'
+      : '방문한 날에 금액을 넣습니다. 이 기간에 실제로 번 돈입니다.') + '</div></div></div>' +
+    '<div class="rsum"><span>기간 합계 <b>' + won(rsum.rev) + '</b></span><span>방문완료 <b class="num">' + rsum.n + '</b>건</span>' + (rsum.noRev ? '<span>매출 미입력 <b class="num">' + rsum.noRev + '</b>건 (합계에 넣지 않음)</span>' : '') + '</div>' +
+    (anyPart ? '<div class="legend"><span><i style="background:var(--rev)"></i>그 주 전체가 기간 안</span>' + partLeg('var(--rev)') + '</div>' : '') +
+    '<div class="revbody"><div class="chart" id="c-rev"></div><div class="amts"' + (week ? '' : ' style="max-height:236px"') + '><table><thead><tr>' + (week ? '<th>주차</th>' : '<th>날짜</th>') + '<th class="r">방문완료</th><th class="r">매출</th></tr></thead><tbody>' +
+    bk.slice().reverse().map(function (b) {
+      var first = week ? '<td>' + weekName(b.w) + (b.w.last ? '<span class="part">마지막 주</span>' : '') + '<span class="rg num">' + md(b.from) + '~' + md(b.to) + (b.ongoing ? ' · 진행 중' : b.partial ? ' · 일부' : '') + '</span></td>' : '<td class="num">' + md(b.key) + ' (' + DOW[dow(b.key)] + ')</td>';
+      return '<tr' + (b.rev ? '' : ' class="zero"') + '>' + first + '<td class="r">' + b.n + '</td><td class="r">' + won(b.rev) + (b.noRev ? '<span class="rg">미입력 ' + b.noRev + '건</span>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div></div></div>';
+  var fmax = Math.max(1, m.funnel[0][1]);
+  h += '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><h2>단계별 인원 ' + fixedPill + '</h2><div class="sub">이 기간에 들어온 문의와 이 기간에 등록한 예약. 같은 사람들을 따라가야 해서 기준을 바꿔도 그대로입니다. 막대 옆 비율은 어느 단계에 견준 것인지 함께 적었습니다.</div></div>' +
+    segHtml('funnel', [['current', '지금 상태 기준'], ['ever', '도달 기준']], UI.funnel) + '</div><div class="funnel wide">' +
+    m.funnel.map(function (f, i) {
+      var base = i ? m.funnel[f[2]] : null, share = base ? base[0] + '의 ' + pct(f[1], base[1]) : '';
+      return '<div class="frow"><div class="fl">' + f[0] + '</div><div class="fbar-wrap"' + tipAttr('<div class="tt">' + f[0] + '</div><b>' + f[1] + '</b>건' + (i ? '<br>' + share + (f[2] ? '<br>인입의 ' + pct(f[1], m.funnel[0][1]) : '') : '')) + '><div class="fbar" style="width:' + (f[1] / fmax * 78) + '%"></div><div class="fval num">' + f[1] + (i ? '<span>' + share + '</span>' : '') + '</div></div></div>';
+    }).join('') +
+    '</div><div class="explain"><b>매출 발생</b>: 확정되면 매출이 생긴 것으로 봅니다. 지금 확정이거나 방문완료이고 금액이 있는 예약을 셉니다(금액 미입력과 결제 없음은 빠짐). 취소한 예약은 금액이 남아 있어도 세지 않습니다.<br>' + (UI.funnel === 'current'
+      ? '<b>지금 상태 기준</b>: 확정 단계는 지금 확정이거나 방문완료인 예약만 셉니다. 취소된 예약은 예약 등록에만 남습니다. 노쇼로 취소한 예약은 방문완료에서 빠집니다.'
+      : '<b>도달 기준</b>: 한 번이라도 그 상태였던 예약을 셉니다. 확정 후 취소한 예약도 확정에 남고, 자동으로 방문완료가 된 뒤 노쇼로 취소한 예약도 방문완료에 남습니다. 매출 발생은 이 기준에서도 지금 상태로 셉니다.') + '</div></div>';
+  // 나눠 보기: 국적, 시술, 채널, 성별·연령
+  h += breakdownCard(m, basisName);
+  // 표: 일별이면 날짜별, 주별이면 주차별
+  h += '<div class="card"><details><summary>' + unitName + ' 표 보기</summary><div class="hint" style="margin-top:8px">방문완료·매출 열은 위쪽 기준(지금 ' + basisName + ')을 따릅니다. 예약 등록 열은 등록일입니다.</div><div class="tablewrap" style="margin-top:6px"><table><thead><tr><th>' + (week ? '주차' : '날짜') + '</th><th class="r">인스타그램</th><th class="r">왓츠앱</th><th class="r">통합</th><th class="r">이름 미확인</th><th class="r">감지 시간</th><th class="r">예약 등록</th><th class="r">방문완료 (' + basisName + ')</th><th class="r">매출 (' + basisName + ')</th></tr></thead><tbody>' +
+    ib.map(function (x, i) {
+      var r = bk[i], rg = S.resv.filter(function (o) { return chOk(o.channel) && o.regDate >= x.from && o.regDate <= x.to; }).length;
+      var ig = chOk('ig') ? x.ig : 0, wa = chOk('wa') ? x.wa : 0, un = (chOk('ig') ? x.igU : 0) + (chOk('wa') ? x.waU : 0);
+      return '<tr><td class="num">' + (week ? weekName(x.w) + ' <span class="hint">' + md(x.from) + '~' + md(x.to) + (x.partial ? (x.ongoing ? ' 진행 중' : ' 일부') : '') + '</span>' : x.key) + '</td><td class="r">' + ig + '</td><td class="r">' + wa + '</td><td class="r">' + (ig + wa) + '</td><td class="r">' + un + '</td><td class="r">' +
+        (week ? '하루 평균 ' + Math.round(x.hours / x.days.length) + '시간' + (x.low ? ' · 4시간 미만 ' + x.low + '일' : '') : x.hours + '시간') + '</td><td class="r">' + rg + '</td><td class="r">' + r.n + '</td><td class="r">' + won(r.rev) + '</td></tr>';
+    }).reverse().join('') + '</tbody></table></div></details></div>';
+  v.innerHTML = h;
+  var inBy = {}; ib.forEach(function (b) { inBy[b.key] = b; });
+  var ser = []; if (chOk('ig')) ser.push({ get: function (k) { return inBy[k].ig; }, color: 'var(--ig)' }); if (chOk('wa')) ser.push({ get: function (k) { return inBy[k].wa; }, color: 'var(--wa)' });
+  ser.push({ get: function (k) { return (chOk('ig') ? inBy[k].igU : 0) + (chOk('wa') ? inBy[k].waU : 0); }, color: 'var(--unnamed)' });
+  columns($('#c-in'), { label: unitName + ' 인입 막대 그래프', keys: ib.map(function (b) { return b.key; }), series: ser, tick: function (x) { return Math.round(x); },
+    shade: function (k) { return inBy[k].low > 0; }, strip: week, fade: function (k) { return inBy[k].partial; },
+    two: week, bwMax: week ? 56 : 24, xw: week ? 78 : 46, xlab: function (k) { return bLab(inBy[k]); },
+    tip: function (k) { var x = inBy[k]; return '<div class="tt">' + bTitle(x) + '</div>' + (chOk('ig') ? '<i style="background:var(--ig)"></i>인스타그램 <b>' + x.ig + '</b><br>' : '') + (chOk('wa') ? '<i style="background:var(--wa)"></i>왓츠앱 <b>' + x.wa + '</b><br>' : '') + '<i style="background:var(--unnamed)"></i>이름 미확인 <b>' + ((chOk('ig') ? x.igU : 0) + (chOk('wa') ? x.waU : 0)) + '</b><br>' +
+      (week ? '감지 4시간 미만인 날 <b>' + x.low + '</b>일 · 하루 평균 감지 <b>' + Math.round(x.hours / x.days.length) + '</b>시간' : '감지된 시간 <b>' + x.hours + '</b> / 24시간'); } });
+  var byKey = {}; bk.forEach(function (b) { byKey[b.key] = b; });
+  columns($('#c-rev'), { label: unitName + ' 매출 막대 그래프, ' + basisName + ' 기준', keys: bk.map(function (b) { return b.key; }),
+    series: [{ get: function (k) { return byKey[k].rev; }, color: 'var(--rev)' }], tick: function (x) { return n0(x); }, floor: 100000,
+    two: week, bwMax: week ? 56 : 24, xw: week ? 78 : 46, fade: function (k) { return byKey[k].partial; },
+    xlab: function (k) { return bLab(byKey[k]); }, vlab: function (k) { return n0(byKey[k].rev); },
+    tip: function (k) { var b = byKey[k]; return '<div class="tt">' + bTitle(b) + '</div>매출 <b>' + won(b.rev) + '</b><br>방문완료 <b>' + b.n + '</b>건' + (b.noRev ? '<br>매출 미입력 <b>' + b.noRev + '</b>건' : ''); } });
+}
+
+// ---------- 예약 관리 ----------
+function statusPill(o) { var s = '<span class="pill ' + ST_CLASS[o.status] + '">' + o.status + (o.status === '취소' && o.cancelReason ? ' · ' + esc(o.cancelReason) : '') + '</span>'; if (noAmt(o)) s += ' <span class="pill s-norev">금액 미입력</span>'; return s; }
+function noAmt(o) { return (o.status === '확정' || o.status === '방문완료') && o.revenue == null; }
+function log(o, t) { o.hist.unshift(S.today + ' ' + t); }
+// ---------- 시술 목록 (예약 상세, 웹 등록, 수신함이 같이 쓴다) ----------
+function byId(id) { return S.resv.filter(function (x) { return x.id === id; })[0]; }
+function ymLabel(ym) { return Number(ym.slice(0, 4)) + '년 ' + Number(ym.slice(5, 7)) + '월'; }
+function evPill(x) { return x.ym ? ' <span class="pill s-ev">' + Number(x.ym.slice(5, 7)) + '월 이벤트</span>' : ''; }
+function edYm() { var o = byId(UI.ed.id); return (resvDay(o) || S.today).slice(0, 7); }
+function pnYm() { var d = UI.panel.data; return String(d.confirmedAt || d.p1 || S.today).slice(0, 7); }
+function itemsRead(o) {
+  var its = o.items || [];
+  var rows = its.map(function (x) { return '<div class="itrow ro"><div>' + esc(x.name) + evPill(x) + '</div><div class="r num">' + won(x.unit) + (x.qty !== 1 ? ' × ' + x.qty : '') + '</div><div class="r num">' + won(x.unit * x.qty) + '</div></div>'; }).join('');
+  var total = o.revenue == null ? '<span class="pill s-norev">금액 미입력</span>' : '<b class="num">' + won(o.revenue) + '</b>' + (o.revenue === 0 && !its.length ? ' <span class="hint">결제 없음</span>' : '');
+  return (its.length ? '<div class="items">' + rows + '</div>' : '<div class="hint">고른 시술이 없습니다.</div>') + '<div class="ittotal"><span>매출</span>' + total + '</div>';
+}
+function itemsEditor(ctx, its, ym) {
+  var names = [], dl = S.menus.filter(function (m) { if (names.indexOf(m.name) >= 0 || !menuFor(m.name, ym)) return false; names.push(m.name); return true; }).map(function (m) { var u = menuFor(m.name, ym); return '<option value="' + esc(m.name) + '" label="' + won(u.price) + (u.ym ? ' (' + Number(u.ym.slice(5, 7)) + '월 이벤트)' : '') + '"></option>'; }).join('');
+  var rows = its.map(function (x, i) {
+    var a = ' data-ctx="' + ctx + '" data-i="' + i + '"';
+    return '<div class="itrow"><div>' + (x.manual ? '<input class="inp" aria-label="항목 이름" data-itf="name"' + a + ' value="' + esc(x.name) + '">' : esc(x.name) + evPill(x)) + '</div>' +
+      '<input class="inp num r" aria-label="단가 (원)" inputmode="numeric" data-itf="unit"' + a + ' value="' + n0(x.unit) + '">' +
+      '<input class="inp num r" aria-label="수량" inputmode="numeric" data-itf="qty"' + a + ' value="' + x.qty + '">' +
+      '<div class="r num">' + won(x.unit * x.qty) + '</div><button class="btn sm" aria-label="' + esc(x.name) + ' 빼기" data-itdel="' + i + '" data-ctx="' + ctx + '">×</button></div>';
+  }).join('');
+  return '<div class="items ed"><div class="itrow hd"><div>시술</div><div class="r">단가</div><div class="r">수량</div><div class="r">금액</div><div></div></div>' + (rows || '<div class="hint" style="padding:6px 0">고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.</div>') + '</div>' +
+    '<div class="ittotal"><span>합계</span><b class="num">' + (its.length ? won(itemsTotal(its)) : '-') + '</b></div>' +
+    '<div class="addrow"><input class="inp" list="menuList-' + ctx + '" id="it-add-' + ctx + '" placeholder="가격표에서 시술 찾기" aria-label="가격표에서 시술 찾기"><datalist id="menuList-' + ctx + '">' + dl + '</datalist>' +
+    '<button class="btn sm" data-itadd="' + ctx + '">넣기</button><button class="btn sm" data-itman="' + ctx + '">직접 항목</button><button class="btn sm" data-itmatch="' + ctx + '" title="피부 고민·관심 시술 글에서 가격표의 시술을 다시 찾습니다">희망 시술로 다시 찾기</button></div>' +
+    '<div class="hint">' + ymLabel(ym) + ' 가격입니다(이벤트 가격이 있으면 이벤트 가격). 단가를 고쳐 할인을 넣거나, 직접 항목으로 가격표에 없는 금액을 넣습니다.</div>';
+}
+function webPanelHtml() {
+  var P = UI.panel;
+  var h = '<div class="wpanel"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:14px">예약 등록 (웹)</h3><button class="btn sm" id="closePanel">닫기</button></div>';
+  if (P.loading) return h + '<div><span class="spin"></span>AI가 폼을 읽는 중입니다…</div></div>';
+  if (!P.data) return h + '<div class="hint">고객이 보낸 예약폼 글을 붙여 넣고 [읽기]를 누르세요. 수신함(익스텐션)의 [예약 등록]과 같은 방식으로 읽고, 희망 시술은 가격표로 금액을 냅니다.</div>' +
+    '<div class="fld"><label for="p-raw">예약폼 원문</label><textarea class="inp" id="p-raw" style="min-height:200px;font-size: 12.5px" placeholder="[Appointment Request]&#10;- Full name (as shown on passport): …">' + esc(P.raw || '') + '</textarea></div>' +
+    '<div class="actions"><button class="btn pri" id="webParse">읽기</button><button class="btn" id="webSample">예시 폼 넣기</button></div>' + (P.err ? '<div class="err">' + esc(P.err) + '</div>' : '') + '</div>';
+  return h + panelBody(P) + '</div>';
+}
+function renderPrices() {
+  var v = $('#v-prices'), q = UI.mq.trim().toLowerCase(), cur = S.today.slice(0, 7), nxt = dAdd(monthEnd(S.today), 1).slice(0, 7);
+  var yms = S.menus.map(function (m) { return m.ym; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort();
+  var list = S.menus.filter(function (m) { return (UI.mym === 'all' || (UI.mym === 'common' ? !m.ym : m.ym === UI.mym)) && (!q || (m.name + ' ' + m.kw).toLowerCase().indexOf(q) >= 0); });
+  var ymOpts = function (sel) { return [['', '공통']].concat([cur, nxt].concat(yms).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().map(function (x) { return [x, ymLabel(x) + ' 이벤트']; })).map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''); };
+  var h = '<div class="card"><h2>가격표</h2><div class="sub">예약의 희망 시술을 금액으로 바꿀 때 씁니다. 예약 관리와 수신함(익스텐션)이 이 가격표 하나를 같이 씁니다. 가격을 바꿔도 이미 예약에 넣은 금액은 바뀌지 않습니다.</div></div>';
+  h += '<div class="card filters"><div><span class="flabel">적용</span>' + segHtml('mym', [['all', '전체'], ['common', '공통']].concat(yms.map(function (x) { return [x, ymLabel(x) + ' 이벤트']; })), UI.mym) + '</div>' +
+    '<div style="flex:1;min-width:180px"><input class="inp" id="mq" placeholder="시술명 또는 찾는 말 검색" value="' + esc(UI.mq) + '"></div><div class="hint">' + S.menus.length + '개 중 ' + list.length + '개</div></div>';
+  h += '<div class="card"><h2>시술 추가</h2><div class="madd"><input class="inp" id="m-name" placeholder="시술명 (예: 피코토닝 1회)" aria-label="시술명"><input class="inp num" id="m-price" inputmode="numeric" placeholder="가격 (원)" aria-label="가격 (원)"><input class="inp" id="m-kw" placeholder="찾는 말 (예: pico toning, pico)" aria-label="찾는 말"><select class="inp" id="m-ym" aria-label="적용">' + ymOpts('') + '</select><button class="btn pri" id="menuAdd">추가</button></div>' +
+    '<details style="margin-top:10px"><summary>여러 줄 한 번에 넣기 (엑셀에서 복사해 붙여넣기)</summary><textarea class="inp" id="mbulk" style="margin-top:8px;min-height:90px;font-size: 12.5px" placeholder="시술명, 가격, 찾는 말, 적용 월(비우면 공통)&#10;아쿠아필 바디, 120000, body peel&#10;피코토닝 1회, 110000, , ' + nxt + '"></textarea><div class="actions" style="margin-top:6px"><button class="btn" id="mbulkAdd">넣기</button></div><div class="hint">한 줄에 한 시술입니다. 엑셀에서 복사하면 탭으로, 직접 쓰면 쉼표로 나눕니다(직접 쓸 때는 가격에 쉼표를 넣지 않습니다). 이름과 적용 월이 같은 행이 이미 있으면 건너뜁니다. 실제 화면에서는 엑셀·CSV 파일을 바로 올릴 수도 있습니다.</div></details></div>';
+  h += '<div class="card" style="padding:6px 6px 10px"><div class="tablewrap"><table class="mtable"><thead><tr><th>시술명</th><th class="r">가격 (원)</th><th>찾는 말 (영어·별칭)</th><th>적용</th><th></th></tr></thead><tbody>' +
+    (list.length ? list.map(function (m) { var a = ' data-mid="' + m.id + '"'; return '<tr><td><input class="inp" aria-label="시술명" data-mf="name"' + a + ' value="' + esc(m.name) + '"></td><td><input class="inp num r" aria-label="가격" inputmode="numeric" data-mf="price"' + a + ' value="' + n0(m.price) + '"></td><td><input class="inp" aria-label="찾는 말" data-mf="kw"' + a + ' value="' + esc(m.kw) + '"' + (m.ym ? ' placeholder="비우면 같은 이름 공통 행의 찾는 말로 찾음"' : '') + '></td><td><select class="inp" aria-label="적용" data-mf="ym"' + a + '>' + ymOpts(m.ym) + '</select></td><td><button class="btn sm" data-mdel="' + m.id + '" aria-label="' + esc(m.name) + ' 삭제">삭제</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">조건에 맞는 시술이 없습니다.</td></tr>') +
+    '</tbody></table></div></div>';
+  h += '<div class="explain"><b>희망 시술을 찾는 방법</b>: 예약의 "피부 고민·관심 시술" 글에 시술명이나 찾는 말이 들어 있으면 그 시술을 시술 목록에 넣습니다. 고객 폼은 영어 등 원문 그대로라서 찾는 말에 영어 표현을 적어 둡니다(예: acne scar, pico). 같은 이름의 월 이벤트 행이 있으면 예약일이 그 달인 예약에는 이벤트 가격만 넣고, 공통 가격과 함께 두 번 넣지 않습니다. 다른 달에는 공통 가격을 쓰고, 공통 행이 없으면 넣지 않습니다.</div>';
+  v.innerHTML = h;
+}
+function sd(d) { return (d.slice(0, 4) !== S.today.slice(0, 4) ? d.slice(0, 4) + '/' : '') + md(d); }
+function resvWhen(o) {
+  var t = o.confirmedAt || o.visitDate || o.p1; if (!t) return '-';
+  var d = t.slice(0, 10);
+  return sd(d) + ' (' + DOW[dow(d)] + ')' + (t.length > 10 ? ' ' + t.slice(11) : '') + (o.confirmedAt || o.visitDate ? '' : ' <span class="hint">희망</span>');
+}
+// 목록 쪽 이동: 처음·끝과 지금 쪽 앞뒤 한 쪽씩만 번호를 보인다
+function pagerHtml(total, page, pages, from, count, order) {
+  if (!total) return '';
+  var info = '<span class="pinfo num"><b>' + (from + 1) + '–' + (from + count) + '</b> / ' + total + '건 · ' + order + '</span>';
+  if (pages < 2) return '<div class="pager">' + info + '</div>';
+  var nums = [], last = 0, p;
+  for (p = 1; p <= pages; p++) if (p === 1 || p === pages || Math.abs(p - page) <= 1) nums.push(p);
+  var btn = nums.map(function (x) { var g = last && x - last > 1 ? '<span class="gap" aria-hidden="true">…</span>' : ''; last = x; return g + '<button data-page="' + x + '"' + (x === page ? ' aria-current="page"' : '') + ' aria-label="' + x + '쪽">' + x + '</button>'; }).join('');
+  return '<div class="pager">' + info + '<nav aria-label="예약 목록 쪽 이동"><button data-page="' + (page - 1) + '"' + (page <= 1 ? ' disabled' : '') + '>이전</button>' + btn + '<button data-page="' + (page + 1) + '"' + (page >= pages ? ' disabled' : '') + '>다음</button></nav></div>';
+}
+// 응대 지연: 검토중인데 등록한 지 3일 이상이거나 희망 1순위 날짜가 이미 지난 예약
+function isLate(o) { var p1 = (o.p1 || '').slice(0, 10); return o.status === '검토중' && (dDiff(S.today, o.regDate) >= 3 || (!!p1 && p1 < S.today)); }
+function amtSum(l) { return l.reduce(function (s, o) { return s + (o.revenue || 0); }, 0); }
+// 예약 관리 숫자: 기간·기준·채널로 고른 예약 중 확정과 방문완료의 금액을 더한다(검색과 상태 탭은 반영하지 않음)
+function resvMetrics() {
+  var rg = resvRange(), byResv = UI.rbasis === 'resv', key = byResv ? resvDay : function (o) { return o.regDate; };
+  var chq = S.resv.filter(function (o) { return UI.rch === 'all' || o.channel === UI.rch; });
+  var set = chq.filter(function (o) { return inRange(key(o), rg); });
+  var by = function (st) { return set.filter(function (o) { return o.status === st; }); };
+  var conf = by('확정'), done = by('방문완료'), review = by('검토중'), cd = conf.concat(done);
+  return { rg: rg, key: key, byResv: byResv, set: set, conf: conf, done: done, review: review,
+    rev: amtSum(cd), revConf: amtSum(conf), revDone: amtSum(done), pay: cd.filter(function (o) { return o.revenue > 0; }).length,
+    noAmt: cd.filter(function (o) { return o.revenue == null; }).length, revReview: amtSum(review),
+    outReview: chq.filter(function (o) { return o.status === '검토중' && !inRange(key(o), rg); }).length,
+    late: chq.filter(isLate).length,
+    noDay: byResv ? chq.filter(function (o) { return !resvDay(o); }).length : 0 };
+}
+function renderReservations() {
+  var dkey = UI.panel && UI.panel.src === 'web' ? 'web' : 'r' + UI.sel, od = $('#detail'), dst = od && od.getAttribute('data-k') === dkey ? od.scrollTop : 0;
+  var v = $('#v-reservations'), q = UI.q.trim().toLowerCase(), r = resvMetrics(), basisName = r.byResv ? '예약일' : '등록일';
+  // 검색할 때는 기간과 상관없이 찾는다(기간 밖 고객을 전화번호로 찾을 수 있게)
+  var hit = function (o) { return o.name.toLowerCase().indexOf(q) >= 0 || o.phone.replace(/\s/g, '').indexOf(q.replace(/\s/g, '')) >= 0; };
+  var base = q ? S.resv.filter(function (o) { return (UI.rch === 'all' || o.channel === UI.rch) && hit(o); }) : r.set;
+  var counts = { '전체': base.length }; Object.keys(ST).forEach(function (k) { counts[ST[k]] = base.filter(function (o) { return o.status === ST[k]; }).length; });
+  // 응대 지연은 기간과 상관없이 모은다(희망일이 고른 기간보다 앞선 예약이 가장 오래 기다린 예약이다). 채널과 검색은 반영한다.
+  var lateList = S.resv.filter(function (o) { return (UI.rch === 'all' || o.channel === UI.rch) && (!q || hit(o)) && isLate(o); }), lateOn = UI.stab === '응대 지연';
+  var norev = base.filter(noAmt).length, lateN = lateList.length;
+  var list = lateOn ? lateList.slice().sort(function (a, b) { return a.regDate < b.regDate ? -1 : a.regDate > b.regDate ? 1 : a.id - b.id; })
+    : base.filter(function (o) { return UI.stab === '전체' ? true : UI.stab === '금액 미입력' ? noAmt(o) : o.status === UI.stab; })
+      .sort(function (a, b) { var ka = r.key(a), kb = r.key(b); return ka < kb ? 1 : ka > kb ? -1 : b.id - a.id; });
+  // 목록은 20건씩 나눠 보인다. 기간·기준·채널·상태 탭·검색이 바뀌면 1쪽으로 돌아간다.
+  var PER = 20, sig = [UI.rperiod, UI.rweek, UI.rfrom, UI.rto, UI.rbasis, UI.rch, UI.stab, q].join('|');
+  if (sig !== UI.rsig) { UI.rsig = sig; UI.rpage = 1; }
+  // 다른 화면에서 연 예약이나 방금 등록한 예약은 그 예약이 있는 쪽으로 간다
+  if (UI.rjump) { UI.rjump = false; for (var ji = 0; ji < list.length; ji++) if (list[ji].id === UI.sel) { UI.rpage = Math.floor(ji / PER) + 1; break; } }
+  var pages = Math.max(1, Math.ceil(list.length / PER)); UI.rpage = Math.min(Math.max(1, UI.rpage), pages);
+  var pfrom = (UI.rpage - 1) * PER, shown = list.slice(pfrom, pfrom + PER);
+  // 위쪽 필터: 분석과 같은 기간 필터 + 기준(예약일·등록일) + 채널
+  var h = '<div class="card filters">' + periodFilterHtml('r', r.rg, r.byResv) +
+    '<div><span class="flabel">기준</span>' + segHtml('rbasis', [['resv', '예약일'], ['reg', '등록일']], UI.rbasis) + '</div>' +
+    '<div><span class="flabel">채널</span>' + segHtml('rch', [['all', '통합'], ['ig', '인스타그램'], ['wa', '왓츠앱']], UI.rch) + '</div>' +
+    '<div class="hint num">' + r.rg[0] + ' ~ ' + r.rg[1] + ' · ' + (dDiff(r.rg[1], r.rg[0]) + 1) + '일' + (r.rg[1] > S.today ? ' (오늘 이후 포함)' : '') + '</div>' +
+    (r.byResv ? '<div class="explain" style="flex-basis:100%;margin-top:0"><b>예약일</b>: 확정된 예약은 확정 일시(방문완료는 방문일), 아직 확정 전인 예약은 희망 1순위 날짜입니다. 앞으로 잡힌 예약도 볼 수 있게 오늘 이후 날짜까지 고를 수 있습니다.</div>' : '') + '</div>';
+  var mixc = mixOf(r.set), doneN = mixc.v + mixc.ns;
+  h += '<div class="rtop"><div class="tgroup"><div class="tgh"><b>매출</b><span class="bpill">' + basisName + ' 기준</span><span>확정과 방문완료 예약의 금액을 더합니다. 검토중과 취소는 넣지 않습니다.</span></div><div class="tiles two">' +
+    tile('매출 (확정 + 방문완료)', n0(r.rev), '원', '방문완료 ' + won(r.revDone) + ' · 확정 ' + won(r.revConf)) +
+    tile('객단가', r.pay ? n0(r.rev / r.pay) : '-', r.pay ? '원' : '', '매출 ÷ 금액이 있는 예약 ' + r.pay + '건') + '</div></div>' +
+    '<div class="tgroup"><div class="tgh"><b>예약 현황</b><span class="bpill">' + basisName + ' 기준</span><span>이 기간 예약 ' + mixc.n + '건의 지금 상태입니다.</span></div><div class="tile wide">' + mixHtml(mixc) +
+    '<div class="kv">' + kv('노쇼율', pct(mixc.ns, doneN), '', '노쇼 ' + mixc.ns + '건 ÷ 방문완료와 노쇼 ' + doneN + '건') +
+    kv('취소율', pct(mixc.x + mixc.ns, mixc.n), '', '취소 ' + (mixc.x + mixc.ns) + '건(노쇼 포함) ÷ 예약 ' + mixc.n + '건') + '</div></div></div></div>';
+  h += '<div class="notes">' +
+    (r.late ? '<button class="note w" data-stab="응대 지연" title="목록을 응대 지연 예약으로 좁힙니다">응대 지연 <b>' + r.late + '건</b> (검토중 3일 이상 또는 희망일 지남 · 기간과 상관없음)</button>' : '') +
+    (r.noAmt ? '<button class="note w" data-stab="금액 미입력" title="목록을 금액 미입력 예약으로 좁힙니다">금액 미입력 (확정·방문완료) <b>' + r.noAmt + '건</b></button>' : '<span class="note">금액 미입력 (확정·방문완료) <b>0건</b></span>') +
+    '<span class="note">분석 화면의 매출은 방문완료만 셉니다</span>' +
+    '<span class="note">검토중 <b>' + r.review.length + '건</b> · 금액 <b>' + won(r.revReview) + '</b> (매출에 넣지 않음)</span>' +
+    (r.outReview ? '<span class="note">이 기간 밖 검토중 <b>' + r.outReview + '건</b></span>' : '') +
+    (r.noDay ? '<span class="note w">예약일이 없는 예약 <b>' + r.noDay + '건</b> (희망 일시도 확정 일시도 없어 예약일 기준에서 빠짐)</span>' : '') + '</div>';
+  h += '<div class="card filters"><div class="stabs">' + ['검토중', '확정', '방문완료', '취소', '전체'].map(function (s) { return '<button data-stab="' + s + '" aria-pressed="' + (UI.stab === s) + '">' + s + '<b>' + counts[s] + '</b></button>'; }).join('') +
+    '<button data-stab="금액 미입력" aria-pressed="' + (UI.stab === '금액 미입력') + '" title="확정·방문완료인데 금액이 없는 예약">금액 미입력<b>' + norev + '</b></button>' +
+    '<button data-stab="응대 지연" aria-pressed="' + (UI.stab === '응대 지연') + '" title="검토중인데 등록한 지 3일 이상이거나 희망 1순위 날짜가 지난 예약. 기간과 상관없이 모두 보입니다">응대 지연<b>' + lateN + '</b></button></div>' +
+    '<div style="flex:1;min-width:180px"><input class="inp" id="q" placeholder="이름 또는 전화번호 검색 (기간과 상관없이 찾음)" value="' + esc(UI.q) + '"></div>' +
+    '<button class="btn pri" id="webReg">예약 등록 (폼 붙여넣기)</button></div>';
+  h += '<div class="resv"><div class="card" id="rlist" style="padding:6px 6px 10px"><div class="tablewrap"><table><thead><tr><th>이름<span class="thb">국적</span></th><th>채널</th><th>상태</th><th>등록</th><th>예약일시</th><th class="r">매출</th></tr></thead><tbody>' +
+    (list.length ? shown.map(function (o) {
+      var age = o.status === '검토중' ? ' <span class="age' + (isLate(o) ? ' late' : '') + '" title="등록한 지 ' + dDiff(S.today, o.regDate) + '일">D+' + dDiff(S.today, o.regDate) + '</span>' : '';
+      var sub = [esc(o.nat), o.interp === '예' ? '통역 필요' : ''].filter(Boolean).join(' · ');
+      return '<tr class="row' + (UI.sel === o.id ? ' sel' : '') + '" data-id="' + o.id + '" tabindex="0"><td><b>' + esc(o.name) + '</b><span class="subt">' + sub + '</span></td><td><span class="chan ' + o.channel + '">' + CH[o.channel] + '</span></td><td>' + statusPill(o) + age + '</td><td class="num" title="' + o.regDate + '">' + sd(o.regDate) + '</td><td class="num">' + resvWhen(o) + '</td><td class="r">' + (o.revenue == null ? '-' : won(o.revenue)) + '</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="empty">조건에 맞는 예약이 없습니다. 위쪽 기간이나 상태 탭을 바꿔 보세요.</td></tr>') +
+    '</tbody></table></div>' + (lateOn ? '<div class="hint" style="padding:8px 10px">응대 지연은 위쪽 기간과 상관없이 모두 보이고, 오래 기다린 예약부터 나옵니다.</div>' : '') + pagerHtml(list.length, UI.rpage, pages, pfrom, shown.length, lateOn ? '오래 기다린 순' : basisName + '이 늦은 순') + '</div>';
+  h += '<div class="card" id="detail" data-k="' + dkey + '">' + (UI.panel && UI.panel.src === 'web' ? webPanelHtml() : detailHtml()) + '</div></div>';
+  v.innerHTML = h;
+  if (dst) $('#detail').scrollTop = dst;
+}
+// 다른 화면에서 예약을 열 때, 지금 기간에 안 보이면 등록일 기준으로 그 예약이 보이게 바꾼다
+function showResv(o) {
+  var k = UI.rbasis === 'resv' ? resvDay(o) : o.regDate;
+  if (!inRange(k, resvRange())) { UI.rbasis = 'reg'; UI.rperiod = 'custom'; UI.rfrom = o.regDate; UI.rto = S.today; }
+}
+function fld(o, f, label, type, opts, full) {
+  var val = o[f] == null ? '' : o[f], inner;
+  if (type === 'select') inner = '<select class="inp" id="d-' + f + '" data-f="' + f + '">' + opts.map(function (x) { return '<option' + (x === val ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>';
+  else if (type === 'area') inner = '<textarea class="inp" id="d-' + f + '" data-f="' + f + '">' + esc(val) + '</textarea>';
+  else inner = '<input class="inp" id="d-' + f + '" data-f="' + f + '" type="' + (type || 'text') + '" value="' + esc(val) + '">';
+  return '<div class="fld' + (full ? ' full' : '') + '"><label for="d-' + f + '">' + label + '</label>' + inner + '</div>';
+}
+function detailHtml() {
+  var o = S.resv.filter(function (x) { return x.id === UI.sel; })[0];
+  if (!o) return '<div class="empty">목록에서 예약을 누르면 여기에 상세가 열립니다.</div>';
+  var h = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap"><div><h2 style="font-size:16px">' + esc(o.name) + '</h2><div class="sub"><span class="chan ' + o.channel + '">' + CH[o.channel] + '</span> · 등록 ' + o.regDate + '</div></div><div>' + statusPill(o) + '</div></div>';
+  h += '<div class="sect"><h3>상태 바꾸기</h3><div class="actions">' + ['검토중', '확정', '방문완료'].map(function (s) { return '<button class="btn sm" data-status="' + s + '"' + (o.status === s ? ' disabled' : '') + '>' + s + '</button>'; }).join('') +
+    '<select class="inp" id="cancelReason" style="width:auto"><option value="">취소 사유 (선택)</option><option>노쇼</option><option>고객 요청</option><option>일정 불가</option><option>기타</option></select><button class="btn sm" data-status="취소"' + (o.status === '취소' ? ' disabled' : '') + '>취소로 바꾸기</button></div>' +
+    (UI.err ? '<div class="err">' + esc(UI.err) + '</div>' : '') +
+    '<div class="form">' + fld(o, 'confirmedAt', '확정 일시 (KST)', 'datetime-local') + fld(o, 'visitDate', '방문일', 'date') + '</div>' +
+    '<div class="hint">확정 예약은 방문일 다음 날 0시에 자동으로 방문완료가 됩니다. 오지 않았다면 취소(노쇼)로 바꿉니다.</div></div>';
+  // 매출은 검토중부터 넣는다(가격표에서 시술을 골라 합계를 낸다). 예약 관리의 매출에는 확정부터, 분석 화면의 매출에는 방문완료부터 들어간다.
+  var revHint = { '검토중': '검토 중에도 넣을 수 있습니다. 예약 관리의 매출(확정 + 방문완료)에는 확정된 뒤부터 들어갑니다.', '확정': '예약 관리의 매출에 들어갑니다. 방문완료가 되면 이 금액이 그대로 분석 화면의 매출이 되므로, 실제 결제와 다르면 고칩니다.', '방문완료': '분석 화면의 매출입니다. 시술이 없으면 "금액 미입력"입니다. 결제가 없었으면 직접 항목에 0원을 넣습니다.' }[o.status];
+  var editing = UI.ed && UI.ed.id === o.id && UI.ed.where === 'resv';
+  h += '<div class="sect"><h3>시술·매출</h3>' + (editing ? itemsEditor('ed', UI.ed.items, edYm()) + '<div class="actions"><button class="btn sm pri" data-edsave="1">저장</button><button class="btn sm" data-edcancel="1">취소</button></div>'
+    : itemsRead(o) + (o.status !== '취소' ? '<div><button class="btn sm" data-edopen="' + o.id + '">시술·금액 수정</button></div>' : '')) +
+    '<div class="hint">' + (o.status === '취소' ? '취소된 예약이라 매출에 넣지 않습니다.' : revHint) + '</div></div>';
+  h += '<div class="sect"><h3>예약 정보</h3><div class="form">' + fld(o, 'name', '여권 영문 이름') + fld(o, 'nat', '국적') + fld(o, 'dob', '생년월일', 'date') + fld(o, 'phone', '전화번호') +
+    fld(o, 'gender', '성별', 'select', ['여', '남', '모름']) + fld(o, 'source', '유입 경로', 'select', SOURCES) + fld(o, 'consult', '상담 필요', 'select', ['예', '아니오', '모름']) + fld(o, 'interp', '통역 필요', 'select', ['예', '아니오', '모름']) +
+    fld(o, 'concerns', '피부 고민·관심 시술', 'area', null, true) + fld(o, 'memo', '메모', 'area', null, true) + '</div></div>';
+  h += '<div class="sect"><h3>폼 원문</h3><div class="bubble" style="font-size: 12.5px">' + esc(o.raw) + '</div></div>';
+  h += '<div class="sect"><h3>변경 기록</h3><div class="hist num">' + o.hist.map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div></div>';
+  return h;
+}
+function setStatus(o, s, reason) {
+  UI.err = '';
+  if (s === '확정' && !o.confirmedAt) { UI.err = '확정 일시를 먼저 넣으세요.'; return; }
+  if (s === '방문완료') { if (!o.visitDate && o.confirmedAt) o.visitDate = o.confirmedAt.slice(0, 10); if (!o.visitDate) { UI.err = '방문일을 먼저 넣으세요.'; return; } }
+  if (s === '확정') { o.everConfirmed = true; if (!o.visitDate) o.visitDate = o.confirmedAt.slice(0, 10); }
+  if (s === '방문완료') { o.everConfirmed = true; o.everVisited = true; }
+  o.cancelReason = s === '취소' ? (reason || '') : '';
+  log(o, o.status + ' → ' + s + (s === '취소' && reason ? ' (' + reason + ')' : ''));
+  o.status = s;
+}
+function autoComplete() {
+  var n = 0;
+  S.resv.forEach(function (o) { if (o.status === '확정' && o.visitDate && o.visitDate < S.today) { o.status = '방문완료'; o.everVisited = true; o.hist.unshift(S.today + ' 확정 → 방문완료 (자동, 방문일 다음 날 0시)'); n++; } });
+  return n;
+}
+
+// ---------- 폼 읽기 (목업에서는 규칙으로 흉내 낸다. 실제로는 서버의 AI가 읽는다) ----------
+function parseForm(text) {
+  var out = {}, flags = {};
+  function line(re) { var m = re.exec(text); return m ? m[1].trim() : null; }
+  var name = line(/full name[^:\n]*:[ \t]*(.*)/i), nat = line(/nationality[^:\n]*:[ \t]*(.*)/i), dob = line(/date of birth[^:\n]*:[ \t]*(.*)/i), phone = line(/phone[^:\n]*:[ \t]*(.*)/i),
+    gender = line(/gender[^:\n]*:[ \t]*(.*)/i), consult = line(/consultation[^:\n]*:[ \t]*(.*)/i), interp = line(/interpreter[^:\n]*:[ \t]*(.*)/i), concerns = line(/skin concerns[^:\n]*:[ \t]*(.*)/i),
+    p1 = line(/1st choice[ \t]*:[ \t]*(.*)/i), p2 = line(/2nd choice[ \t]*:[ \t]*(.*)/i), p3 = line(/3rd choice[ \t]*:[ \t]*(.*)/i), src = line(/how did you hear[^:\n]*:[ \t]*(.*)/i);
+  if (p3 != null) p3 = p3.replace(/\s*(\d+\.\s*)?-?\s*How did you hear.*$/i, '').trim();
+  var found = [name, nat, dob, phone, gender, consult, interp, concerns, p1, src].filter(function (x) { return x != null; }).length;
+  out.isForm = found >= 3;
+  function need(k, v, why) { if (!v) flags[k] = why || '폼에 값이 없습니다'; }
+  out.name = name || ''; need('name', name); out.nat = nat || ''; need('nat', nat); out.phone = phone || ''; need('phone', phone); out.concerns = concerns || ''; need('concerns', concerns);
+  // 생년월일
+  out.dob = '';
+  if (dob) {
+    var p = dob.split(/[\/.\-\s]+/).map(Number);
+    if (p.length === 3 && p.every(function (x) { return !isNaN(x); })) {
+      var yr = function (y) { return y > 99 ? y : (y > 26 ? 1900 + y : 2000 + y); }, c = [], ok = function (m, d) { return m >= 1 && m <= 12 && d >= 1 && d <= 31; };
+      var iso = function (y, m, d) { return yr(y) + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); };
+      if (p[0] > 999) { if (ok(p[1], p[2])) c.push(iso(p[0], p[1], p[2])); }
+      else { if (p[2] <= 31 && ok(p[1], p[2])) c.push(iso(p[0], p[1], p[2])); if (ok(p[1], p[0])) c.push(iso(p[2], p[1], p[0])); if (ok(p[0], p[1])) c.push(iso(p[2], p[0], p[1])); }
+      c = c.filter(function (x, i) { return c.indexOf(x) === i; });
+      if (c.length === 1) out.dob = c[0];
+      else if (c.length > 1) { out.dob = c[0]; flags.dob = '날짜 순서가 여러 가지로 읽힙니다 (' + c.join(' 또는 ') + '). 원문: ' + dob; }
+      else flags.dob = '날짜로 읽을 수 없습니다. 원문: ' + dob;
+    } else flags.dob = '날짜로 읽을 수 없습니다. 원문: ' + dob;
+  } else flags.dob = '폼에 값이 없습니다';
+  out.gender = !gender ? '모름' : /^\s*f/i.test(gender) ? '여' : /^\s*m/i.test(gender) ? '남' : '모름'; if (out.gender === '모름') flags.gender = gender ? '읽을 수 없습니다. 원문: ' + gender : '폼에 값이 없습니다';
+  function yn(v, k) { var r = !v ? '모름' : /^\s*y/i.test(v) ? '예' : /^\s*n/i.test(v) ? '아니오' : '모름'; if (r === '모름') flags[k] = v ? '읽을 수 없습니다. 원문: ' + v : '폼에 값이 없습니다'; return r; }
+  out.consult = yn(consult, 'consult'); out.interp = yn(interp, 'interp');
+  var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function when(v, k) {
+    if (!v) { if (k === 'p1') flags[k] = '폼에 값이 없습니다'; return ''; }
+    var mo, da, hr, mi, ap, m = /(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(v);
+    if (m) { mo = +m[1]; da = +m[2]; hr = +m[3]; mi = m[4] || '00'; ap = m[5]; }
+    else { m = /([a-z]{3})[a-z]*\.?\s+(\d{1,2})\D+?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(v); if (m && MON[m[1].toLowerCase()]) { mo = MON[m[1].toLowerCase()]; da = +m[2]; hr = +m[3]; mi = m[4] || '00'; ap = m[5]; } }
+    if (!mo || hr > 23) { flags[k] = '날짜와 시각으로 읽을 수 없습니다. 원문: ' + v; return ''; }
+    if (ap && /pm/i.test(ap) && hr < 12) hr += 12;
+    var y = Number(S.today.slice(0, 4)), d = y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + da).slice(-2);
+    if (d < S.today) d = (y + 1) + d.slice(4);
+    return d + 'T' + ('0' + hr).slice(-2) + ':' + mi;
+  }
+  out.p1 = when(p1, 'p1'); out.p2 = when(p2, 'p2'); out.p3 = when(p3, 'p3');
+  out.sourceRaw = src || '';
+  out.source = !src ? '모름' : /insta|\big\b/i.test(src) ? 'Instagram' : /google/i.test(src) ? 'Google' : /friend|family|recommend/i.test(src) ? '지인' : /tiktok/i.test(src) ? 'TikTok' : /youtube/i.test(src) ? 'YouTube' : '기타';
+  if (!src) flags.source = '폼에 값이 없습니다';
+  out.flags = flags; return out;
+}
+
+// ---------- 수신함 화면 ----------
+function thread() { return S.threads.filter(function (t) { return t.id === UI.thread; })[0]; }
+function renderInbox() {
+  var v = $('#v-inbox'), t = thread(), d = S.days[S.today];
+  var h = '<div class="card filters"><div><b>오늘 인입</b> <span class="num">인스타그램 ' + d.ig + ' · 왓츠앱 ' + d.wa + ' · 통합 ' + (d.ig + d.wa) + '</span></div>' +
+    '<div class="hint">실제 수신함을 본뜬 구조 예시입니다. 대화 목록의 [새 메시지 도착]으로 인입 집계를, 말풍선 아래 [예약 등록]으로 등록 흐름을 확인합니다.</div></div>';
+  h += '<div class="inbox"><div class="tlist"><div class="ctabs">' + ['ig', 'wa'].map(function (c) { return '<button data-ichan="' + c + '" aria-pressed="' + (UI.ichan === c) + '">' + CH[c] + '</button>'; }).join('') + '</div>' +
+    S.threads.filter(function (x) { return x.channel === UI.ichan; }).map(function (x) { var last = x.msgs[x.msgs.length - 1]; return '<div class="titem' + (x.id === UI.thread ? ' on' : '') + '" data-thread="' + x.id + '"><div class="nm">' + esc(x.name) + '</div><div class="pv">' + esc((last.from === 'me' ? 'You: ' : '') + last.text.split('\n')[0]) + '</div><div><button class="btn sm" data-arrive="' + x.id + '">새 메시지 도착</button></div></div>'; }).join('') +
+    '<div class="titem" style="cursor:default"><div class="hint">새 고객의 문의</div><div><button class="btn sm" data-arrive="new">새 고객 메시지 도착</button></div></div></div>';
+  h += '<div class="chat"><div class="chat-h"><span>' + esc(t.name) + '</span><span class="chan ' + t.channel + '">' + CH[t.channel] + '</span></div><div class="msgs">' +
+    t.msgs.map(function (m, i) { return '<div class="msg ' + (m.from === 'me' ? 'me' : '') + '"><div class="bubble">' + esc(m.text) + '</div><div class="arow"><span class="old">번역 보기</span><span class="old">원문 복사</span><button data-reg="' + i + '">예약 등록</button></div></div>'; }).join('') + '</div></div>';
+  h += '<div class="panel">' + panelHtml(t) + '</div></div>';
+  v.innerHTML = h;
+}
+function pf(k, label, type, opts, full) {
+  var P = UI.panel, val = P.data[k] == null ? '' : P.data[k], fl = P.data.flags[k], inner;
+  if (type === 'select') inner = '<select class="inp" id="p-' + k + '" data-pf="' + k + '">' + opts.map(function (x) { return '<option' + (x === val ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>';
+  else if (type === 'area') inner = '<textarea class="inp" id="p-' + k + '" data-pf="' + k + '">' + esc(val) + '</textarea>';
+  else inner = '<input class="inp" id="p-' + k + '" data-pf="' + k + '" type="' + (type || 'text') + '" value="' + esc(val) + '">';
+  return '<div class="fld' + (full ? ' full' : '') + '"><label for="p-' + k + '">' + label + (fl ? '<span class="flag">확인 필요</span>' : '') + '</label>' + inner + (fl ? '<div class="why">' + esc(fl) + '</div>' : '') + '</div>';
+}
+function panelHtml(t) {
+  var P = UI.panel, o = t.resvId && byId(t.resvId);
+  // 이 대화의 예약 금액을 익스텐션에서 바로 고친다 (같은 가격표, 같은 시술 목록)
+  if (UI.ed && UI.ed.where === 'inbox' && o && UI.ed.id === o.id) return '<div style="display:flex;justify-content:space-between;align-items:center"><h3>시술·금액 수정</h3><button class="btn sm" data-edcancel="1">닫기</button></div>' +
+    '<div class="banner"><b>' + esc(o.name) + '</b> (' + o.status + ') · 웹의 예약 관리와 같은 가격표로 고치고, 저장하면 바로 반영됩니다.</div>' + itemsEditor('ed', UI.ed.items, edYm()) +
+    '<div class="actions"><button class="btn pri" data-edsave="1">저장</button><button class="btn" data-edcancel="1">취소</button></div>';
+  if (!P || P.src !== t.id) return '<h3>예약 등록</h3><div class="hint">말풍선 아래 [예약 등록]을 누르면 그 말풍선의 글만 읽어 여기에 채웁니다. 누르기 전에는 어떤 글도 읽지 않습니다.</div>' + existing(t);
+  if (P.loading) return '<h3>예약 등록</h3><div><span class="spin"></span>AI가 폼을 읽는 중입니다…</div>';
+  return '<div style="display:flex;justify-content:space-between;align-items:center"><h3>예약 등록</h3><button class="btn sm" id="closePanel">닫기</button></div>' + existing(t) + panelBody(P);
+}
+// 등록 패널 본문: 수신함(익스텐션)과 웹 예약 관리가 같이 쓴다
+function panelBody(P) {
+  var d = P.data, nflag = Object.keys(d.flags).length, web = P.src === 'web', h = '';
+  if (!d.isForm) h += '<div class="banner" style="background:var(--warn-bg)">예약폼으로 보이지 않습니다. 원문을 고치거나 다른 글을 붙여 넣고 [다시 읽기]를 누르세요.</div>';
+  else h += '<div class="banner">' + (nflag ? '확인이 필요한 항목이 <b>' + nflag + '개</b> 있습니다. 고친 뒤 저장하세요.' : '모든 항목을 읽었습니다. 확인하고 저장하세요.') + '</div>';
+  h += '<div class="form">' + (web ? pf('chname', '채널', 'select', ['인스타그램', '왓츠앱']) : '') + pf('name', '여권 영문 이름') + pf('nat', '국적') + pf('dob', '생년월일', 'date') + pf('phone', '전화번호') +
+    pf('gender', '성별', 'select', ['여', '남', '모름']) + pf('source', '유입 경로', 'select', SOURCES) + pf('consult', '상담 필요', 'select', ['예', '아니오', '모름']) + pf('interp', '통역 필요', 'select', ['예', '아니오', '모름']) +
+    pf('concerns', '피부 고민·관심 시술', 'area', null, true) + pf('p1', '희망 1순위 (KST)', 'datetime-local') + pf('p2', '희망 2순위', 'datetime-local') + pf('p3', '희망 3순위', 'datetime-local') +
+    pf('confirmedAt', '확정 일시 (비워 둘 수 있음)', 'datetime-local') + pf('memo', '메모', 'area', null, true) + '</div>';
+  h += '<div class="sect" style="margin-top:0"><h3>시술·매출 <span class="hint" style="font-weight:500">희망 시술에서 가격표로 찾은 초안</span></h3>' + itemsEditor('pn', P.items, pnYm()) + '</div>';
+  h += '<div class="fld"><label for="p-raw">폼 원문 (고쳐 쓸 수 있음)</label><textarea class="inp" id="p-raw" style="min-height:120px;font-size: 12.5px">' + esc(P.raw) + '</textarea></div>';
+  h += '<div class="actions"><button class="btn" id="reparse">다시 읽기</button><button class="btn pri" id="saveResv">저장 (검토중으로 등록)</button></div>' + (P.err ? '<div class="err">' + esc(P.err) + '</div>' : '');
+  return h;
+}
+function existing(t) {
+  var o = t.resvId && S.resv.filter(function (x) { return x.id === t.resvId; })[0];
+  return o ? '<div class="banner">이 대화에 등록된 예약 1건: <b>' + esc(o.name) + '</b> (' + o.status + (o.confirmedAt ? ', ' + o.confirmedAt.replace('T', ' ') : '') + ') · 매출 ' + (o.revenue == null ? '금액 미입력' : '<b class="num">' + won(o.revenue) + '</b>') +
+    ' <button class="btn sm" data-open="' + o.id + '">예약 열기</button>' + (o.status !== '취소' ? ' <button class="btn sm" data-edopen="' + o.id + '">시술·금액 수정</button>' : '') + '</div>' : '';
+}
+function arrive(id) {
+  var d = S.days[S.today], ch, name;
+  if (id === 'new') { ch = UI.ichan; name = 'new_customer_' + Math.floor(Math.random() * 100000); }
+  else { var t = S.threads.filter(function (x) { return x.id === id; })[0]; ch = t.channel; name = t.name; }
+  if (S.seenToday[ch][name]) { toast(esc(name) + ' 님은 오늘 이미 1건으로 집계됐습니다. 건수는 그대로입니다.'); return; }
+  S.seenToday[ch][name] = true; d[ch]++; if (d['h' + ch]) d['h' + ch][10]++; // 목업: 새 문의는 10시에 온 것으로 친다
+  toast(CH[ch] + ' 인입 +1 (' + esc(name) + '). 오늘 ' + CH[ch] + ' ' + d[ch] + '건.');
+}
+
+// 직접 지정 기간 반영: 시작일이 늦으면 서로 바꾸고, 데이터가 있는 범위로 맞춘다
+function applyRange(p) {
+  var f = ($('#' + p + 'pfrom') || {}).value, t = ($('#' + p + 'pto') || {}).value;
+  if (!f || !t) { toast('시작일과 종료일을 모두 넣으세요.'); return; }
+  if (f > t) { var x = f; f = t; t = x; }
+  UI[p + 'from'] = f; UI[p + 'to'] = t; render();
+  var r = p ? resvRange() : periodRange(); if (r[0] !== f || r[1] !== t) toast('데이터가 있는 범위에 맞춰 ' + r[0] + ' ~ ' + r[1] + '로 바꿨습니다.');
+}
+
+// ---------- 화면 전환과 이벤트 ----------
+function tab() { var h = location.hash.replace('#', ''); return ['analytics', 'reservations', 'prices', 'inbox'].indexOf(h) >= 0 ? h : 'analytics'; }
+function render() {
+  var t = tab(); tips = [];
+  document.querySelectorAll('.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.tab === t); });
+  // 보이지 않는 화면은 비워서 같은 id가 두 번 생기지 않게 한다
+  document.querySelectorAll('.view').forEach(function (v) { var on = v.id === 'v-' + t; v.classList.toggle('on', on); if (!on) v.innerHTML = ''; });
+  $('#today').textContent = S.today;
+  if (t === 'analytics') renderAnalytics(); else if (t === 'reservations') renderReservations(); else if (t === 'prices') renderPrices(); else renderInbox();
+}
+window.addEventListener('hashchange', render);
+var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (tab() === 'analytics') render(); }, 150); });
+
+// 시술 목록 편집: ctx 'ed' 는 저장된 예약을 고칠 때(UI.ed), 'pn' 은 등록 패널(UI.panel)
+function ctxItems(ctx) { return ctx === 'ed' ? UI.ed.items : UI.panel.items; }
+function ctxYm(ctx) { return ctx === 'ed' ? edYm() : pnYm(); }
+function syncRaw() { var r = $('#p-raw'); if (UI.panel && r) UI.panel.raw = r.value; }
+function startParse(text) {
+  var P = UI.panel; P.loading = true; P.raw = text; P.err = ''; render();
+  setTimeout(function () { if (UI.panel !== P) return; P.loading = false; P.data = parseForm(text); P.data.confirmedAt = ''; P.data.memo = ''; P.data.chname = '인스타그램'; P.items = matchMenus(P.data.concerns, pnYm()); render(); }, 700);
+}
+function num(v) { v = String(v).replace(/[,\s원]/g, ''); return /^-?\d+$/.test(v) ? Number(v) : null; }
+function parseBulk(text) {
+  var added = 0, skipped = 0, bad = 0;
+  text.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).forEach(function (l) {
+    var c = l.indexOf('\t') >= 0 ? l.split('\t').map(function (x) { return x.trim(); }) : l.split(',').map(function (x) { return x.trim(); });
+    var name = c[0], price = num(c[1] || ''), ym = '', kw;
+    if (l.indexOf('\t') >= 0) { kw = c[2] || ''; ym = /^\d{4}-\d{2}$/.test(c[3] || '') ? c[3] : ''; } else { if (/^\d{4}-\d{2}$/.test(c[c.length - 1] || '') && c.length > 2) ym = c.pop(); kw = c.slice(2).filter(Boolean).join(', '); }
+    if (!name || price == null || price < 0) { bad++; return; }
+    if (S.menus.some(function (m) { return m.name === name && m.ym === ym; })) { skipped++; return; }
+    S.menus.push({ id: S.nextMenuId++, name: name, price: price, kw: kw, ym: ym }); added++;
+  });
+  return { added: added, skipped: skipped, bad: bad };
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button, tr.row, .titem'); if (!b) return;
+  var ds = b.dataset;
+  if (ds.set) { UI[ds.set] = ds.val; render(); return; }
+  if (ds.stab) { UI.stab = ds.stab; render(); return; }
+  if (ds.page) { UI.rpage = Number(ds.page); render(); var rl = $('#rlist'); if (rl && rl.getBoundingClientRect().top < 60) rl.scrollIntoView({ block: 'start' }); return; }
+  if (b.matches('tr.row')) { UI.sel = Number(ds.id); UI.err = ''; if (UI.ed && UI.ed.id !== UI.sel) UI.ed = null; if (UI.panel && UI.panel.src === 'web') UI.panel = null; render(); var dt = $('#detail'); if (dt && window.matchMedia('(max-width: 1000px)').matches) dt.scrollIntoView({ block: 'start' }); return; }
+  if (ds.status) { var o = byId(UI.sel); setStatus(o, ds.status, ($('#cancelReason') || {}).value); render(); if (!UI.err && ds.status === '확정' && o.revenue == null) toast('확정했습니다. 금액이 없어 "금액 미입력"으로 잡힙니다.'); return; }
+  if (b.id === 'applyRange' || b.id === 'rapplyRange') { applyRange(b.id === 'rapplyRange' ? 'r' : ''); return; }
+  // 시술·금액 편집
+  if (ds.edopen) { var oe = byId(Number(ds.edopen)), its = JSON.parse(JSON.stringify(oe.items || [])); if (!its.length && oe.revenue != null) its = [{ name: oe.revenue ? '금액 직접 입력' : '결제 없음', unit: oe.revenue, qty: 1, manual: true }]; UI.ed = { id: oe.id, where: tab() === 'inbox' ? 'inbox' : 'resv', items: its }; render(); return; }
+  if (ds.edcancel) { UI.ed = null; render(); return; }
+  if (ds.edsave) {
+    var os = byId(UI.ed.id), its2 = UI.ed.items.filter(function (x) { return x.qty > 0; }), nv = amountOf(its2), oldv = os.revenue;
+    os.items = its2; os.revenue = nv; log(os, '매출 ' + (oldv == null ? '미입력' : won(oldv)) + ' → ' + (nv == null ? '미입력' : won(nv)) + ' (시술 ' + its2.length + '개' + (UI.ed.where === 'inbox' ? ', 수신함에서' : '') + ')'); UI.ed = null; render();
+    toast('시술·금액을 저장했습니다.' + (os.status === '방문완료' ? ' 분석 화면의 매출에 바로 반영됩니다.' : os.status === '확정' ? ' 예약 관리의 매출에 바로 반영됩니다.' : ' 검토중이라 아직 매출에는 넣지 않습니다.')); return;
+  }
+  if (ds.itadd) { syncRaw(); var inp = $('#it-add-' + ds.itadd), nm = inp ? inp.value.trim() : '', mm = nm && menuFor(nm, ctxYm(ds.itadd)); if (!mm) { toast(!nm ? '넣을 시술을 고르세요.' : S.menus.some(function (m) { return m.name === nm; }) ? '"' + esc(nm) + '"은 ' + ymLabel(ctxYm(ds.itadd)) + '에 쓸 가격이 없습니다(다른 달 이벤트 가격만 있음).' : '가격표에 "' + esc(nm) + '"이 없습니다. 목록에서 고르거나 직접 항목을 쓰세요.'); return; } var arr = ctxItems(ds.itadd), ex = arr.filter(function (x) { return !x.manual && x.name === mm.name; })[0]; if (ex) ex.qty++; else arr.push(itemOf(mm)); render(); return; }
+  if (ds.itman) { syncRaw(); ctxItems(ds.itman).push({ name: '직접 입력', unit: 0, qty: 1, manual: true }); render(); return; }
+  if (ds.itdel != null && ds.ctx) { syncRaw(); ctxItems(ds.ctx).splice(Number(ds.itdel), 1); render(); return; }
+  if (ds.itmatch) { syncRaw(); var txt = ds.itmatch === 'ed' ? byId(UI.ed.id).concerns : UI.panel.data.concerns, found = matchMenus(txt, ctxYm(ds.itmatch)); if (ds.itmatch === 'ed') UI.ed.items = found; else UI.panel.items = found; render(); toast(found.length ? '희망 시술에서 ' + found.length + '개를 찾아 시술 목록을 새로 채웠습니다.' : '희망 시술 글에서 가격표의 시술을 찾지 못했습니다.'); return; }
+  // 날짜 넘기기: 자동 방문완료는 금액을 그대로 가져간다
+  if (b.id === 'nextDay') { S.today = dAdd(S.today, 1); S.days[S.today] = { ig: 0, wa: 0, igU: 0, waU: 0, hours: 0, hig: zero24(), hwa: zero24() }; S.seenToday = { ig: {}, wa: {} }; var before = S.resv.filter(function (x) { return x.status === '확정' && x.visitDate && x.visitDate < S.today; }), n = autoComplete(), nm2 = before.filter(function (x) { return x.revenue == null; }).length; render(); toast('날짜가 ' + S.today + '로 넘어갔습니다. 확정 ' + n + '건이 자동으로 방문완료가 됐습니다.' + (n - nm2 ? ' 금액을 넣어 둔 ' + (n - nm2) + '건은 그 금액이 그대로 매출이 됐습니다(실제 결제와 다르면 고치세요).' : '') + (nm2 ? ' 금액이 없는 ' + nm2 + '건은 금액 미입력입니다.<button data-goto="norev">금액 미입력 보기</button>' : ''), 7000); return; }
+  if (ds.goto === 'norev') { UI.stab = '금액 미입력'; location.hash = '#reservations'; render(); return; }
+  if (b.id === 'reset') { S = seed(); UI.week = null; UI.from = null; UI.to = null; UI.rweek = null; UI.rfrom = null; UI.rto = null; UI.sel = null; UI.panel = null; UI.ed = null; UI.err = ''; render(); toast('처음 상태로 되돌렸습니다.'); return; }
+  if (ds.ichan) { UI.ichan = ds.ichan; var first = S.threads.filter(function (x) { return x.channel === UI.ichan; })[0]; UI.thread = first.id; render(); return; }
+  if (ds.arrive) { e.stopPropagation(); arrive(ds.arrive); renderInbox(); return; }
+  if (b.matches('.titem') && ds.thread) { UI.thread = ds.thread; render(); return; }
+  // 예약 등록: 수신함의 말풍선, 또는 웹에서 붙여 넣은 글
+  if (ds.reg) { var t = thread(); UI.ed = null; UI.panel = { src: t.id }; startParse(t.msgs[Number(ds.reg)].text); return; }
+  if (b.id === 'webReg') { UI.ed = null; UI.sel = null; UI.panel = { src: 'web', raw: '' }; render(); return; }
+  if (b.id === 'webSample') { UI.panel.raw = S.threads[0].msgs.filter(function (m) { return /Appointment Request/.test(m.text); })[0].text; UI.panel.err = ''; render(); return; }
+  if (b.id === 'webParse') { var wr = $('#p-raw').value; if (!wr.trim()) { UI.panel.err = '예약폼 글을 붙여 넣으세요.'; UI.panel.raw = ''; render(); return; } startParse(wr); return; }
+  if (b.id === 'closePanel') { UI.panel = null; render(); return; }
+  if (b.id === 'reparse') { var raw2 = $('#p-raw').value, keep = UI.panel.data; UI.panel.raw = raw2; UI.panel.data = parseForm(raw2); UI.panel.data.confirmedAt = keep.confirmedAt; UI.panel.data.memo = keep.memo; UI.panel.data.chname = keep.chname; UI.panel.items = matchMenus(UI.panel.data.concerns, pnYm()); UI.panel.err = ''; render(); return; }
+  if (b.id === 'saveResv') {
+    var P = UI.panel, d = P.data, web = P.src === 'web', t2 = web ? null : thread();
+    syncRaw();
+    if (!d.name.trim()) { P.err = '여권 영문 이름은 꼭 있어야 합니다.'; render(); return; }
+    var its3 = (P.items || []).filter(function (x) { return x.qty > 0; });
+    var o3 = { id: S.nextId++, name: d.name.trim(), nat: d.nat, dob: d.dob, phone: d.phone, gender: d.gender, consult: d.consult, interp: d.interp, concerns: d.concerns, source: d.source, channel: web ? (d.chname === '왓츠앱' ? 'wa' : 'ig') : t2.channel, threadId: web ? null : t2.id, regDate: S.today, p1: d.p1 || '', p2: d.p2 || '', p3: d.p3 || '', confirmedAt: d.confirmedAt || '', visitDate: '', items: its3, revenue: amountOf(its3), cancelReason: '', memo: d.memo || '', raw: P.raw, hist: [S.today + ' 등록 (검토중) · ' + (web ? '웹에서 폼 붙여넣기' : '수신함에서') + (its3.length ? ', 시술 ' + its3.length + '개 ' + won(itemsTotal(its3)) : '')], everConfirmed: false, everVisited: false, status: '검토중' };
+    S.resv.push(o3); UI.panel = null;
+    if (web) { UI.sel = o3.id; UI.stab = '전체'; UI.rjump = true; showResv(o3); render(); toast('검토중 예약을 만들었습니다: ' + esc(o3.name)); return; }
+    t2.resvId = o3.id; render();
+    toast('검토중 예약을 만들었습니다: ' + esc(o3.name) + '<button data-open="' + o3.id + '">예약 관리에서 보기</button>', 6000); return;
+  }
+  if (ds.open) { UI.sel = Number(ds.open); UI.stab = '전체'; UI.q = ''; UI.rch = 'all'; UI.err = ''; UI.ed = null; UI.rjump = true; showResv(byId(UI.sel)); location.hash = '#reservations'; render(); return; }
+  // 가격표
+  if (b.id === 'menuAdd') {
+    var mn = $('#m-name').value.trim(), mp = num($('#m-price').value), mk = $('#m-kw').value.trim(), my = $('#m-ym').value;
+    if (!mn || mp == null || mp < 0) { toast('시술명과 가격(0 이상의 숫자)을 넣으세요.'); return; }
+    if (S.menus.some(function (m) { return m.name === mn && m.ym === my; })) { toast('같은 이름과 적용 월의 시술이 이미 있습니다.'); return; }
+    S.menus.push({ id: S.nextMenuId++, name: mn, price: mp, kw: mk, ym: my }); render(); toast('가격표에 "' + esc(mn) + '"을 넣었습니다.'); return;
+  }
+  if (b.id === 'mbulkAdd') { var rs = parseBulk($('#mbulk').value); render(); toast(rs.added + '개를 넣었습니다.' + (rs.skipped ? ' 이미 있는 ' + rs.skipped + '개는 건너뛰었습니다.' : '') + (rs.bad ? ' 읽을 수 없는 ' + rs.bad + '줄이 있습니다.' : '')); return; }
+  if (ds.mdel) { var md0 = S.menus.filter(function (m) { return m.id === Number(ds.mdel); })[0]; S.menus = S.menus.filter(function (m) { return m !== md0; }); render(); toast('"' + esc(md0.name) + '"을 가격표에서 지웠습니다. 이미 예약에 넣은 금액은 그대로입니다.'); return; }
+});
+document.addEventListener('change', function (e) {
+  var el = e.target;
+  if (el.id === 'wk' || el.id === 'rwk') { UI[el.id === 'rwk' ? 'rweek' : 'week'] = el.value; render(); return; }
+  if (el.dataset.f) { var o = byId(UI.sel); if (!o) return; var old = o[el.dataset.f]; o[el.dataset.f] = el.value; if (el.dataset.f === 'confirmedAt' && el.value && (o.status === '검토중' || o.status === '확정')) o.visitDate = el.value.slice(0, 10); if (old !== el.value) log(o, $('label[for="' + el.id + '"]').textContent + ' 수정'); UI.err = ''; render(); return; }
+  if (el.dataset.pf && UI.panel && UI.panel.data) { UI.panel.data[el.dataset.pf] = el.value; delete UI.panel.data.flags[el.dataset.pf]; syncRaw(); render(); return; }
+  if (el.dataset.itf) {
+    syncRaw(); var it = ctxItems(el.dataset.ctx)[Number(el.dataset.i)], f = el.dataset.itf;
+    if (f === 'name') it.name = el.value.trim() || '직접 입력';
+    else { var nv2 = num(el.value); if (nv2 == null || (f === 'qty' && nv2 < 1)) { toast(f === 'qty' ? '수량은 1 이상의 숫자로 넣으세요.' : '단가는 숫자로 넣으세요. 할인은 -를 붙입니다.'); } else it[f] = nv2; }
+    render(); return;
+  }
+  if (el.dataset.mf) {
+    var mm2 = S.menus.filter(function (m) { return m.id === Number(el.dataset.mid); })[0], mf = el.dataset.mf;
+    if (mf === 'price') { var pv = num(el.value); if (pv == null || pv < 0) { toast('가격은 0 이상의 숫자로 넣으세요.'); render(); return; } mm2.price = pv; }
+    else if (mf === 'name') { if (!el.value.trim()) { toast('시술명은 비울 수 없습니다.'); render(); return; } mm2.name = el.value.trim(); }
+    else mm2[mf] = el.value.trim();
+    render(); toast('가격표를 고쳤습니다. 이미 예약에 넣은 금액은 바뀌지 않습니다.'); return;
+  }
+});
+document.addEventListener('input', function (e) {
+  var id = e.target.id;
+  if (id === 'q' || id === 'mq') { UI[id] = e.target.value; var pos = e.target.selectionStart; render(); var q = $('#' + id); q.focus(); q.setSelectionRange(pos, pos); }
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && /^r?p(from|to)$/.test(e.target.id || '')) { e.preventDefault(); applyRange(e.target.id.charAt(0) === 'r' ? 'r' : ''); return; }
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('tr.row')) { UI.sel = Number(e.target.dataset.id); render(); }
+});
+
+S = seed();
+render();
+})();
+</script>
+</body>
+</html>
