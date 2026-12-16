@@ -27,15 +27,35 @@
 6. **토큰(`idToken`, `refreshToken`)은 service worker만 읽고 쓴다.** 어떤 메시지 응답에도, `console.*`에도 넣지 않는다. 설정 화면은 `chrome.storage.local`의 `auth` 값을 읽지 않는다(`GET_SERVER_STATUS` 응답의 `email`·`role`만 쓴다). 이메일·이름도 로그에 넣지 않는다. 로그는 지금처럼 `console.debug('짧은 고정 글자')`만 쓴다.
 7. `manifest.json`에 더하는 것은 `identity` 권한과 서버 host 한 줄뿐이다(Task 11). `identity.email`, 클립보드 읽기, `key`는 더하지 않는다(`key`는 미룬 D1). 자리 표시 주소의 글자 `inbound.invalid`는 제품 코드에서 `lib/serverconfig.js`와 `manifest.json` 두 곳에만 쓴다(주석에도 쓰지 않는다. `extension/test/`와 `extension/tools/`는 예외다. Task 11의 도구가 다른 곳에 남아 있으면 실패한다).
 8. 모듈 방식은 지금과 같다. `package.json`·번들러·`import`가 없다. 새 `lib/*.js`, `sw/*.js`는 `(function (root) { … })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));` 모양이다. `lib/*.js`는 순수 함수다(DOM·`chrome`·`fetch`·`Date.now()` 없음. 시각과 난수는 인자로 받는다). `options/*.js`는 `options/helpers.js`의 끝부분과 같은 방식으로 내보낸다.
-9. 서버를 띄우지 않는다. 1단계 서버가 끝났는지와 상관없이 모든 작업이 끝나야 한다. 시험은 실제 네트워크로 나가지 않는다. 실제 Chrome이 있어야 하는 확인은 "사람이 확인할 것"에 있고 작업의 완료 조건이 아니다.
+9. 서버를 띄우지 않는다. 1단계 서버가 끝났는지와 상관없이 모든 작업이 끝나야 한다. 1단계(`dashboard/`)와 2단계(`extension/`)는 같은 작업 폴더에서 함께 돈다. `dashboard/`에 보이는 변경은 다른 세션의 것이니 올리거나 되돌리지 않고, `git status`·`git diff`는 늘 `extension/`처럼 경로를 붙여 본다. 시험은 실제 네트워크로 나가지 않는다. 실제 Chrome이 있어야 하는 확인은 "사람이 확인할 것"에 있고 작업의 완료 조건이 아니다.
 10. **시험을 먼저 쓴다**(실패 확인 → 구현 → 통과). "먼저 쓸 시험"의 번호 하나가 최상위 `test()` 하나다. 더 넣거나 합치지 않는다(작업마다 늘어나는 시험 수가 정해져 있다). 더 필요한 확인은 같은 `test()` 안에 assert로 넣는다.
 11. 시험에서 service worker는 `vm` 컨텍스트 안에서 돈다. 그 안에서 만들어진 객체를 견줄 때는 `node:assert`의 `assert.deepEqual`·`assert.equal`을 쓴다(`deepStrictEqual`·`node:assert/strict`·`instanceof`는 컨텍스트가 달라 실패한다. 2026-12-16에 Node 24.22.1로 확인).
 12. **직렬 큐 규칙**(구조 문서 7-5). 메시지 핸들러는 기본으로 `runSerial` 안에서 돈다(`UNQUEUED_TYPES`에 든 것만 밖). 큐 안에서는 `loadState`·`saveState`만 쓰고 `fetch`·`runSerial`을 부르지 않는다(교착). 큐 밖에서 도는 코드(`UNQUEUED_TYPES` 핸들러, `onTick`·`onHandled`에 건 함수, `sw/server.js`, `refreshOnce`)는 저장소를 읽고 쓸 때만 `runSerial`을 짧게 쓰고, `fetch`를 기다리는 동안에는 큐를 잡지 않는다. 서버 호출의 실패는 그 안에서 삼키고 기존 처리 사슬로 예외를 올리지 않는다.
 13. Task는 번호 순서대로만 실행한다(앞 작업이 만든 파일과 시험 도구를 뒤 작업이 쓴다). 작업을 끝낼 때 저장소 최상위에서 `node --test extension/test/*.test.js`를 돌려 작업 글에 적힌 누적 수와 같은지 본다(폴더로 부르면 실패한다. 파일 글롭으로 부른다).
-14. 커밋은 `feat/meta-inbox-extension`에 로컬로만 한다. 작업이 가진 경로만 `git add <경로…>`로 올린다(`git add -A`, `git add .` 금지). 커밋 하나, 영어 명령문 한 줄, 푸시 금지. 커밋 글 끝에는 자기 세션이 정한 attribution 줄을 붙인다. `.pem`과 `dist/`는 커밋하지 않는다.
+14. 커밋은 `feat/meta-inbox-extension`에 로컬로만 한다. 작업이 가진 경로만 `git add <경로…>`로 올린다(`git add -A`, `git add .` 금지). 다른 세션이 같은 index를 쓰므로 작업 글의 `git commit -m "…"`에도 끝에 ` -- <git add 한 그 경로들>`을 붙이고, 커밋 뒤 `git show --stat HEAD`에 자기 파일만 있는지 본다. 커밋 하나, 영어 명령문 한 줄, 푸시 금지. 커밋 글 끝에는 자기 세션이 정한 attribution 줄을 붙인다. `.pem`과 `dist/`는 커밋하지 않는다.
 15. 작업 글의 줄 번호는 기존 파일은 커밋 `77e820c`, 구조 문서는 `28dfa64` 기준이다. **`extension/background.js`는 Task 4가 고친 뒤 줄이 밀리므로 Task 5부터는 함수 이름과 닻 글자로 찾는다.** 줄이 어긋나면 함께 적힌 이름과 낱말로 찾는다. 큰 파일(`background.js` 876줄, `options/options.js` 1,056줄, 구조 문서 732줄)은 통째로 읽지 말고 적힌 범위만 읽는다.
 16. 작업 글에 없는 것을 정해야 하면 구조 문서를 따르고, 구조 문서에도 없으면 더 막는 쪽을 고른 뒤 보고에 적는다. 작업 글에 분명히 적힌 값·이름이 구조 문서와 달라 보이면 작업 글을 따르고 보고에 그 차이를 적는다(아래 "구조 문서와 다르게 정한 것"에 있는 차이다).
 17. context를 절반 가까이 썼으면 통과하는 상태까지만 커밋하고 한 일과 남은 일을 보고에 적은 뒤 `PARTIAL`로 끝낸다.
+
+### 사전 점검 반영 (2026-12-16)
+
+`.superpowers/sdd/02-extension-login/preflight.md`의 P1–P13을 이 계획에 넣은 자리다. 시험은 새로 만들지 않고 이미 있는 번호에 assert를 더했다. 그래서 작업별 시험 수와 누적 수, 최종 값 459는 그대로다.
+
+| P | 바꾼 작업 | 한 줄 |
+| --- | --- | --- |
+| P1 | Task 4 시험 11, Task 6 시험 11 | 보낼 Slack 글을 `settle()` 뒤에 넣고 시작한다. Slack을 막는 틀린 구현이면 실패한다(변이로 확인하는 법을 적었다) |
+| P2 | Task 8(`options.js` 한 줄), Task 10 | 자리가 없는 단계는 그리지도 세지도 않는다. Task 8 커밋 뒤에도 화면이 지금과 같다 |
+| P3 | Task 9, 시험 7 | 실패 글에 어느 동작의 글인지(`from`)를 둔다. 로그아웃 실패 글이 상태 새로고침 뒤에도 남는다 |
+| P4 | Task 5, 시험 9 | 시간 제한이 본문 읽기까지 덮는다. 멈춘 본문을 시험한다 |
+| P5 | Global Constraints 9·14번, Task 3·4·11, 1단계 계획 | 1단계와 같은 폴더에서 함께 돈다. `git status`를 경로로 좁힌다 |
+| P6 | "사람이 확인할 것" 8번, Task 11의 보고 글 | 2단계만으로는 서버를 꺼도 칩이 "연결 안 됨"이 되지 않는다 |
+| P7 | Task 7 시험 7, Task 8의 화면 글자 | 토큰 교환이 500 이상이면 `SERVER_DOWN`. `LOGIN_FAILED` 글은 계정과 서버를 함께 확인하라고 적는다(사용자 확인 전) |
+| P8 | Task 7, 시험 6 | 돌아온 주소를 `?`·`#` 앞까지 정확히 견준다 |
+| P9 | Task 6(`revoke`)·시험 8·9, Task 7·시험 11 | 버리는 갱신 토큰을 `authLogout` 한 번으로 폐기한다. 기다리지 않고 다시 시도하지 않는다 |
+| P10 | "사람이 확인할 것" 2번 | 새 host 권한이 더해진 뒤에도 익스텐션이 켜져 있는지 본다 |
+| P11 | Task 7·8·9·10 | 글자를 세거나 찾는 낱말은 주석에도 쓰지 않는다 |
+| P12 | Task 4 | `UNQUEUED_TYPES` 위의 주석을 사실에 맞게 고친다 |
+| P13 | 작업 목록 | Task 8의 순서는 7 뒤다 |
 
 ### 이 계획이 정한 것과 근거 (Chrome API)
 
@@ -63,7 +83,7 @@
 | A | 7-5: `lib/status.js`의 `HOST_ORIGINS`에 서버를 넣어 5곳 | `HOST_ORIGINS`는 4곳 그대로. 5곳은 새 함수 `siteOrigins()`가 돌려준다. 서버의 허용 여부는 `GET_SERVER_STATUS.permission`에서 온다 | `GET_STATUS`가 `HOST_ORIGINS`로 `permissions`를 만들고(`background.js` 581–583줄) `test/background.test.js` 374–377줄이 정확히 4개인지 견준다. 그 시험은 고칠 수 없고 구조 문서도 "`GET_STATUS`의 모양은 바꾸지 않는다"고 적었다 |
 | B | 7-1: `swenv.js`에 더하는 가짜 목록 | 그 목록에 `atob`, `TextDecoder`, `fireAlarm`, `setLocal`, `overrideFiles`, `timers`, `ctx`, `calls`, `fakeJwt` 등을 더했다(Task 3) | 알람·파일 실패·시간 초과·토큰 표시를 시험할 방법이 없었다. 모두 더하기만 한다 |
 | C | 8장: 2.3은 2.2에만 의존 | Task 4는 Task 1·2·3 뒤 | 끝에서 읽는 파일 목록에 `lib/serverconfig.js` 등이 들어간다. 새 `lib` 파일도 첫 줄의 `importScripts`가 아니라 끝의 try/catch 목록으로 읽는다 |
-| D | 7-4: 로그인 실패의 code가 없다 | `LOGIN_FAILED`(창 닫음·취소·돌아온 주소 오류·코드 교환 거절) | 정해야 했다 |
+| D | 7-4: 로그인 실패의 code가 없다 | `LOGIN_FAILED`(창 닫음·취소·돌아온 주소 오류·코드 교환 거절). 코드 교환이 500 이상이면 `SERVER_DOWN` | 정해야 했다 |
 | E | 7-2: `authStatus(auth, now)` | `now`는 받기만 하고 판정에 쓰지 않는다. 만료 시각이 지나도 `'in'`이다 | 4-2의 6번: `expired`로 바꾸는 곳은 갱신 거절 한 군데뿐이다 |
 | F | 7-5 ②: `MBX.sw`의 `slackReady`, `liveInboxPaths`, `onTick`, `onHandled`는 이름만 있다 | `slackReady(): Promise<boolean>`, `liveInboxPaths(now): Promise<string[]>`, `onTick`의 함수는 `(now)`, `onHandled`의 함수는 `(type)`을 받는다(Task 4) | 3단계가 쓸 모양을 지금 정해야 한다 |
 | G | 7-2: 배지는 `sw/auth.js`, 7-5 ⑥: `setActionBadge`는 `background.js` | 배지와 풍선말은 `background.js`가 그린다. `chrome.storage.onChanged`의 `auth`를 보고 따라간다. `sw/auth.js`는 `auth`를 저장하기만 한다 | 그리는 곳이 하나여야 Slack 쪽 값과 섞이지 않는다 |
@@ -78,17 +98,17 @@
 구현 세션은 하지 못한다. 11개 작업이 끝난 뒤 사람이 실제 Chrome(116 이상)으로 한다. 3–8번은 1단계의 서버 Task 12·13이 끝나 있어야 한다.
 
 1. `chrome://extensions` → 개발자 모드 → `extension/` 폴더를 그대로 불러온다. 오류 없이 로드되는지(자리 표시 host `https://inbound.invalid/*`, `identity` 권한), service worker 콘솔에 오류가 없는지, 설정 화면 시작하기의 사이트 액세스가 다섯 곳으로 보이는지.
-2. 로그인하지 않은 채로 Slack 테스트 메시지, 말풍선 번역, 번역 전송, 빠른 메시지가 지금과 같은지. 아이콘에 "!"가 새로 붙지 않는지.
+2. 로그인하지 않은 채로 Slack 테스트 메시지, 말풍선 번역, 번역 전송, 빠른 메시지가 지금과 같은지. 아이콘에 "!"가 새로 붙지 않는지. 이미 깔려 있던 것을 새 버전으로 바꾼 뒤에도 익스텐션이 켜져 있는지: `host_permissions`의 주소를 더하거나 바꾸면 권한 경고 대상이 되고(https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions), 경고가 있는 새 권한은 사용자가 받아들일 때까지 익스텐션을 꺼 둔다(https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings). 꺼지면 Slack 알림도 멈춘다. 폴더를 직접 불러온 것은 해당하지 않는 것으로 안다(추정). 미룬 D1에서 주소를 바꿀 때도 같은 일이 생길 수 있다.
 3. `node extension/tools/make-dev-build.mjs` → `dist/extension-dev/`를 불러온다(원래 것은 끈다). `chrome://extensions`에서 ID를 읽어 `dashboard/.env.local`의 `EXT_REDIRECT_URIS=https://<ID>.chromiumapp.org/auth`에 넣고 `pnpm dev`. 설정 → 로그인·기록 → [Google로 로그인] → 로컬 개발용 로그인 칸 → 로그인됨, 이메일과 권한이 보이는지.
 4. **3번에서 로그인 창이 service worker의 `launchWebAuthFlow` 호출로 실제로 뜨는지.** 안 뜨면 미룬 D2로 간다.
 5. `http://localhost/*` host 권한으로 `http://localhost:3000`에 `fetch`가 되는지, `launchWebAuthFlow`가 `http://localhost:3000/…` 시작 주소를 여는지(3번이 성공하면 둘 다 된 것이다).
-6. 로그인 창을 그냥 닫으면 "로그인을 끝내지 못했습니다…"가 보이고 버튼이 다시 눌리는지. 로그인 창에서 1분 넘게, 그리고 5분 넘게 머문 뒤 끝내도 로그인되는지(service worker 수명).
+6. 로그인 창을 그냥 닫으면 "로그인을 끝내지 못했습니다…"가 보이고 버튼이 다시 눌리는지. 서버를 끈 채 [Google로 로그인]을 눌러도 같은 글이 보이는지(서버가 꺼진 것도 로그인 창 단계의 실패로 온다는 것은 추정이다). 로그인 창에서 1분 넘게, 그리고 5분 넘게 머문 뒤 끝내도 로그인되는지(service worker 수명).
 7. 로컬 로그인 칸에 다른 도메인 이메일을 넣으면 "회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다."가 보이는지.
-8. 갱신: service worker 콘솔에서 `chrome.storage.local.get('auth')`의 `expiresAt`을 2분 뒤로 고쳐 저장하고 1–2분 안에 새 값으로 바뀌는지. `refreshToken`을 엉뚱한 값으로 고치면 아이콘에 "!"와 풍선말 "Meta Inbox Helper · 로그인 필요"가 붙고 설정 화면에 만료 안내가 보이는지. 다시 로그인하면 사라지는지. 서버를 끄면 만료로 바뀌지 않는지.
+8. 갱신: service worker 콘솔에서 `chrome.storage.local.get('auth')`의 `expiresAt`을 2분 뒤로 고쳐 저장하고 1–2분 안에 새 값으로 바뀌는지. `refreshToken`을 엉뚱한 값으로 고치면 아이콘에 "!"와 풍선말 "Meta Inbox Helper · 로그인 필요"가 붙고 설정 화면에 만료 안내가 보이는지. 다시 로그인하면 사라지는지. 서버를 끄면 만료로 바뀌지 않는지. **이때 서버 칩은 "로그인됨"으로 남는 것이 맞다.** 2단계만으로는 칩이 "연결 안 됨"이 되지 않는다. 그 판정이 읽는 `inboundState.lastFailCode`·`lastFailAt`을 쓰는 코드가 3단계에 생긴다(기획서 §4가 요구하는 "연결 안 됨"은 3단계가 끝난 뒤 확인한다).
 9. [로그아웃] 뒤 로그인 전 화면으로 돌아가는지. 서버를 끈 채 로그아웃해도 3초 안에 끝나는지.
 10. 수신함 탭의 content script 콘솔에서 `chrome.storage.local.get('auth')`가 거절되는지(지금의 `TRUSTED_CONTEXTS` 설정).
 11. 확장 프로그램 세부정보에서 서버 주소의 사이트 액세스를 끄면 서버 칩이 "권한 필요"가 되고 [권한 허용]으로 되돌릴 수 있는지.
-12. 설정 화면의 모양(DOM 시험이 없다): 메뉴 "로그인·기록"의 위치와 아이콘, 서버 칩, 6단계 표시, 로그인 카드의 세 상태(로그인 전, 로그인됨, 만료), 좁은 창. 관리자의 권한 줄 "관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제"와 로그인 실패 글(`LOGIN_FAILED`·`SERVER_DOWN`·`PERMISSION_OFF`)은 목업에 없어 이 계획이 정했다. 글이 맞는지 본다.
+12. 설정 화면의 모양(DOM 시험이 없다): 메뉴 "로그인·기록"의 위치와 아이콘, 서버 칩, 6단계 표시, 로그인 카드의 세 상태(로그인 전, 로그인됨, 만료), 좁은 창. 관리자의 권한 줄 "관리자 · 예약 등록·수정·상태 변경·매출 입력·예약 삭제"와 로그인 실패 글(`LOGIN_FAILED`·`SERVER_DOWN`·`PERMISSION_OFF`)은 목업에 없어 이 계획이 정했다. 글이 맞는지 본다. 특히 `LOGIN_FAILED`의 "로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요."는 **사용자가 아직 보지 않았다.**
 13. 미룬 D1 전체(`key`, 실제 주소, Cognito의 `chromiumapp.org` 콜백, 두 번째 PC의 ID).
 
 ## 작업 목록
@@ -102,7 +122,7 @@
 | 5 | `sw/server.js`(서버 호출 한 곳) | 2.4 | 4 | 15 | 392 |
 | 6 | `sw/auth.js`: `refreshOnce()`와 1분 알람의 갱신 확인 | 2.4 | 5 | 12 | 404 |
 | 7 | `sw/auth.js`: `AUTH_LOGIN`, `AUTH_LOGOUT`, `GET_SERVER_STATUS`, `lib/settings.js` 허용 목록 | 2.4 | 6 | 16 | 420 |
-| 8 | `lib/status.js`(서버 칩, 6단계, 5곳), `options/helpers.js` | 2.5 | 1 | 13 | 433 |
+| 8 | `lib/status.js`(서버 칩, 6단계, 5곳), `options/helpers.js`, `options/options.js` 한 줄 | 2.5 | 1(순서는 7 뒤) | 13 | 433 |
 | 9 | `options/server.js`(로그인 카드 조작) | 2.5 | 8 | 8 | 441 |
 | 10 | `options/options.html`·`options.js`·`options.css`: 메뉴 "로그인·기록", 서버 칩, 6단계·5곳 | 2.5 | 7, 8, 9 | 9 | 450 |
 | 11 | `manifest.json`, `tools/make-dev-build.mjs` | 2.6 | 1–10 | 9 | 459 |
@@ -110,7 +130,7 @@
 
 파일마다 만드는 작업은 하나다. 뒤 작업이 고치는 새 파일은 둘이다: `sw/auth.js`(6이 만들고 7이 더함), `background.js`의 `SW_EXTRA_FILES` 한 줄(4가 만들고 5·6이 자기 파일을 더함).
 
-구조 문서 2.1–2.6의 파일과 만드는 Task: `lib/serverconfig.js`·`lib/pkce.js`(1), `lib/authstate.js`·`lib/kst.js`(2), `test/swenv.js`(3), `sw/server.js`(5), `sw/auth.js`(6), `options/server.js`(9), `tools/make-dev-build.mjs`(11). 고치는 기존 파일: `background.js`(4, 5, 6), `lib/settings.js`(7), `lib/status.js`·`options/helpers.js`(8), `options/options.html`·`options.js`·`options.css`(10), `manifest.json`(11).
+구조 문서 2.1–2.6의 파일과 만드는 Task: `lib/serverconfig.js`·`lib/pkce.js`(1), `lib/authstate.js`·`lib/kst.js`(2), `test/swenv.js`(3), `sw/server.js`(5), `sw/auth.js`(6), `options/server.js`(9), `tools/make-dev-build.mjs`(11). 고치는 기존 파일: `background.js`(4, 5, 6), `lib/settings.js`(7), `lib/status.js`·`options/helpers.js`(8), `options/options.js`(8이 한 줄, 나머지는 10), `options/options.html`·`options.css`(10), `manifest.json`(11).
 
 ### Task 1: 서버 설정 상수와 PKCE 함수 (구조 문서 2.1)
 
@@ -348,7 +368,7 @@ readySystemItem(id, text)          // { id, type: 'system', channel: '', count: 
 - "옮기는 방법" 4번의 두 명령.
 - `node --test extension/test/swenv.test.js` → 10 pass.
 - `node --test extension/test/*.test.js` → 364 pass, 0 fail(354 + 10).
-- `git status --short`에 `extension/test/` 밖의 변경이 없다.
+- `git status --short extension/`에 `extension/test/` 밖의 변경이 없다.
 
 **범위 밖.** `background.js`를 고치는 것(Task 4), `sw/` 파일(Task 5–7). 이 파일에 가짜를 더 넣어야 하는 뒤 작업은 같은 규칙(더하기만, 인자를 안 주면 그대로)으로 더한다.
 
@@ -420,7 +440,7 @@ OPTIONS_SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help']
 4. **`MBX.sw`와 파일 읽기(②)**. `MBX.sw`를 만든 **뒤에** `SW_EXTRA_FILES`를 순서대로 읽는다. 한 파일이 없거나 던져도 다음 파일을 읽고, service worker는 끝까지 뜬다. `handlers`는 라우터가 쓰는 바로 그 객체다(복사본이 아니다).
 5. `liveInboxPaths(now)`: `settings`와 `tabsSeen`을 읽는다. 대상 계정(`targetOf`)이 비면 `[]`. `readTabs(tabsSeen)` 가운데 `assetId`가 대상 계정과 같고, `path`가 `/latest/inbox`로 시작하고, 살아 있는 것(`ports`에 그 `tabId`가 있거나 `now - lastSeen <= MBX.OWNER_TIMEOUT_MS`)의 `path`를 중복 없이 돌려준다. 저장하지 않는다. `slackReady`와 함께 `readFullSettings` 근처에 둔다.
 6. `defaultState()`에 더한 열쇠는 `ensureDefaults`가 없는 것만 채운다(이미 있는 값은 덮어쓰지 않는다. 지금 코드가 그렇게 돈다).
-7. `UNQUEUED_TYPES`에 넣은 `AUTH_LOGIN`·`AUTH_LOGOUT`은 핸들러와 허용 목록이 아직 없어 `REJECTED`다(Task 7이 만든다).
+7. `UNQUEUED_TYPES`에 넣은 `AUTH_LOGIN`·`AUTH_LOGOUT`은 핸들러와 허용 목록이 아직 없어 `REJECTED`다(Task 7이 만든다). 바로 위 주석의 첫 줄("저장소를 읽고 쓰지 않고 …")은 이제 틀리므로 이 줄로 바꾼다: `// 직렬 큐를 거치지 않는 핸들러. 오래 걸리는 외부 호출을 하는 것에 한해 쓴다. 저장소에 쓸 때는 runSerial 안에서만 짧게 쓴다.` 둘째 줄("sender 검사와 …")은 그대로 둔다.
 
 **먼저 쓸 시험** (`test/sw-seams.test.js`. `swenv.js`에서 `makeEnv, OPTIONS_SENDER, baseSettings, heartbeat, badgeReport, becomeOwner, readySystemItem`을 가져온다. 모든 시험은 `makeEnv` 뒤 `await env.settle()`부터 한다. `EXPIRED = { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 }`, `OFF = baseSettings({ slackEnabled: false, slackWebhookUrl: '' })`)
 1. `makeEnv({})` → `env.store().auth`가 `{ state: 'out' }`, `inboundQueue`가 `[]`, `inboundState`·`inboundLedger`·`priceCache`·`uiPrefs`가 위 "인터페이스 ①"의 값과 `deepEqual`. `makeEnv({ auth: EXPIRED, uiPrefs: { sidebarOpen: true } })` → 두 값이 그대로다.
@@ -433,7 +453,7 @@ OPTIONS_SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help']
 8. `sw = env.ctx.MBX.sw`: `handlers`가 객체이고 `runSerial`, `loadState`, `saveState`, `readFullSettings`, `slackReady`, `liveInboxPaths`가 함수이며 `onTick`, `onHandled`가 배열이다. `sw.handlers.GET_QUICK_REPLIES = async () => ({ ok: true, marker: 1 })`로 바꾼 뒤 `env.send({ type: 'GET_QUICK_REPLIES' }, OPTIONS_SENDER)`의 `marker === 1`(라우터와 같은 객체).
 9. `onHandled`: `seen = []`, `sw.onHandled.push((t) => { seen.push(t); })` → `GET_STATUS`를 설정 화면 sender로 보내면 `seen`이 `['GET_STATUS']` · 이어서 `{ type: 'SEND_TEST_SLACK' }`을 `env.tabSender(1)`로 보내면(허용 안 됨, `REJECTED`) 길이 그대로 · `sw.handlers.GET_STATUS = async () => { throw new Error('x'); }` 뒤 보내면 응답이 `{ ok: false, code: 'INTERNAL' }`이고 `seen`의 길이가 2.
 10. `onTick`: `ticks = []`, `sw.onTick.push((n) => { ticks.push(n); })` → `await env.fireAlarm()` 뒤 `ticks.length === 1`이고 `typeof ticks[0] === 'number'` · `await env.fireAlarm('other')` 뒤에도 1.
-11. hook이 망가져도 그대로 돈다: `makeEnv({ settings: baseSettings(), slackQueue: [readySystemItem('q1', 'x')] })`에 `onHandled`와 `onTick` 각각 세 함수(`() => { throw new Error('a'); }`, `() => Promise.reject(new Error('b'))`, `() => new Promise(() => {})`)를 넣는다 → `GET_STATUS`의 응답에 `queueLength`가 있고, `await env.settle()` 뒤 `env.fetches.length >= 1`이며 `env.store().slackQueue`가 `[]` → `await env.fireAlarm()`이 던지지 않는다.
+11. hook이 망가져도 Slack은 그대로 나간다. 메시지와 알람을 **각각 새 환경에서** 한 번씩 본다. 두 환경 모두: `makeEnv({ settings: baseSettings() })`(**처음 상태에 `slackQueue`를 넣지 않는다.** 넣으면 `background.js`가 시작하면서 `settle()` 안에 이미 보내 버려, hook과 상관없이 통과하는 빈 검사가 된다) → `settle()` 뒤 `onHandled`와 `onTick` 각각에 세 함수(`() => { throw new Error('a'); }`, `() => Promise.reject(new Error('b'))`, `() => new Promise(() => {})`)를 넣는다 → `await env.setLocal({ slackQueue: [readySystemItem('q1', 'x')] })` → 이때 `env.fetches.length === 0`(보낼 글이 아직 남아 있다) → 첫째 환경은 `GET_STATUS`를 설정 화면 sender로 보내 응답에 `queueLength`가 있고, 둘째 환경은 `await env.fireAlarm()`이 던지지 않는다 → 두 환경 모두 `env.fetches.length === 1`이고 `env.store().slackQueue`가 `[]`와 `deepEqual`.
 12. 끝에서 읽는 파일이 실패해도 뜬다: `makeEnv({ settings: baseSettings() }, { overrideFiles: { 'lib/serverconfig.js': 'throw new Error("boom")', 'lib/kst.js': null } })` → `env.ctx.MBX.SERVER_BASE_URL === undefined`, `typeof env.ctx.MBX.kstDateOf === 'undefined'`, `typeof env.ctx.MBX.makeVerifier === 'function'`, `typeof env.ctx.MBX.authStatus === 'function'`(뒤의 파일은 읽혔다), `GET_STATUS`의 `assetId === 'A1'`. 덮어쓰지 않은 `makeEnv({})`에서는 `env.ctx.MBX.SERVER_BASE_URL === 'https://inbound.invalid'`.
 13. `slackReady`·`liveInboxPaths`: `makeEnv({ settings: baseSettings() })` → `await sw.slackReady() === true` · `becomeOwner(env, 5)` · `heartbeat({ ok: true, asset_id: 'B2', path: '/latest/inbox/instagram_direct' })`를 탭 6에서, `heartbeat({ ok: true, path: '/latest/inbox/all' })`을 탭 7에서, `heartbeat({ ok: true, path: '/latest/settings' })`를 탭 8에서 보낸다 → `(await sw.liveInboxPaths(Date.now())).slice().sort()`가 `['/latest/inbox/all', '/latest/inbox/wec']` · `await sw.liveInboxPaths(Date.now() + 91000)`이 `[]` · `env.setSettings({ slackWebhookUrl: '' })` 뒤 `slackReady()`가 `false` · `env.setSettings({ assetId: '' })` 뒤 `liveInboxPaths(Date.now())`가 `[]`.
 
@@ -441,7 +461,8 @@ OPTIONS_SECTIONS = ['start', 'slack', 'translate', 'quick', 'server', 'help']
 - `node --test extension/test/sw-seams.test.js` → 13 pass.
 - `node --test extension/test/background.test.js` → Task 3 때와 같은 수가 통과한다(이 파일은 고치지 않는다).
 - `node --test extension/test/*.test.js` → 377 pass, 0 fail(364 + 13).
-- `git diff --stat`에 `extension/background.js`와 새 시험 파일만 있다.
+- `git status --short extension/`에 `extension/background.js`와 새 시험 파일만 있다.
+- **시험 11이 빈 검사가 아닌지 변이로 확인하고 결과를 보고에 적는다.** "Slack을 막는 틀린 구현"을 잠깐 넣는다: 라우터의 `.then(…)`을 `onHandled` 함수들이 모두 끝나기를 `Promise.all`로 기다린 뒤에야 `releaseAndFlush()`를 부르게 바꾼다 → 시험 11이 실패해야 한다(끝나지 않는 hook 때문에 `fetches`가 0이다). 되돌린 뒤 알람의 `.then(…)`도 `onTick`으로 똑같이 해 본다. 통과하면 시험이 틀린 것이니 시험을 고친다. 2026-12-16에 저장소 밖 시제품으로 둘 다 실패하는 것을 확인했다. 되돌릴 때는 저장소 밖에 미리 떠 둔 복사본을 쓴다(`git checkout`·`git restore`는 아직 커밋하지 않은 자기 변경까지 지운다).
 
 **범위 밖.** `sw/` 파일과 `fetch`(Task 5–7), `handlers.LIST_CANDIDATE`·`compareBadges`에 넣는 인입 두 줄(구조 문서 7-5의 ③ ④, 3단계), 설정 화면(Task 8–10), `manifest.json`(Task 11. `chrome.action.setTitle`은 지금 있는 `action` 키로 된다).
 
@@ -458,7 +479,7 @@ git commit -m "Add service worker seams for server modules and a login badge"
 
 **먼저 읽을 것**
 - 이 계획 파일의 `## Global Constraints` 절(줄 9–39). 모자라면 그 절만 더 읽는다(다른 작업의 글은 읽지 않는다).
-- `extension/background.js`에서(줄 번호가 밀렸으니 이름으로 찾는다. 파일 전체를 읽지 않는다): 파일 끝의 `MBX.sw = {` 줄부터 끝까지(`SW_EXTRA_FILES`와 그 파일들을 읽는 반복문), 함수 `loadState`·`saveState`(각 3줄), 함수 `hasAccess`(권한을 확인할 수 없으면 허용으로 보는 규칙), 함수 `postSlack` 안의 `AbortController`·`setTimeout`·`clearTimeout` 쓰는 모양(`const ctrl = new AbortController();`를 찾는다).
+- `extension/background.js`에서(줄 번호가 밀렸으니 이름으로 찾는다. 파일 전체를 읽지 않는다): 파일 끝의 `MBX.sw = {` 줄부터 끝까지(`SW_EXTRA_FILES`와 그 파일들을 읽는 반복문), 함수 `loadState`·`saveState`(각 3줄), 함수 `hasAccess`(권한을 확인할 수 없으면 허용으로 보는 규칙), 함수 `postSlack` 안의 `AbortController`·`setTimeout`·`clearTimeout` 쓰는 모양(`const ctrl = new AbortController();`를 찾는다. 이 함수는 본문을 읽지 않으므로 `clearTimeout`이 덮는 범위는 베끼지 말고 아래 "지킬 것" 3번을 따른다).
 - `extension/lib/serverconfig.js`, `extension/lib/authstate.js`(둘 다 짧다. 전체), `extension/lib/status.js`의 `PERMISSION_OFF` 한 줄.
 - `extension/test/swenv.js`의 `module.exports`와 `makeEnv`가 돌려주는 객체, `fetch`의 `routes` 처리.
 - 구조 문서 "7-2" 표의 `sw/server.js` 줄(줄 500), "7-4"의 첫 문단(줄 525. 오류를 가르는 순서), "7-5"의 직렬 큐 규칙(줄 560–564).
@@ -488,12 +509,12 @@ MBX.sw.auth.refreshOnce()    // Promise<{ ok: true } | { ok: false, code }>. Tas
 **지킬 것**
 1. 파일 모양: Global Constraints 8번의 IIFE. 안에서 `const sw = root.sw; if (!sw) return;`으로 시작한다(`MBX.sw`가 없으면 아무것도 하지 않는다). **읽히는 순간에는 `MBX`의 상수·함수를 읽지 않는다**(`lib/serverconfig.js`나 `lib/authstate.js`가 읽히지 못했어도 이 파일은 읽혀야 한다). 상수와 `MBX.sw.auth`는 부를 때마다 찾는다.
 2. `raw(req)`의 요청: 주소 `MBX.SERVER_BASE_URL + req.path`, `method: req.method`, `credentials: 'omit'`, `signal`(시간 제한용 `AbortController`). `headers`는 `req.body !== undefined`일 때만 `'Content-Type': 'application/json'`(본문은 `JSON.stringify(req.body)`), `req.token`이 있을 때만 `Authorization: 'Bearer ' + req.token`. 그 밖의 헤더를 넣지 않는다.
-3. 시간 제한: `req.timeoutMs || MBX.SERVER_TIMEOUT_MS`(밀리초) 뒤에 `abort()`. 응답을 받았든 실패했든 `clearTimeout` 한다.
+3. 시간 제한: `req.timeoutMs || MBX.SERVER_TIMEOUT_MS`(밀리초) 뒤에 `abort()`. **한도는 본문 읽기까지 덮는다**: `clearTimeout`은 헤더를 받은 때가 아니라 `res.json()`까지 끝난 뒤에 한다(204면 응답을 받은 뒤, `fetch`가 실패하면 실패한 뒤). 본문을 읽다가 한도가 지나면 `abort()`가 읽기를 끊고, 그것은 4번의 "읽기 실패"다. 헤더를 받은 때 타이머를 지우면 멈춘 본문에서 `raw`가 끝나지 않고, 그것을 기다리는 `refreshOnce`(Task 6)가 풀리지 않아 갱신이 영영 막힌다. 근거: MDN "If the request is aborted after the `fetch()` call has been fulfilled but before the response body has been read, then attempting to read the response body will reject with an `AbortError` exception"(https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch).
 4. `raw`가 결과를 가르는 순서(구조 문서 7-4)
-   - `fetch`가 reject(네트워크 오류, 시간 초과) → `chrome.permissions.contains({ origins: [MBX.SERVER_ORIGIN_PATTERN] })`가 분명히 `false`면 `{ ok: false, code: 'PERMISSION_OFF', status: 0, message: MBX.PERMISSION_OFF.message }`, 아니면(허용이거나 확인할 수 없으면) `{ ok: false, code: 'SERVER_DOWN', status: 0 }`. `MBX.originPatternFor`는 쓰지 않는다(네 곳만 안다). 권한은 실패한 뒤에만 확인한다.
-   - 응답이 왔다 → 204면 본문을 읽지 않고 `{ ok: true, status: 204, json: null }`. 아니면 `res.json()`을 읽는다(읽기 실패는 "본문 없음"으로 친다).
+   - `fetch`가 reject(네트워크 오류, 헤더를 받기 전의 시간 초과) → `chrome.permissions.contains({ origins: [MBX.SERVER_ORIGIN_PATTERN] })`가 분명히 `false`면 `{ ok: false, code: 'PERMISSION_OFF', status: 0, message: MBX.PERMISSION_OFF.message }`, 아니면(허용이거나 확인할 수 없으면) `{ ok: false, code: 'SERVER_DOWN', status: 0 }`. `MBX.originPatternFor`는 쓰지 않는다(네 곳만 안다). 권한은 실패한 뒤에만 확인한다.
+   - 응답이 왔다 → 204면 본문을 읽지 않고 `{ ok: true, status: 204, json: null }`. 아니면 `res.json()`을 읽는다(읽기 실패는 시간 초과로 끊긴 것까지 모두 "본문 없음"으로 친다).
    - 본문에 `error.code`(글자)가 있으면 상태 코드와 상관없이 `{ ok: false, code: 그 값, status }`. `error.message`가 글자면 `message`, `error.fields`가 객체면 `fields`를 그대로 붙인다. 상태가 429면 `Retry-After` 헤더가 0 이상의 정수일 때만 `retryAfterSec`(숫자)를 붙인다.
-   - `error.code`가 없고 상태가 200–299면 `{ ok: true, status, json }`. 단 본문을 읽지 못했으면 `SERVER_DOWN`이다(204 제외).
+   - `error.code`가 없고 상태가 200–299면 `{ ok: true, status, json }`. 단 본문을 읽지 못했으면 `{ ok: false, code: 'SERVER_DOWN', status }`다(`status`는 받은 값 그대로. 204 제외).
    - 그 밖(코드 없는 4xx·5xx) → `{ ok: false, code: 'SERVER_DOWN', status }`.
 5. `request(req)`
    - `auth`를 `sw.runSerial(function () { return sw.loadState(['auth']); })`로 읽는다. `MBX.authStatus(auth, Date.now()) !== 'in'`이면 `fetch` 없이 `{ ok: false, code: 'LOGIN_REQUIRED', status: 0 }`.
@@ -514,7 +535,7 @@ MBX.sw.auth.refreshOnce()    // Promise<{ ok: true } | { ok: false, code }>. Tas
 6. 읽을 수 없는 응답: `() => ({ status: 500 })` → `{ ok: false, code: 'SERVER_DOWN', status: 500 }` · `() => ({ status: 502, json: {} })` → `SERVER_DOWN`, 502 · `() => ({ status: 200 })`(본문 없음) → `SERVER_DOWN`, 200 · `() => ({ status: 404, json: { error: 'x' } })` → `SERVER_DOWN`, 404.
 7. 네트워크 오류: `() => ({ status: 0 })` → `{ ok: false, code: 'SERVER_DOWN', status: 0 }`와 `deepEqual` · 핸들러가 던져도 같다.
 8. 권한: `env.deny(ORIGIN)` 뒤 `() => ({ status: 0 })` → `{ ok: false, code: 'PERMISSION_OFF', status: 0, message: '확장 프로그램의 사이트 액세스 권한이 꺼져 있습니다' }`와 `deepEqual` · 같은 환경에서 핸들러가 200을 주면 `ok === true`(권한은 실패했을 때만 본다).
-9. 시간 초과: `makeEnv({}, { timers: true, routes: { [P + '/api/slow']: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))) } })` → `p = sv.raw({ method: 'GET', path: '/api/slow' })`(기다리지 않는다), `await env.settle()`, `env.timers`에 `ms === 10000`인 것이 하나 있다 → `await env.runTimers((t) => t.ms === 10000)` → `await p`가 `{ ok: false, code: 'SERVER_DOWN', status: 0 }`. `timeoutMs: 3000`을 주면 `ms === 3000`인 타이머가 걸린다. 바로 응답하는 경로를 부르면 그 호출이 건 타이머의 `cleared`가 `true`다.
+9. 시간 초과: `makeEnv({}, { timers: true, routes: { [P + '/api/slow']: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))) } })` → `p = sv.raw({ method: 'GET', path: '/api/slow' })`(기다리지 않는다), `await env.settle()`, `env.timers`에 `ms === 10000`인 것이 하나 있다 → `await env.runTimers((t) => t.ms === 10000)` → `await p`가 `{ ok: false, code: 'SERVER_DOWN', status: 0 }`. `timeoutMs: 3000`을 주면 `ms === 3000`인 타이머가 걸린다. 바로 응답하는 경로를 부르면 그 호출이 건 타이머의 `cleared`가 `true`다 · **헤더는 왔는데 본문이 멈춤**: 새 환경 `makeEnv({}, { timers: true })`에서 `env.ctx.fetch = async (url, init) => ({ status: 200, ok: true, headers: { get: () => null }, json: () => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))) })`로 바꾼다(`routes`로는 멈춘 본문을 만들 수 없다) → `p = sv.raw({ method: 'GET', path: '/api/body' })`, `await env.settle()` → `env.timers`에 `ms === 10000`인 것이 하나 있고 그 `cleared === false`다(헤더를 받은 때 타이머를 지우는 구현은 여기서 실패한다) → `await env.runTimers((t) => t.ms === 10000)` → `await p`가 `{ ok: false, code: 'SERVER_DOWN', status: 200 }`와 `deepEqual`.
 10. `request`, 로그인 안 됨: `makeEnv({})`(`auth`는 `{ state: 'out' }`)에서 `await sv.request({ method: 'GET', path: '/api/me' })`가 `{ ok: false, code: 'LOGIN_REQUIRED', status: 0 }`이고 `env.calls.length === 0` · `auth: { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0 }`도 같다.
 11. `request`, 로그인됨: `makeEnv({ auth: IN() }, { routes: { [P + '/api/me']: () => ({ status: 200, json: { user: { id: 1 } } }) } })` → 결과 `{ ok: true, status: 200, json: { user: { id: 1 } } }`, `last().headers`가 `{ Authorization: 'Bearer ID1' }`와 `deepEqual`. `req.token: 'X'`를 줘도 `Bearer ID1`이다.
 12. 만료가 가까우면 먼저 갱신: `auth: IN({ expiresAt: Date.now() + 60000 })`, `n = 0`, `env.ctx.MBX.sw.auth = { refreshOnce: async () => { n++; await env.setLocal({ auth: IN({ idToken: 'ID2' }) }); return { ok: true }; } }` → `request` 뒤 `n === 1`, `env.calls.length === 1`, `last().headers.Authorization === 'Bearer ID2'`.
@@ -560,20 +581,23 @@ refreshOnce()   // Promise<{ ok: true } | { ok: false, code: 'LOGIN_REQUIRED' | 
 // 요청: MBX.sw.server.raw({ method: 'POST', path: MBX.SERVER_PATHS.authRefresh, body: { refreshToken } })   (token 을 주지 않는다)
 // 서버: 200 { idToken, expiresIn, refreshToken? } | 401 { error: { code: 'REFRESH_INVALID' } }
 
+// 파일 안의 도우미(내보내지 않는다. Task 7 도 쓴다)
+revoke(token)   // Promise<void>. 갱신 토큰 하나를 서버에서 폐기한다. 던지지도 reject 하지도 않는다(지킬 것 10번)
+
 // 만료로 적는 값(키와 순서 그대로). email·name·role 은 저장돼 있던 값을 남긴다
 { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0, email, name, role, updatedAt: Date.now() }
 ```
 
 **지킬 것**
-1. 파일 모양은 `sw/server.js`와 같다(`const sw = root.sw; if (!sw) return;`, 읽히는 순간에는 `MBX`의 상수·함수를 읽지 않는다). Task 7이 이 파일에 메시지 핸들러를 더하므로 `refreshOnce`와 아래 `readAuth`·`writeAuth` 같은 작은 도우미를 파일 위쪽에 둔다.
+1. 파일 모양은 `sw/server.js`와 같다(`const sw = root.sw; if (!sw) return;`, 읽히는 순간에는 `MBX`의 상수·함수를 읽지 않는다). Task 7이 이 파일에 메시지 핸들러를 더하므로 `refreshOnce`와 `revoke`, 아래 `readAuth`·`writeAuth` 같은 작은 도우미를 파일 위쪽에 둔다.
 2. **한 번에 하나.** 모듈 변수 `inflight`(Promise 또는 `null`). `refreshOnce()`는 `inflight`가 있으면 그것을 돌려주고, 없으면 새로 시작해 `inflight`에 넣으며, 끝나면(성공이든 실패든) `null`로 되돌린다. 동시에 부른 쪽은 모두 같은 결과를 받는다.
 3. 한 번의 갱신
    - `auth`를 `sw.runSerial` 안에서 읽는다. `MBX.authStatus(auth, Date.now()) !== 'in'`이면 `fetch` 없이 `{ ok: false, code: 'LOGIN_REQUIRED' }`.
    - `sent = auth.refreshToken`으로 요청을 보낸다(큐 밖에서 기다린다).
    - 결과를 `sw.runSerial` 안에서 **`auth`를 다시 읽은 뒤** 처리한다(아래 4–6번). 읽기와 쓰기를 같은 `runSerial` 한 번 안에서 한다.
 4. 200(`r.ok === true`)
-   - 다시 읽은 `auth`가 `'in'`이 아니면(그 사이 로그아웃했다) 쓰지 않고 `{ ok: false, code: 'LOGIN_REQUIRED' }`.
-   - 다시 읽은 `auth.refreshToken !== sent`면(그 사이 다시 로그인했다) 쓰지 않고 `{ ok: true }`.
+   - 다시 읽은 `auth`가 `'in'`이 아니면(그 사이 로그아웃했다) 쓰지 않고 `{ ok: false, code: 'LOGIN_REQUIRED' }`. 버린 응답의 갱신 토큰은 10번대로 폐기한다.
+   - 다시 읽은 `auth.refreshToken !== sent`면(그 사이 다시 로그인했다) 쓰지 않고 `{ ok: true }`. 버린 응답의 갱신 토큰은 10번대로 폐기한다.
    - 아니면 `next = MBX.applyTokens(auth, r.json, Date.now())`. `null`이면(본문이 틀렸다) 쓰지 않고 `{ ok: false, code: 'SERVER_DOWN' }`. 아니면 `saveState({ auth: next })` 뒤 `{ ok: true }`.
 5. `r.code === 'REFRESH_INVALID'`
    - 다시 읽은 `auth`가 `'in'`이고 `auth.refreshToken !== sent`면 실패로 치지 않고 `{ ok: true }`(저장된 토큰으로 이어 간다).
@@ -583,8 +607,12 @@ refreshOnce()   // Promise<{ ok: true } | { ok: false, code: 'LOGIN_REQUIRED' | 
 7. **알람.** 파일 끝에서 `sw.onTick.push(tickRefresh)`. `tickRefresh(now)`: `auth`를 `runSerial` 안에서 읽고 `MBX.needsRefresh(auth, now)`일 때만 `refreshOnce()`를 부른다. 무엇이 던져도 삼킨다. `auth.state`가 `'out'`·`'expired'`면 `fetch`를 하지 않는다.
 8. 배지와 풍선말은 이 파일이 건드리지 않는다(`background.js`가 `auth`의 변경을 보고 그린다). `chrome.action`을 부르지 않는다.
 9. `refreshOnce`가 `MBX.sw.server`를 못 찾거나 안에서 무엇이 던지면 `{ ok: false, code: 'SERVER_DOWN' }`이고 `auth`를 바꾸지 않는다.
+10. **버리는 갱신 토큰은 폐기한다.** 저장하지 않고 버려도 서버에서는 만료 때까지 살아 있기 때문이다.
+   - `revoke(token)`: `token`이 빈 글자가 아닌 글자일 때만 `MBX.sw.server.raw({ method: 'POST', path: MBX.SERVER_PATHS.authLogout, body: { refreshToken: token }, timeoutMs: MBX.LOGOUT_TIMEOUT_MS })`를 **한 번** 부른다. 결과는 보지 않는다. 실패해도 다시 시도하지 않고, 안에서 무엇이 던져도 삼킨다.
+   - 부르는 때: 4번의 앞 두 경우에서 버린 응답에 `refreshToken`이 있을 때(`r.json.refreshToken`). 없으면 보내지 않는다(요청에 썼던 `sent`는 로그아웃이 폐기한다). 4번의 셋째 경우(`applyTokens`가 `null`)는 폐기하지 않는다. `auth`가 그대로 남아 다음 알람에 다시 한다.
+   - 버릴지는 `runSerial` 안에서 정하고, **`revoke`는 `runSerial`을 나온 뒤에 부르며 기다리지 않는다**(큐 안에서 `fetch` 금지). `refreshOnce`의 결과와 `inflight`를 되돌리는 것이 이 호출 때문에 늦어지지 않는다.
 
-**먼저 쓸 시험** (`test/sw-refresh.test.js`. `swenv.js`에서 `makeEnv, OPTIONS_SENDER, fakeJwt, baseSettings, readySystemItem`. `P = 'https://inbound.invalid'`, `RP = P + '/api/auth/extension/refresh'`, `TOK = fakeJwt({ email: 'a@clinicbridge.co.kr' })`, `TOK2 = fakeJwt({ email: 'a@clinicbridge.co.kr', name: '김상담', 'cognito:groups': ['admin'] })`, `IN = (o) => Object.assign({ state: 'in', idToken: TOK, refreshToken: 'R1', expiresAt: Date.now() + 3600000, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 }, o)`. 도우미 `gate()`는 `{ promise, open(value) }`를 돌려준다(`promise`는 `open(value)`를 부를 때 그 값으로 resolve 된다. 시험이 응답 시점을 정한다). 모든 시험은 `makeEnv` 뒤 `await env.settle()`부터 하고 `A = env.ctx.MBX.sw.auth`)
+**먼저 쓸 시험** (`test/sw-refresh.test.js`. `swenv.js`에서 `makeEnv, OPTIONS_SENDER, fakeJwt, baseSettings, readySystemItem`. `P = 'https://inbound.invalid'`, `RP = P + '/api/auth/extension/refresh'`, `LP = P + '/api/auth/extension/logout'`, `TOK = fakeJwt({ email: 'a@clinicbridge.co.kr' })`, `TOK2 = fakeJwt({ email: 'a@clinicbridge.co.kr', name: '김상담', 'cognito:groups': ['admin'] })`, `IN = (o) => Object.assign({ state: 'in', idToken: TOK, refreshToken: 'R1', expiresAt: Date.now() + 3600000, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 }, o)`. 도우미 `gate()`는 `{ promise, open(value) }`를 돌려준다(`promise`는 `open(value)`를 부를 때 그 값으로 resolve 된다. 시험이 응답 시점을 정한다). 도우미 `within(p)` = `Promise.race([p, new Promise((r) => setTimeout(() => r('hung'), 1000))])`(기다리면 안 되는 것을 기다리는 구현에서 시험이 멈추지 않고 실패하게 한다). 모든 시험은 `makeEnv` 뒤 `await env.settle()`부터 하고 `A = env.ctx.MBX.sw.auth`)
 1. 성공: `routes: { [RP]: () => ({ status: 200, json: { idToken: TOK2, expiresIn: 3600 } }) }`, `auth: IN()`, `t0 = Date.now()` → `await A.refreshOnce()`가 `{ ok: true }`와 `deepEqual`. `env.calls`가 1건이고 `method 'POST'`, `body`가 `{ refreshToken: 'R1' }`와 `deepEqual`, `headers`가 `{ 'Content-Type': 'application/json' }`와 `deepEqual`(Authorization 없음). `env.store().auth`의 `state 'in'`, `idToken === TOK2`, `refreshToken === 'R1'`, `role === 'admin'`, `name === '김상담'`, `expiresAt`이 `t0 + 3600000` 이상 `Date.now() + 3600000` 이하.
 2. 새 갱신 토큰: 응답에 `refreshToken: 'R2'` → `env.store().auth.refreshToken === 'R2'`.
 3. 한 번에 하나: `g = gate()`, 경로가 `() => g.promise` → `p1 = A.refreshOnce()`, `p2 = A.refreshOnce()`, `p3 = A.refreshOnce()`, `await env.settle()` → `env.calls.length === 1` → `g.open({ status: 200, json: { idToken: TOK2, expiresIn: 3600 } })` → 세 결과가 모두 `{ ok: true }` → 그 뒤 다시 부르면 `env.calls.length === 2`(끝난 뒤에는 새로 보낸다).
@@ -592,16 +620,17 @@ refreshOnce()   // Promise<{ ok: true } | { ok: false, code: 'LOGIN_REQUIRED' | 
 5. 서버가 죽은 것은 만료가 아니다: 다음 넷 각각에서(환경을 새로 만들거나 `env.routes[RP]`를 바꾼다) 결과가 `{ ok: false, code: 'SERVER_DOWN' }`이고 `env.store().auth`가 부르기 전과 `deepEqual` — `() => ({ status: 0 })` · `() => ({ status: 500 })` · `() => ({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } })` · `() => ({ status: 429, json: { error: { code: 'RATE_LIMITED' } } })`. 그리고 `() => ({ status: 200, json: { idToken: '', expiresIn: 3600 } })`도 `SERVER_DOWN`, 그대로.
 6. 권한이 꺼짐: `env.deny('https://inbound.invalid/*')`, `() => ({ status: 0 })` → `{ ok: false, code: 'PERMISSION_OFF' }`, `auth` 그대로.
 7. 로그인 안 됨: `makeEnv({})`와 `makeEnv({ auth: { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0 } })` 각각에서 `{ ok: false, code: 'LOGIN_REQUIRED' }`, `env.calls.length === 0`.
-8. 갱신 중에 로그아웃: `g = gate()`, `p = A.refreshOnce()`, `await env.settle()`, `await env.setLocal({ auth: { state: 'out' } })`, `g.open({ status: 200, json: { idToken: TOK2, expiresIn: 3600 } })` → `await p`가 `{ ok: false, code: 'LOGIN_REQUIRED' }`, `env.store().auth`가 `{ state: 'out' }`와 `deepEqual`.
-9. 갱신 중에 다시 로그인: 8번처럼 하되 사이에 `env.setLocal({ auth: IN({ idToken: 'NEW', refreshToken: 'R9' }) })` → 200으로 열면 `{ ok: true }`이고 저장된 `idToken === 'NEW'`, `refreshToken === 'R9'`. 같은 흐름에서 401 `REFRESH_INVALID`로 열어도 `{ ok: true }`이고 `state === 'in'`, `refreshToken === 'R9'`.
+8. 갱신 중에 로그아웃: `g = gate()`, 경로 `[RP]: () => g.promise`, `[LP]: () => new Promise(() => {})`(폐기 요청이 멈춘다) → `p = A.refreshOnce()`, `await env.settle()`, `await env.setLocal({ auth: { state: 'out' } })`, `g.open({ status: 200, json: { idToken: TOK2, refreshToken: 'R2', expiresIn: 3600 } })` → `await within(p)`가 `{ ok: false, code: 'LOGIN_REQUIRED' }`와 `deepEqual`(폐기를 기다리지 않는다) → `await env.settle()` 뒤 `env.store().auth`가 `{ state: 'out' }`와 `deepEqual`이고, `env.calls` 가운데 `url === LP`인 것이 정확히 1건이며 그 `body`가 `{ refreshToken: 'R2' }` · 새 환경에서 `[LP]: () => ({ status: 0 })`으로 해도 모두 같다(실패해도 다시 보내지 않는다) · 새 환경에서 응답에 `refreshToken`이 없으면 `LP` 호출이 0건이다.
+9. 갱신 중에 다시 로그인: 8번처럼 하되 `[LP]: () => ({ status: 204 })`이고 사이에 `env.setLocal({ auth: IN({ idToken: 'NEW', refreshToken: 'R9' }) })` → 8번의 200(`refreshToken: 'R2'`)으로 열면 `{ ok: true }`이고 저장된 `idToken === 'NEW'`, `refreshToken === 'R9'`, `await env.settle()` 뒤 `LP` 호출의 `body`를 모으면 `[{ refreshToken: 'R2' }]`(새로 로그인한 `R9`는 폐기하지 않는다). 새 환경의 같은 흐름에서 401 `REFRESH_INVALID`로 열어도 `{ ok: true }`이고 `state === 'in'`, `refreshToken === 'R9'`, `LP` 호출은 0건이다.
 10. 알람: `auth: IN({ expiresAt: Date.now() + 240000 })` + 1번의 경로 → `await env.fireAlarm()` 뒤 `env.calls.length === 1`, 저장된 `idToken === TOK2` · `auth: IN({ expiresAt: Date.now() + 600000 })` → `fireAlarm` 뒤 0건 · `makeEnv({})`(`out`) → 0건 · `auth`가 만료 상태 → 0건.
-11. 서버가 멈춰도 Slack은 그대로: `makeEnv({ settings: baseSettings(), slackQueue: [readySystemItem('q1', 'x')], auth: IN({ expiresAt: Date.now() + 60000 }) }, { routes: { [RP]: () => new Promise(() => {}) } })` → `await env.fireAlarm()`이 끝나고, `env.fetches.length >= 1`, `env.store().slackQueue`가 `[]`, `await env.send({ type: 'GET_STATUS' }, OPTIONS_SENDER)`가 `assetId === 'A1'`로 답한다(직렬 큐가 잡혀 있지 않다). 경로가 `() => { throw new Error('x'); }`여도 같고 `env.store().auth.state === 'in'`.
+11. 서버가 멈춰도 Slack은 그대로: 경로가 `[RP]: () => new Promise(() => {})`인 환경과 `[RP]: () => { throw new Error('x'); }`인 환경을 **따로 새로** 만들어 각각 같은 차례로 본다. `makeEnv({ settings: baseSettings(), auth: IN({ expiresAt: Date.now() + 60000 }) }, { routes: … })`(**처음 상태에 `slackQueue`를 넣지 않는다.** 넣으면 `background.js`가 시작하면서 `settle()` 안에 이미 보내 버려, 갱신과 상관없이 통과하는 빈 검사가 된다) → `settle()` 뒤 `await env.setLocal({ slackQueue: [readySystemItem('q1', 'x')] })` → 이때 `env.fetches.length === 0`(보낼 글이 아직 남아 있다) → `await env.fireAlarm()`이 끝나고 `env.calls.length === 1`(갱신을 실제로 보냈다), `env.fetches.length === 1`, `env.store().slackQueue`가 `[]`와 `deepEqual` → `await env.send({ type: 'GET_STATUS' }, OPTIONS_SENDER)`가 `assetId === 'A1'`로 답하고(직렬 큐가 잡혀 있지 않다) `env.store().auth.state === 'in'`.
 12. `request`와 이어서: `auth: IN({ idToken: 'ID1', expiresAt: Date.now() + 60000 })`, 경로 `[RP]`는 1번의 것, `[P + '/api/me']`는 `() => ({ status: 200, json: { user: { id: 1 } } })` → `await env.ctx.MBX.sw.server.request({ method: 'GET', path: '/api/me' })`의 `ok === true`, `env.calls.map((c) => c.url)`이 `[RP, P + '/api/me']`, 둘째 호출의 `headers.Authorization === 'Bearer ' + TOK2`. 이어서 `/api/me` 핸들러를 "처음 한 번만 401, 다음부터 200"으로 바꾸고 `expiresAt`이 넉넉한 `auth`로 부르면 `ok === true`이고 `RP`가 정확히 한 번 더 불렸다.
 
 **돌릴 명령과 기대 결과** (저장소 최상위에서)
 - `node --test extension/test/sw-refresh.test.js` → 12 pass.
 - `node --test extension/test/sw-server.test.js extension/test/sw-seams.test.js` → 28 pass(앞 작업의 시험이 그대로 통과한다).
 - `node --test extension/test/*.test.js` → 404 pass, 0 fail(392 + 12).
+- **시험 11이 빈 검사가 아닌지 변이로 확인하고 결과를 보고에 적는다.** "Slack을 막는 틀린 구현"을 잠깐 넣는다: `tickRefresh`의 `refreshOnce()`를 `sw.runSerial(refreshOnce)`로 바꾼다(직렬 큐를 잡은 채 서버를 기다린다) → 시험 11이 `fetches`에서 실패해야 한다. 통과하면 시험이 틀린 것이니 시험을 고친다. 2026-12-16에 저장소 밖 시제품으로 실패하는 것을 확인했다. 되돌릴 때는 그 줄만 다시 고친다(`git checkout`·`git restore`는 아직 커밋하지 않은 자기 변경까지 지운다).
 
 **범위 밖.** 로그인·로그아웃·상태 메시지(Task 7), 배지 그리기(Task 4가 끝냈다), 설정 화면(Task 8–10).
 
@@ -642,25 +671,25 @@ GET_SERVER_STATUS {} → { ok: true, auth, email, role, queued, oldestQueuedAt, 
                          clockSkewMs, lastOkAt, lastFailCode, permission }     // 키는 이 열넷뿐이다
 
 // 서버로 보내는 것(둘 다 MBX.sw.server.raw, token 없음)
-POST MBX.SERVER_PATHS.authToken   { code, codeVerifier, redirectUri }   → 200 { idToken, refreshToken, expiresIn } | 403 FORBIDDEN | 401 UNAUTHENTICATED | 400 VALIDATION
+POST MBX.SERVER_PATHS.authToken   { code, codeVerifier, redirectUri }   → 200 { idToken, refreshToken, expiresIn } | 403 FORBIDDEN | 401 UNAUTHENTICATED | 400 VALIDATION | 500 INTERNAL
 POST MBX.SERVER_PATHS.authLogout  { refreshToken }                      → 204   (timeoutMs: MBX.LOGOUT_TIMEOUT_MS)
 ```
 
 **지킬 것**
-1. **로그인 창을 여는 곳은 함수 하나다**: `launchFlow(url)` = `chrome.identity.launchWebAuthFlow({ url: url, interactive: true })`. 이 함수 밖에서 `chrome.identity.launchWebAuthFlow`를 부르지 않는다(실제 Chrome에서 service worker 호출이 안 되면 이 함수만 바꾼다). 넘기는 객체의 키는 `url`, `interactive` 둘뿐이다.
+1. **로그인 창을 여는 곳은 함수 하나다**: `launchFlow(url)` = `chrome.identity.launchWebAuthFlow({ url: url, interactive: true })`. 이 함수 밖에서 `chrome.identity.launchWebAuthFlow`를 부르지 않는다(실제 Chrome에서 service worker 호출이 안 되면 이 함수만 바꾼다). 넘기는 객체의 키는 `url`, `interactive` 둘뿐이다. `launchWebAuthFlow`라는 글자는 이 파일에서 그 한 줄에만 쓰고 **주석에도 쓰지 않는다**(아래 `grep -c`가 주석도 센다).
 2. `AUTH_LOGIN`의 차례(직렬 큐 밖에서 돈다. `UNQUEUED_TYPES`에 이미 있다)
    - ① 서버 주소의 사이트 액세스가 분명히 꺼져 있으면(`chrome.permissions.contains({ origins: [MBX.SERVER_ORIGIN_PATTERN] })`가 `false`) 창을 열지 않고 `{ ok: false, code: 'PERMISSION_OFF' }`. 확인할 수 없으면 계속한다.
    - ② `rand = function (n) { return crypto.getRandomValues(new Uint8Array(n)); }`, `verifier = MBX.makeVerifier(rand)`, `state = MBX.makeVerifier(rand)`(시도마다 새로), `challenge = await MBX.challengeOf(verifier, function (b) { return crypto.subtle.digest('SHA-256', b); })`.
    - ③ `redirectUri = chrome.identity.getRedirectURL(MBX.AUTH_REDIRECT_PATH)`, `url = MBX.buildStartUrl(MBX.SERVER_BASE_URL, { redirectUri, codeChallenge: challenge, state })`, `back = await launchFlow(url)`.
-   - ④ `launchFlow`가 reject 하거나, `back`이 글자가 아니거나, `back.indexOf(redirectUri) !== 0`이거나, `MBX.parseRedirect(back, state)`가 `ok: false`면 `{ ok: false, code: 'LOGIN_FAILED' }`. 사용자가 창을 닫은 것과 다른 오류를 가르지 않는다(오류 글자를 읽지 않는다).
+   - ④ `launchFlow`가 reject 하거나, `back`이 글자가 아니거나, `?`·`#` 앞까지가 `redirectUri`와 정확히 같지 않거나(`back.split(/[?#]/)[0] !== redirectUri`. 앞부분만 견주면 `…/authEVIL?code=…`도 지나간다), `MBX.parseRedirect(back, state)`가 `ok: false`면 `{ ok: false, code: 'LOGIN_FAILED' }`. 사용자가 창을 닫은 것과 다른 오류를 가르지 않는다(오류 글자를 읽지 않는다).
    - ⑤ 토큰 요청 `raw({ method: 'POST', path: MBX.SERVER_PATHS.authToken, body: { code, codeVerifier: verifier, redirectUri } })`. 본문의 키는 이 셋뿐이다(서버가 모르는 키를 거절한다).
-   - ⑥ 결과: `ok` → `next = MBX.applyTokens({ state: 'out' }, r.json, Date.now())`(옛 갱신 토큰을 물려받지 않는다). `null`이면 `LOGIN_FAILED`. 아니면 `runSerial` 안에서 `saveState({ auth: next })` 뒤 `{ ok: true, email: next.email, role: next.role }`. `code`가 `FORBIDDEN`·`SERVER_DOWN`·`PERMISSION_OFF`면 그 code 그대로, 그 밖의 code는 모두 `LOGIN_FAILED`.
+   - ⑥ 결과: `ok` → `next = MBX.applyTokens({ state: 'out' }, r.json, Date.now())`(옛 갱신 토큰을 물려받지 않는다). `null`이면 `LOGIN_FAILED`. 아니면 `runSerial` 안에서 `saveState({ auth: next })` 뒤 `{ ok: true, email: next.email, role: next.role }`. `r.ok`가 아니면 차례로 본다: `code`가 `FORBIDDEN`·`SERVER_DOWN`·`PERMISSION_OFF`면 그 code 그대로 → `r.status`가 500 이상이면(`INTERNAL` 등) `SERVER_DOWN`(갱신에서와 같다) → 나머지는 모두 `LOGIN_FAILED`.
    - 실패한 경우에는 `auth`를 건드리지 않는다(`out`은 `out`, `expired`는 `expired`로 남는다). 안에서 무엇이 던져도 `{ ok: false, code: 'LOGIN_FAILED' }`다.
 3. `AUTH_LOGIN`은 한 번에 하나다: 진행 중에 또 오면 창을 새로 열지 않고 같은 Promise의 결과를 돌려준다.
-4. 로그인 중에 로그아웃이 오면 그 로그인은 저장하지 않는다: 모듈 변수 `epoch`(숫자)를 `AUTH_LOGOUT`이 1 올리고, `AUTH_LOGIN`은 시작할 때의 값을 기억했다가 저장 직전(`runSerial` 안)에 다르면 저장하지 않고 `LOGIN_FAILED`를 돌려준다.
+4. 로그인 중에 로그아웃이 오면 그 로그인은 저장하지 않는다: 모듈 변수 `epoch`(숫자)를 `AUTH_LOGOUT`이 1 올리고, `AUTH_LOGIN`은 시작할 때의 값을 기억했다가 저장 직전(`runSerial` 안)에 다르면 저장하지 않고 `LOGIN_FAILED`를 돌려준다. 이때 받아 둔 `next.refreshToken`은 `runSerial`을 나온 뒤 `revoke(next.refreshToken)`(Task 6이 이 파일에 만든 도우미)를 한 번 불러 폐기한다. **기다리지 않는다**: 로그인의 응답도, 먼저 온 로그아웃의 응답도 이 호출 때문에 늦어지지 않는다.
 5. `AUTH_LOGOUT`(직렬 큐 밖)
    - ① `runSerial` 안에서 `auth`를 읽어 `refreshToken`을 꺼내 두고 **먼저** `saveState({ auth: { state: 'out' }, priceCache: { items: [], fetchedAt: 0 } })`. `inboundQueue`·`inboundState`·`inboundLedger`는 읽지도 쓰지도 않는다.
-   - ② 꺼낸 `refreshToken`이 빈 글자가 아닌 글자일 때만 `raw({ method: 'POST', path: MBX.SERVER_PATHS.authLogout, body: { refreshToken }, timeoutMs: MBX.LOGOUT_TIMEOUT_MS })`를 기다린다. 결과는 보지 않는다.
+   - ② 꺼낸 값으로 `revoke(refreshToken)`을 부르고 끝나기를 기다린다(빈 글자거나 글자가 아니면 `revoke`가 보내지 않는다. 한도는 `MBX.LOGOUT_TIMEOUT_MS`). 결과는 보지 않는다.
    - ③ 항상 `{ ok: true }`. 서버가 죽었어도 이 기기에서는 로그아웃된다.
 6. `GET_SERVER_STATUS`(직렬 큐 **안에서** 돈다. `sw.loadState`를 바로 쓰고 `runSerial`·`fetch`를 부르지 않는다). `auth`, `inboundQueue`, `inboundState`를 읽어 만든다.
    - `auth`: `MBX.authStatus(auth, Date.now())`
@@ -675,18 +704,18 @@ POST MBX.SERVER_PATHS.authLogout  { refreshToken }                      → 204 
 
 **먼저 쓸 시험**
 
-`test/sw-auth.test.js`(`swenv.js`에서 `makeEnv, OPTIONS_SENDER, fakeJwt`. `P = 'https://inbound.invalid'`, `TP = P + '/api/auth/extension/token'`, `LP = P + '/api/auth/extension/logout'`, `REDIRECT = 'https://extid.chromiumapp.org/auth'`, `TOK = fakeJwt({ email: 'a@clinicbridge.co.kr', name: '김상담' })`, `IN = (o) => Object.assign({ state: 'in', idToken: TOK, refreshToken: 'R1', expiresAt: Date.now() + 3600000, email: 'a@clinicbridge.co.kr', name: '김상담', role: 'counselor', updatedAt: 1 }, o)`, `EXPIRED = { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 }`. `flowOk = (d) => { const u = new URL(d.url); return u.searchParams.get('redirect_uri') + '?code=C1&state=' + u.searchParams.get('state'); }`. `tokenOk = () => ({ status: 200, json: { idToken: TOK, refreshToken: 'R1', expiresIn: 3600 } })`. `login = (env) => env.send({ type: 'AUTH_LOGIN' }, OPTIONS_SENDER)`. 도우미 `gate()`는 `{ promise, open(value) }`를 돌려준다(`promise`는 `open(value)`를 부를 때 그 값으로 resolve 된다. 시험이 응답 시점을 정한다). 모든 시험은 `makeEnv` 뒤 `await env.settle()`부터 한다)
+`test/sw-auth.test.js`(`swenv.js`에서 `makeEnv, OPTIONS_SENDER, fakeJwt`. `P = 'https://inbound.invalid'`, `TP = P + '/api/auth/extension/token'`, `LP = P + '/api/auth/extension/logout'`, `REDIRECT = 'https://extid.chromiumapp.org/auth'`, `TOK = fakeJwt({ email: 'a@clinicbridge.co.kr', name: '김상담' })`, `IN = (o) => Object.assign({ state: 'in', idToken: TOK, refreshToken: 'R1', expiresAt: Date.now() + 3600000, email: 'a@clinicbridge.co.kr', name: '김상담', role: 'counselor', updatedAt: 1 }, o)`, `EXPIRED = { state: 'expired', idToken: '', refreshToken: '', expiresAt: 0, email: 'a@clinicbridge.co.kr', name: null, role: 'counselor', updatedAt: 1 }`. `flowOk = (d) => { const u = new URL(d.url); return u.searchParams.get('redirect_uri') + '?code=C1&state=' + u.searchParams.get('state'); }`. `tokenOk = () => ({ status: 200, json: { idToken: TOK, refreshToken: 'R1', expiresIn: 3600 } })`. `login = (env) => env.send({ type: 'AUTH_LOGIN' }, OPTIONS_SENDER)`. 도우미 `gate()`는 `{ promise, open(value) }`를 돌려준다(`promise`는 `open(value)`를 부를 때 그 값으로 resolve 된다. 시험이 응답 시점을 정한다). 도우미 `within(p)` = `Promise.race([p, new Promise((r) => setTimeout(() => r('hung'), 1000))])`(기다리면 안 되는 것을 기다리는 구현에서 시험이 멈추지 않고 실패하게 한다). 모든 시험은 `makeEnv` 뒤 `await env.settle()`부터 한다)
 1. 로그인 성공: `routes: { [TP]: tokenOk }`, `env.setAuthFlow(flowOk)` → `await login(env)`가 `{ ok: true, email: 'a@clinicbridge.co.kr', role: 'counselor' }`와 `deepEqual`. `env.authFlows.length === 1`, `Object.keys(env.authFlows[0]).sort()`가 `['interactive', 'url']`, `interactive === true`, `url`이 `P + '/api/auth/extension/start?'`로 시작. 그 주소의 `redirect_uri === REDIRECT`, `code_challenge`와 `state`가 각각 `/^[A-Za-z0-9_-]{43}$/`. `env.store().auth`의 `state 'in'`, `idToken === TOK`, `refreshToken === 'R1'`, `email`, `name === '김상담'`, `role 'counselor'`.
 2. 토큰 요청의 모양: 1번과 같은 흐름에서 `env.calls`가 1건, `url === TP`, `method 'POST'`, `headers`가 `{ 'Content-Type': 'application/json' }`와 `deepEqual`, `Object.keys(body).sort()`가 `['code', 'codeVerifier', 'redirectUri']`, `body.code === 'C1'`, `body.redirectUri === REDIRECT`, `body.codeVerifier`가 `/^[A-Za-z0-9_-]{43}$/`이고 `require('node:crypto').createHash('sha256').update(body.codeVerifier).digest('base64url')`이 주소의 `code_challenge`와 같다.
 3. 응답에 토큰이 없다: 로그인 성공 뒤 `JSON.stringify(로그인 응답)`과 `JSON.stringify(await env.send({ type: 'GET_SERVER_STATUS' }, OPTIONS_SENDER))`에 `TOK`도 `'R1'`도 `'idToken'`도 `'refreshToken'`도 들어 있지 않다.
 4. 보낸 곳 검사: `env.send({ type: 'AUTH_LOGIN' }, env.tabSender(1))`과 `AUTH_LOGOUT`이 `{ ok: false, code: 'REJECTED' }`이고 `env.authFlows.length === 0` · `GET_SERVER_STATUS`는 `env.tabSender(1)`에서도 `ok === true`.
 5. 창을 닫음: `setAuthFlow`를 부르지 않는다(가짜가 reject 한다) → `{ ok: false, code: 'LOGIN_FAILED' }`와 `deepEqual`, `env.calls.length === 0`, `env.store().auth`가 `{ state: 'out' }`와 `deepEqual`.
-6. 돌아온 주소가 틀림: 다음 각각에서 `LOGIN_FAILED`이고 `env.calls.length === 0` — `state`를 `'WRONG'`으로 바꿔 돌려줌 · `REDIRECT + '?error=access_denied&state=' + 진짜 state` · `REDIRECT + '?state=' + 진짜 state`(code 없음) · `'https://evil.example/auth?code=C1&state=' + 진짜 state` · `undefined`를 돌려줌.
-7. 토큰 교환의 실패: `env.setAuthFlow(flowOk)`와 함께 경로를 바꿔 가며 — `() => ({ status: 403, json: { error: { code: 'FORBIDDEN' } } })` → `{ ok: false, code: 'FORBIDDEN' }` · `() => ({ status: 0 })` → `SERVER_DOWN` · `() => ({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } })` → `LOGIN_FAILED` · `() => ({ status: 400, json: { error: { code: 'VALIDATION' } } })` → `LOGIN_FAILED` · `() => ({ status: 200, json: { idToken: TOK, expiresIn: 3600 } })`(갱신 토큰 없음) → `LOGIN_FAILED`. 다섯 경우 모두 뒤에 `env.store().auth`가 `{ state: 'out' }`.
+6. 돌아온 주소가 틀림: 다음 각각에서 `LOGIN_FAILED`이고 `env.calls.length === 0` — `state`를 `'WRONG'`으로 바꿔 돌려줌 · `REDIRECT + '?error=access_denied&state=' + 진짜 state` · `REDIRECT + '?state=' + 진짜 state`(code 없음) · `'https://evil.example/auth?code=C1&state=' + 진짜 state` · `REDIRECT + 'EVIL?code=C1&state=' + 진짜 state`(앞부분만 같은 주소) · `undefined`를 돌려줌.
+7. 토큰 교환의 실패: `env.setAuthFlow(flowOk)`와 함께 경로를 바꿔 가며 — `() => ({ status: 403, json: { error: { code: 'FORBIDDEN' } } })` → `{ ok: false, code: 'FORBIDDEN' }` · `() => ({ status: 0 })` → `SERVER_DOWN` · `() => ({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } })` → `LOGIN_FAILED` · `() => ({ status: 400, json: { error: { code: 'VALIDATION' } } })` → `LOGIN_FAILED` · `() => ({ status: 500, json: { error: { code: 'INTERNAL' } } })` → `SERVER_DOWN`(계정 탓을 하지 않는다) · `() => ({ status: 200, json: { idToken: TOK, expiresIn: 3600 } })`(갱신 토큰 없음) → `LOGIN_FAILED`. 여섯 경우 모두 뒤에 `env.store().auth`가 `{ state: 'out' }`.
 8. 권한이 꺼져 있으면 창을 열지 않는다: `env.deny('https://inbound.invalid/*')` → `{ ok: false, code: 'PERMISSION_OFF' }`, `env.authFlows.length === 0`, `env.calls.length === 0`.
 9. 만료 상태에서: `makeEnv({ auth: EXPIRED, settings: { slackEnabled: false } })` → 로그인이 실패하면(창 닫음) `env.store().auth`가 `EXPIRED`와 `deepEqual` → `setAuthFlow(flowOk)` + `tokenOk`로 다시 하면 `state 'in'`이고 `await env.settle()` 뒤 `env.badgeTexts`의 마지막이 `''`, `env.titles`의 마지막이 `'Meta Inbox Helper'`.
 10. 한 번에 하나: `routes: { [TP]: tokenOk }`, `g = gate()`, `env.setAuthFlow(() => g.promise)` → `p1 = login(env)`, `p2 = login(env)`, `await env.settle()` → `env.authFlows.length === 1` → `g.open(flowOk(env.authFlows[0]))` → 두 결과가 같은 `{ ok: true, … }` → 그 뒤 한 번 더 로그인하면 `env.authFlows.length === 2`이고 두 시작 주소의 `state`와 `code_challenge`가 서로 다르다.
-11. 로그인 중 로그아웃: `routes: { [TP]: tokenOk }`(토큰 교환은 성공한다), `g = gate()`, `env.setAuthFlow(() => g.promise)`, `p = login(env)`, `await env.settle()`로 창을 붙잡아 둔 채 `await env.send({ type: 'AUTH_LOGOUT' }, OPTIONS_SENDER)` → `g.open(flowOk(env.authFlows[0]))` → `await p`가 `{ ok: false, code: 'LOGIN_FAILED' }`이고 `env.store().auth`가 `{ state: 'out' }`(토큰을 받았어도 저장하지 않는다).
+11. 로그인 중 로그아웃: `routes: { [TP]: tokenOk, [LP]: () => new Promise(() => {}) }`(토큰 교환은 성공하고, 폐기 요청은 멈춘다), `g = gate()`, `env.setAuthFlow(() => g.promise)`, `p = login(env)`, `await env.settle()`로 창을 붙잡아 둔 채 `await env.send({ type: 'AUTH_LOGOUT' }, OPTIONS_SENDER)` → 이때 `env.calls.length === 0`(저장된 토큰이 없어 로그아웃이 보낼 것이 없다) → `g.open(flowOk(env.authFlows[0]))` → `await within(p)`가 `{ ok: false, code: 'LOGIN_FAILED' }`와 `deepEqual`(폐기를 기다리지 않는다) → `await env.settle()` 뒤 `env.store().auth`가 `{ state: 'out' }`이고(토큰을 받았어도 저장하지 않는다) `env.calls.map((c) => c.url)`이 `[TP, LP]`와 `deepEqual`, 둘째의 `body`가 `{ refreshToken: 'R1' }`(버린 토큰을 한 번만 폐기한다).
 12. 로그아웃: `makeEnv({ auth: IN(), priceCache: { items: [{ id: 'p1' }], fetchedAt: 5 }, inboundQueue: [{ id: 'q1', createdAt: 7 }], inboundState: { sentNamed: 3, lastOkAt: 9 } }, { routes: { [LP]: () => ({ status: 204 }) } })` → 응답 `{ ok: true }`와 `deepEqual`. `env.store().auth`가 `{ state: 'out' }`, `priceCache`가 `{ items: [], fetchedAt: 0 }`와 `deepEqual`, `inboundQueue`와 `inboundState`는 넣은 그대로. `env.calls`가 1건: `url === LP`, `method 'POST'`, `body`가 `{ refreshToken: 'R1' }`, `headers`에 `Authorization`이 없다.
 13. 서버가 죽어도 로그아웃된다: `[LP]: () => ({ status: 0 })` → `{ ok: true }`, `auth`는 `out` · `[LP]: () => ({ status: 500 })`도 같다 · `makeEnv({ auth: IN() }, { timers: true, routes: { [LP]: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))) } })`에서 `p = env.send(AUTH_LOGOUT)`, `await env.settle()` → 이때 이미 `env.store().auth`가 `{ state: 'out' }`이고 `env.timers`에 `ms === 3000`이 있다 → `await env.runTimers((t) => t.ms === 3000)` → `await p`가 `{ ok: true }` · 이미 `out`인 상태에서 로그아웃하면 `{ ok: true }`이고 `env.calls.length === 0`.
 14. `GET_SERVER_STATUS`, 처음 상태: `makeEnv({})` → 응답이 `{ ok: true, auth: 'out', email: null, role: null, queued: 0, oldestQueuedAt: null, sentNamed: 0, sentUnnamed: 0, dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: 0, lastFailCode: null, permission: true }`와 `deepEqual`. `env.calls.length === 0`.
@@ -712,17 +741,18 @@ git commit -m "Add extension login, logout and server status messages"
 
 ### Task 8: 서버 칩·6단계·5곳의 판정과 설정 화면 순수 함수 (구조 문서 2.5)
 
-**목표.** `lib/status.js`에 서버 칩 판정, 로그인 단계(6단계), 사이트 다섯 곳을 더하고, `options/helpers.js`에 로그인 카드와 표시 글을 만드는 순수 함수를 더한다. 화면(HTML·DOM)은 건드리지 않는다.
+**목표.** `lib/status.js`에 서버 칩 판정, 로그인 단계(6단계), 사이트 다섯 곳을 더하고, `options/helpers.js`에 로그인 카드와 표시 글을 만드는 순수 함수를 더한다. 화면의 모양(HTML·CSS)은 건드리지 않는다. `options/options.js`는 한 줄만 고쳐, 단계가 여섯으로 늘어도 이 커밋의 화면이 지금과 똑같이 돌게 한다.
 
 **먼저 읽을 것**
 - 이 계획 파일의 `## Global Constraints` 절(줄 9–39). 모자라면 그 절만 더 읽는다(다른 작업의 글은 읽지 않는다).
 - `extension/lib/status.js`(전체 83줄), `extension/lib/serverconfig.js`(전체), `extension/lib/badge.js` 1–2줄(Node에서 다른 `lib` 파일을 읽는 방식).
 - `extension/options/helpers.js` 1–12줄(`SECTIONS`, `SECTION_NAMES`, `sectionFromHash`, `isSection`), 66–74줄(`hostOf`, `missingOrigins`), 135–144줄(내보내는 방식).
+- `extension/options/options.js` 189–213줄(`renderSteps`)만.
 - `extension/test/status.test.js` 1–19줄(`ALL_ON`, `base`, `off`, `pick`), 102–117줄(`steps:` 시험 3건), `extension/test/options-helpers.test.js` 1–14줄(모양).
 - 구조 문서 "7-5" 표의 `lib/status.js` 줄(줄 554), "7-4" 표의 `GET_SERVER_STATUS` 줄(줄 540).
 
 **만들거나 고칠 파일**
-- 고침: `extension/lib/status.js`, `extension/options/helpers.js`, `extension/test/status.test.js`, `extension/test/options-helpers.test.js`
+- 고침: `extension/lib/status.js`, `extension/options/helpers.js`, `extension/options/options.js`(`renderSteps`의 한 줄), `extension/test/status.test.js`, `extension/test/options-helpers.test.js`
 
 **인터페이스**
 
@@ -770,10 +800,12 @@ loginErrorText(code)         // 로그인 실패 글
 | `loginLabel` | `Google로 로그인` · 만료면 `Google로 다시 로그인` · `busy === 'login'`이면 `로그인 창을 여는 중…` |
 | `logoutLabel` | `로그아웃` · `busy === 'logout'`이면 `로그아웃하는 중…` |
 | `loginErrorText('FORBIDDEN')` | `회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.` |
-| `loginErrorText('LOGIN_FAILED')` | `로그인을 끝내지 못했습니다. 회사 Google 계정인지 확인하고 다시 시도하세요.` |
+| `loginErrorText('LOGIN_FAILED')` | `로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요.` |
 | `loginErrorText('SERVER_DOWN')` | `서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.` |
 | `loginErrorText('PERMISSION_OFF')` | `서버 주소의 사이트 액세스 권한이 꺼져 있습니다. 시작하기에서 허용하세요.` |
 | `loginErrorText(그 밖)` | `로그인하지 못했습니다. 다시 시도하세요.` |
+
+`LOGIN_FAILED`의 글이 계정과 서버를 함께 확인하라고 적는 까닭: 서버가 꺼져 있어도 로그인 창 단계에서 실패해 이 code가 된다(추정: 실제 Chrome에서 보지 않았다). 목업에 없어 이 계획이 정한 글이고 **사용자가 나중에 본다**("사람이 확인할 것" 12번). 구현 세션은 그대로 쓴다.
 
 **지킬 것**
 1. `HOST_ORIGINS`, `detectStatus`, `slackStatus`, `translateStatus`, `PERMISSION_OFF`, `originPatternFor`는 바꾸지 않는다.
@@ -798,7 +830,11 @@ loginErrorText(code)         // 로그인 실패 글
    - `mode`: `server`가 없으면 `'unavailable'`, 아니면 `server.auth`(`'in'`·`'expired'`가 아닌 값은 `'out'`).
    - `showExpired`: `mode === 'expired'`. `email`·`roleLine`·`avatar`: `mode === 'in'`일 때만 채우고 아니면 `''`. `avatar`는 이메일 첫 글자의 대문자(이메일이 비면 `'?'`).
    - `loginDisabled`: `busy !== null || mode === 'unavailable'`. `logoutDisabled`: `busy !== null`.
-7. `options/helpers.js`의 새 함수는 `api` 객체에 더해 내보낸다. DOM·`chrome`을 쓰지 않는다.
+7. `options/helpers.js`의 새 함수는 `api` 객체에 더해 내보낸다. DOM·`chrome`을 쓰지 않는다. `fetch(`, `XMLHttpRequest`, `idToken`, `refreshToken`, `launchWebAuthFlow`는 주석에도 쓰지 않는다(Task 10의 시험이 이 파일의 글자를 찾는다).
+8. `options/options.js`의 `renderSteps` 첫 줄 `const steps = MBX.startSteps(st);`을 `const steps = MBX.startSteps(st).filter(function (s) { return $('step-' + s.id); });`로 바꾼다. 그 줄만 바꾸고 줄 수를 늘리지 않는다(Task 10이 줄 번호로 찾는다).
+   - 까닭: `step-login` 자리는 Task 10이 만든다. 고치지 않으면 `li`가 `null`이라 `renderStatus`가 거기서 던지고, 현재 상태와 Slack·번역 메뉴의 상태 표시가 멈춘다.
+   - 이렇게 하면 자리가 없는 단계를 그리지도 세지도 않아, 이 커밋의 화면이 지금과 같다(다섯 단계, `5 / 5 완료`면 완료 카드). `forEach` 안에서 `if (!li) return;`으로 넘기면 던지지는 않지만 `5 / 6 완료`에서 멈추고 완료 카드가 뜨지 않으므로 쓰지 않는다(2026-12-16에 시제품으로 견주었다).
+   - 사이트도 네 곳 그대로다. `options.html`이 아직 `serverconfig.js`를 읽지 않아 `siteOrigins()`가 네 곳을 돌려준다(2번).
 
 **고칠 기존 시험** (`test/status.test.js`. 이것만 고친다)
 - `ALL_ON`에 `'https://inbound.invalid/*': true`를 더한다.
@@ -830,13 +866,14 @@ loginErrorText(code)         // 로그인 실패 글
 - `node --test extension/test/status.test.js extension/test/options-helpers.test.js` → 고치기 전의 수 + 13이 통과한다.
 - `node --test extension/test/*.test.js` → 433 pass, 0 fail(420 + 13).
 - `node --test extension/test/background.test.js` → 그대로 통과한다(`GET_STATUS`의 `permissions`는 네 곳이다).
+- `node --check extension/options/options.js` → 오류 없음. `grep -cF "MBX.startSteps(st).filter(" extension/options/options.js` → 1. `git diff --numstat extension/options/options.js` → `1	1`(한 줄만 바뀌었다). 화면의 DOM 시험이 없어 이 세 가지로 본다.
 
-**범위 밖.** `options.html`·`options.js`·`options.css`(Task 10. 이 작업이 끝난 직후에는 화면이 `SECTIONS`의 `'server'`를 모르지만 주소에 `#server`를 직접 넣지 않는 한 드러나지 않는다), 로그인 카드의 조작(Task 9), `background.js`.
+**범위 밖.** `options.html`·`options.css`와 `options.js`의 나머지(Task 10. 그때까지 주소에 `#server`를 직접 넣으면 빈 화면이 나온다. 그리로 가는 메뉴나 버튼은 아직 없다), 로그인 카드의 조작(Task 9), `background.js`.
 
 **커밋**
 
 ```bash
-git add extension/lib/status.js extension/options/helpers.js extension/test/status.test.js extension/test/options-helpers.test.js
+git add extension/lib/status.js extension/options/helpers.js extension/options/options.js extension/test/status.test.js extension/test/options-helpers.test.js
 git commit -m "Add server status, the login step and login card helpers"
 ```
 
@@ -868,8 +905,8 @@ createServerCard({ els, send, H, onChanged })   // → { render(server) }
 ```
 
 **지킬 것**
-1. 이 파일은 `document`, `chrome`, `fetch`, `self.MBX`를 쓰지 않는다. 받은 요소의 `hidden`, `textContent`, `disabled`, `className`, `addEventListener('click', …)`만 쓴다(`classList`·`innerHTML`·`dataset`을 쓰지 않는다. 시험의 가짜 요소가 그 다섯만 가진다).
-2. 안의 상태 셋: `server`(마지막으로 받은 값, 처음엔 `null`), `busy`(`null` | `'login'` | `'logout'`), `message`(`{ text, error }`, 처음엔 `{ text: '', error: false }`).
+1. 이 파일은 `document`, `chrome`, `fetch`, `self.MBX`를 쓰지 않는다. 받은 요소의 `hidden`, `textContent`, `disabled`, `className`, `addEventListener('click', …)`만 쓴다(`classList`·`innerHTML`·`dataset`을 쓰지 않는다. 시험의 가짜 요소가 그 다섯만 가진다). `fetch(`, `chrome.`, `document.`, `idToken`, `refreshToken`은 **주석에도 쓰지 않는다**(시험 8이 파일의 글자를 찾으므로 주석도 걸린다).
+2. 안의 상태 셋: `server`(마지막으로 받은 값, 처음엔 `null`), `busy`(`null` | `'login'` | `'logout'`), `message`(`{ text, error, from }`, 비었을 때와 처음은 `{ text: '', error: false, from: null }`. `from`은 어느 동작의 글인지다: `'login'` | `'logout'`).
 3. 그리기(`paint`): `m = H.loginCardModel(server, busy)`로
    - `els.expired.hidden = !m.showExpired` · `els.sub.textContent = m.sub`
    - `els.boxIn.hidden = m.mode !== 'in'` · `els.boxOut.hidden = m.mode === 'in'`
@@ -877,9 +914,9 @@ createServerCard({ els, send, H, onChanged })   // → { render(server) }
    - `els.logout.textContent = m.logoutLabel` · `els.logout.disabled = m.logoutDisabled`
    - `els.loginText.textContent = m.loginLabel` · `els.login.disabled = m.loginDisabled`
    - `els.result.textContent = message.text` · `els.result.className = message.error ? 'result error' : 'result'`
-4. `render(sv)`: `server = sv || null`. `sv`의 `auth`가 `'in'`이면 `message`를 비운다. 그리고 `paint()`. `busy`는 바꾸지 않는다(로그인 창이 떠 있는 동안 10초 새로고침이 와도 버튼이 다시 눌리지 않는다).
-5. [로그인] 누름: `busy !== null`이면 아무것도 하지 않는다. `busy = 'login'`, `message`를 비우고 `paint()` → `r = await send({ type: 'AUTH_LOGIN' })`(reject 하면 `r = null`) → `busy = null` → `r && r.ok === true`면 `message`를 비우고, 아니면 `message = { text: H.loginErrorText(r && r.code), error: true }` → `paint()` → `onChanged()`.
-6. [로그아웃] 누름: `busy !== null`이면 아무것도 하지 않는다. `busy = 'logout'`, `message`를 비우고 `paint()` → `r = await send({ type: 'AUTH_LOGOUT' })`(reject 하면 `null`) → `busy = null` → `r && r.ok === true`가 아니면 `message = { text: '로그아웃하지 못했습니다. 다시 시도하세요.', error: true }` → `paint()` → `onChanged()`.
+4. `render(sv)`: `server = sv || null`. `message`는 그 실패가 더는 맞지 않을 때만 비운다: `from`이 `'login'`이고 `auth`가 `'in'`일 때, 또는 `from`이 `'logout'`이고 `sv`가 있는데 `auth`가 `'in'`이 아닐 때. 그리고 `paint()`. 로그아웃에 실패하면 `auth`는 아직 `'in'`이므로, `onChanged`가 일으키는 상태 새로고침(Task 10에서 250ms 뒤)과 10초 새로고침 뒤에도 실패 글이 남는다. 다음에 버튼을 누르면 지워진다(5·6번). `busy`는 바꾸지 않는다(로그인 창이 떠 있는 동안 10초 새로고침이 와도 버튼이 다시 눌리지 않는다).
+5. [로그인] 누름: `busy !== null`이면 아무것도 하지 않는다. `busy = 'login'`, `message`를 비우고 `paint()` → `r = await send({ type: 'AUTH_LOGIN' })`(reject 하면 `r = null`) → `busy = null` → `r && r.ok === true`면 `message`를 비우고, 아니면 `message = { text: H.loginErrorText(r && r.code), error: true, from: 'login' }` → `paint()` → `onChanged()`.
+6. [로그아웃] 누름: `busy !== null`이면 아무것도 하지 않는다. `busy = 'logout'`, `message`를 비우고 `paint()` → `r = await send({ type: 'AUTH_LOGOUT' })`(reject 하면 `null`) → `busy = null` → `r && r.ok === true`가 아니면 `message = { text: '로그아웃하지 못했습니다. 다시 시도하세요.', error: true, from: 'logout' }` → `paint()` → `onChanged()`.
 7. `onChanged`가 던져도 삼킨다. 만든 직후에 `paint()`를 한 번 한다(`server`가 `null`이라 "불러오지 못했습니다" 모양이다. 설정 화면이 곧 `render`를 부른다).
 8. 응답의 `email`·`role`을 따로 간직하지 않는다(다음 `render`가 준다). 토큰을 다루지 않는다.
 
@@ -890,7 +927,7 @@ createServerCard({ els, send, H, onChanged })   // → { render(server) }
 4. 로그인 누름: `g = gate()`, `sent = []`, `send = (m) => { sent.push(m); return g.promise; }`, `card.render({ auth: 'out' })` → `els.login.click()` → `els.loginText.textContent === '로그인 창을 여는 중…'`, `els.login.disabled === true`, `sent`가 `[{ type: 'AUTH_LOGIN' }]`와 `deepEqual` → 한 번 더 `els.login.click()` 해도 `sent.length === 1` → `g.open({ ok: true, email: 'a@clinicbridge.co.kr', role: 'counselor' })`, `await tick()` → `changed.n === 1`, `els.login.disabled === false`, `els.result.textContent === ''`.
 5. 로그인 실패: 응답 `{ ok: false, code: 'FORBIDDEN' }` → `els.result.textContent === '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.'`, `els.result.className === 'result error'`, `els.loginText.textContent === 'Google로 로그인'`, `changed.n === 1` · `{ ok: false, code: 'LOGIN_FAILED' }` → `로그인을 끝내지 못했습니다.`로 시작 · `send`가 reject → `'로그인하지 못했습니다. 다시 시도하세요.'`이고 버튼이 다시 눌린다(`disabled === false`).
 6. 로그아웃 누름: `card.render(IN)`, `g = gate()` → `els.logout.click()` → `els.logout.textContent === '로그아웃하는 중…'`, `els.logout.disabled === true`, 보낸 것이 `[{ type: 'AUTH_LOGOUT' }]` → `g.open({ ok: true })`, `await tick()` → `changed.n === 1`, `els.logout.disabled === false`, `els.result.textContent === ''`.
-7. 로그아웃 실패: 응답 `{ ok: false, code: 'REJECTED' }` → `els.result.textContent === '로그아웃하지 못했습니다. 다시 시도하세요.'`, `className === 'result error'`, `els.logout.disabled === false`, `changed.n === 1` · `send`가 reject 해도 같다.
+7. 로그아웃 실패: `card.render(IN)` 뒤 `els.logout.click()`, 응답 `{ ok: false, code: 'REJECTED' }` → `els.result.textContent === '로그아웃하지 못했습니다. 다시 시도하세요.'`, `className === 'result error'`, `els.logout.disabled === false`, `changed.n === 1` · **그 뒤 `card.render(IN)`을 두 번 불러도 그 글과 `'result error'`가 남아 있다**(설정 화면이 상태를 다시 읽는 것과 같다. `auth`가 `'in'`이면 무조건 비우는 구현은 여기서 실패한다), `card.render(null)` 뒤에도 남고, `card.render({ auth: 'out' })` 뒤에는 `''`다 · `send`가 reject 해도 같은 글이 나오고 `card.render(IN)` 뒤에 남아 있다.
 8. 새로고침과 섞일 때: 로그인을 누른 채(`g`가 열리지 않음) `card.render({ auth: 'out' })`를 불러도 `els.login.disabled === true`이고 글이 `로그인 창을 여는 중…` · 로그인이 `FORBIDDEN`으로 끝난 뒤 `card.render({ auth: 'out' })`를 불러도 실패 글이 남아 있고, `card.render(IN)`을 부르면 `els.result.textContent === ''` · `onChanged`가 던지는 조작기에서 로그인을 끝내도 unhandled rejection이 없다(`await tick()`이 조용히 끝난다) · `fs.readFileSync`로 읽은 `options/server.js`의 글에 `fetch(`, `chrome.`, `document.`, `idToken`, `refreshToken`이 없다.
 
 **돌릴 명령과 기대 결과** (저장소 최상위에서)
@@ -994,7 +1031,7 @@ git commit -m "Add the login card controller for the options page"
 1. `STEP_TEXT`
    - `permissions`를 `{ done: '다섯 곳이 모두 허용되어 있습니다.', todo: '번역, Slack 알림, 로그인이 동작하려면 다섯 곳 모두 허용돼 있어야 합니다.' }`로.
    - `login: { done: '', todo: '' }`를 더한다(글은 아래 2번이 넣는다).
-2. `renderSteps`: `desc`를 정하는 줄들 뒤에 `if (s.id === 'login') desc = H.loginStepText(st.server);` 한 줄. 그 밖은 그대로(단계 수는 `steps.length`로 이미 계산한다).
+2. `renderSteps`: `desc`를 정하는 줄들 뒤에 `if (s.id === 'login') desc = H.loginStepText(st.server);` 한 줄. 그 밖은 그대로(단계 수는 `steps.length`로 이미 계산한다). Task 8이 첫 줄에 넣은 `.filter(…)`도 그대로 둔다(`step-login`이 생기면 저절로 여섯 단계가 된다).
 3. `renderHosts`와 `initPermissions`: `MBX.HOST_ORIGINS` 네 군데를 모두 `MBX.siteOrigins()`로 바꾼다. 그래서 다섯째 줄(서버 주소)이 보이고 [권한 허용]이 서버 주소까지 한 번에 요청한다.
 4. `renderNow`: 끝에 `const lr = H.loginRowText(st.server); setDd('st-login', lr.tone, lr.text);`.
 5. 로그인 카드: 모듈 변수 `let serverCard = null;`과 함수 `initServerCard()`를 `initStatus` 앞에 더한다. `initServerCard`는 `self.MBX_OPT_SERVER`가 있을 때만
@@ -1005,7 +1042,7 @@ git commit -m "Add the login card controller for the options page"
 9. `init()`: `initPermissions();` 뒤, `initStatus();` 앞에 `initServerCard();`.
 
 **지킬 것**
-1. 설정 화면은 `chrome.storage.local`의 `auth`를 읽지 않는다(`loadSettings`·`loadQuickReplies`가 읽는 열쇠는 그대로다). `fetch`·`XMLHttpRequest`를 쓰지 않는다. 로그인 정보는 `st.server`(= `GET_SERVER_STATUS` 응답)에서만 온다.
+1. 설정 화면은 `chrome.storage.local`의 `auth`를 읽지 않는다(`loadSettings`·`loadQuickReplies`가 읽는 열쇠는 그대로다). `fetch`·`XMLHttpRequest`를 쓰지 않는다. 로그인 정보는 `st.server`(= `GET_SERVER_STATUS` 응답)에서만 온다. 시험 6·8이 세거나 찾는 글자(`MBX.siteOrigins()`, `MBX.HOST_ORIGINS`, `네 곳`, `fetch(`, `XMLHttpRequest`, `idToken`, `refreshToken`, `launchWebAuthFlow`, `changes.auth.newValue`)는 주석에도 쓰지 않는다.
 2. 기존 다섯 메뉴의 마크업과 동작, 기존 id는 바꾸지 않는다. 위에 적힌 글자 넷(설명 글, `0 / 6 완료`, `다섯 곳` 둘)과 `STEP_TEXT.permissions`만 바뀐다.
 3. `data-go="server"`는 기존 `initNavigation`이 처리한다(새 클릭 처리기를 만들지 않는다). `showSection`은 `H.SECTION_NAMES`와 `[data-section]`으로 돌므로 고치지 않는다.
 4. 사용자 글자를 `innerHTML`로 넣지 않는다(이메일은 `textContent`로 들어간다. Task 9의 조작기가 그렇게 한다).
@@ -1028,7 +1065,7 @@ git commit -m "Add the login card controller for the options page"
 - `node --test extension/test/*.test.js` → 450 pass, 0 fail(441 + 9).
 - `node --check extension/options/options.js` → 오류 없음.
 
-**범위 밖.** 인입 기록 카드, "서버로 보내는 것" 카드, 현재 상태의 "마지막 서버 전송"·"보내지 못한 인입" 줄, Slack 메뉴와 도움말에 더해지는 안내(모두 3단계), `manifest.json`(Task 11), `background.js`.
+**범위 밖.** 인입 기록 카드, "서버로 보내는 것" 카드, 현재 상태의 "마지막 서버 전송"·"보내지 못한 인입" 줄, Slack 메뉴와 도움말에 더해지는 안내(모두 3단계), `manifest.json`(Task 11), `background.js`. 이 커밋부터 Task 11 전까지는 화면이 서버 주소의 허용을 묻지만 `manifest.json`에 그 host가 없어 시작하기 1단계를 끝낼 수 없다(추정. Slack·번역은 그대로다). 그래서 `extension/`은 Task 11까지 마친 뒤에 Chrome에 불러온다.
 
 **커밋**
 
@@ -1105,10 +1142,10 @@ node extension/tools/make-dev-build.mjs [--server <주소>] [--out <폴더>]
 **돌릴 명령과 기대 결과** (저장소 최상위에서)
 - `node --test extension/test/manifest.test.js extension/test/devbuild.test.js` → 12 pass(기존 3 + 새 9).
 - `node --test extension/test/*.test.js` → 459 pass, 0 fail(450 + 9).
-- `node extension/tools/make-dev-build.mjs` → 0으로 끝나고 `dist/extension-dev/manifest.json`이 있다. `git status --short`에 `dist/`가 보이지 않는다(git 제외). 이 폴더는 커밋하지 않는다.
-- `git status --short`에 이 작업의 네 파일만 있다.
+- `node extension/tools/make-dev-build.mjs` → 0으로 끝나고 `dist/extension-dev/manifest.json`이 있다. `git status --short dist/`가 아무것도 내지 않는다(git 제외). 이 폴더는 커밋하지 않는다.
+- `git status --short extension/`에 이 작업의 네 파일만 있다(새 폴더는 `extension/tools/` 한 줄로 보인다).
 
-**보고에 적을 것.** 실제 Chrome에 올려 보지 않았다. 로그인 한 바퀴(로컬 서버 + `dist/extension-dev/`)는 사람이 한다(이 계획 파일 위쪽의 "사람이 확인할 것" 1–12번).
+**보고에 적을 것.** 실제 Chrome에 올려 보지 않았다. 로그인 한 바퀴(로컬 서버 + `dist/extension-dev/`)는 사람이 한다(이 계획 파일 위쪽의 "사람이 확인할 것" 1–12번). 그리고 이것을 적는다: **2단계만으로는 서버를 꺼도 서버 칩이 "로그인됨"으로 남는다.** 칩의 "연결 안 됨"은 `inboundState.lastFailCode`·`lastFailAt`을 쓰는 코드가 3단계에 생긴 뒤에야 나온다(기획서 §4가 요구하는 표시다).
 
 **범위 밖.** `key`, 실제 서버 주소, Cognito 확인(미룬 D1), 설정 화면에서 로그인 창을 여는 대안(미룬 D2), `content_scripts`에 새 파일을 넣는 것(4단계), 사본을 zip으로 묶거나 배포하는 것.
 

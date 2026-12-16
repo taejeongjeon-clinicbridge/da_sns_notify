@@ -23,7 +23,7 @@
 11. 시험 먼저 쓴다(실패 확인 → 구현 → 통과). 시험 파일은 대상 옆에 둔다. DB를 쓰면 `*.db.test.ts`, 아니면 `*.test.ts`. 시험에서 실제 네트워크로 나가지 않는다.
 12. 경로 핸들러는 `next/headers`의 `cookies()`·`headers()`를 쓰지 않는다. `Request`의 헤더를 읽고 `NextResponse`에 쿠키를 단다(그래야 시험에서 함수를 import해 그대로 부른다). `cookies()`는 서버 컴포넌트인 `app/(app)/layout.tsx`에서만 쓰고, Next 15에서는 `await cookies()`다.
 13. 커밋은 `feat/meta-inbox-extension`에 로컬로만 한다. 작업이 가진 경로만 `git add <경로…>`로 올린다(`git add -A`, `git add .` 금지). 커밋 하나, 영어 명령문 한 줄, 푸시 금지. 커밋 글 끝에는 자기 세션이 정한 attribution 줄을 붙인다. `.env.local`, `.dev/`, `*.pem`은 커밋하지 않는다.
-14. 작업을 끝낼 때마다 저장소 최상위에서 `node --test extension/test/*.test.js`가 323건 통과하는지 확인한다(이 단계는 익스텐션을 건드리지 않으므로 달라지면 잘못 건드린 것이다).
+14. 작업을 끝낼 때마다 저장소 최상위에서 `node --test extension/test/*.test.js`가 fail 0인지 확인한다(2단계가 함께 돌면 pass는 323보다 많을 수 있다). 2단계 세션이 같은 작업 폴더에서 `extension/`을 고친다. `git status --short extension/`에 보이는 변경은 그 세션의 것이니 올리거나 되돌리지 않고, 그때 실패가 나오면 고치지 말고 그 사실을 보고에 적는다. 자기가 `extension/`을 건드리지 않았는지는 커밋 뒤 `git show --stat HEAD`로 본다.
 15. 작업 글에 없는 것을 정해야 하면 구조 문서를 따르고, 구조 문서에도 없으면 더 막는 쪽을 고른 뒤 보고에 적는다. 작업 글에 분명히 적힌 값·순서·인자가 구조 문서와 달라 보이면 작업 글을 따르고 보고에 그 차이를 적는다(이 계획이 알고 정한 차이이고, 큰 것은 작업 글에 "이 계획이 정했다"고 적혀 있다). 작업 글이 말하지 않는 부분에서 구조 문서와 부딪히는 것을 만들어야 할 때만 구현하지 말고 `BLOCKED`로 보고한다.
 16. context를 절반 가까이 썼으면 한 일을 보고에 적고 `PARTIAL`로 끝낸다.
 17. 작업 글의 구조 문서 줄 번호는 커밋 `28dfa64`의 `00-architecture.md`(732줄, 8장의 1단계가 16개인 판) 기준이다. 그 뒤 문서가 바뀌어 줄이 어긋나면 함께 적힌 절 제목과 낱말로 찾는다. 경로는 따로 말이 없으면 모두 `dashboard/` 기준이고, 명령도 `dashboard/`에서 돌린다.
@@ -1142,7 +1142,7 @@ Cognito(가짜 `fetchImpl`)
 **돌릴 명령과 기대 결과** (`dashboard/`에서)
 - `pnpm test` → 전부 통과, 새 시험 15건 이상.
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `ƒ /api/dev/login`, `ƒ /api/auth/refresh`, `ƒ /api/auth/logout`.
-- 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 
 **범위 밖.** `/api/auth/login`·`/api/auth/callback`(Task 10), 화면(Task 11), 익스텐션 경로(Task 12·13).
 
@@ -1210,7 +1210,7 @@ export interface WebAuth { devLogin: RouteFn; refresh: RouteFn; logout: RouteFn;
 **돌릴 명령과 기대 결과** (`dashboard/`에서)
 - `pnpm test` → 전부 통과, 새 시험 10건 이상. Task 9의 시험도 그대로 통과.
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `ƒ /api/auth/login`, `ƒ /api/auth/callback`.
-- 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 
 **범위 밖.** 로그인 화면(Task 11), Cognito의 `/logout` 주소로 보내기, 실제 Cognito 확인(미룬 D1).
 
@@ -1333,7 +1333,7 @@ export function loginErrorMessage(error: string | undefined, allowedEmailDomain:
   - `curl -s localhost:3000/analytics | grep -c "로그인 확인 중"` → 1 이상이고 `grep -c "준비 중입니다"` → 0(로그인 없이는 내용이 안 나온다).
   - `TOKEN=$(curl -si -X POST -H 'Origin: http://localhost:3000' -H 'content-type: application/json' -d '{"email":"dev@clinicbridge.co.kr"}' localhost:3000/api/dev/login | sed -n 's/^[Ss]et-[Cc]ookie: mbx_id=\([^;]*\);.*/\1/p')` 뒤 `curl -s -H "Cookie: mbx_id=$TOKEN" localhost:3000/analytics` → "분석", "준비 중입니다", "dev@clinicbridge.co.kr", "상담사"가 들어 있다.
   - 같은 방식으로 `{"email":"x@gmail.com"}` → `/analytics`에 "접근 권한이 없습니다"가 있고 "준비 중입니다"가 없다.
-- 끝나면 `pnpm dev`를 끈다. 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 끝나면 `pnpm dev`를 끈다. 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 - 보고에 적는다: 브라우저로 직접 눌러 본 것은 아니다(로그인 칸 누르기, `SessionRefresh`의 되풀이 막기, 로그아웃 버튼은 사람이 Chrome에서 확인할 항목).
 
 **범위 밖.** 분석·예약 관리·가격표의 실제 화면(3·5·6·7단계), 화면 시험 도구(jsdom 등) 설치, 어두운 화면.
@@ -1420,7 +1420,7 @@ export const extAuth: ExtAuth;
 **돌릴 명령과 기대 결과** (`dashboard/`에서)
 - `pnpm test` → 전부 통과, 새 시험 11건 이상. 앞 작업의 시험도 그대로 통과.
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `ƒ /api/auth/extension/start`, `ƒ /api/auth/extension/callback`.
-- 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 
 **범위 밖.** `token`·`refresh`·`logout`(Task 13), 익스텐션 쪽 코드(2단계), 실제 Chrome의 `launchWebAuthFlow`로 하는 확인(구조 문서 2.6에서 사람이 한다), Cognito가 `chromiumapp.org` 주소를 받는지(구조 문서 2.7).
 
@@ -1496,7 +1496,7 @@ Cognito(가짜 `fetchImpl`)
 **돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않으면 직접 띄우지 말고 `BLOCKED`로 보고한다. 이 PC에는 `docker compose`가 없으므로 docker 명령은 돌리지 않는다)
 - `pnpm test` → 전부 통과(새 unit 시험 12건 이상). `pnpm test:db` → 전부 통과(새 db 시험 3건 이상).
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `ƒ /api/auth/extension/token`, `…/refresh`, `…/logout`.
-- 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 
 **범위 밖.** 호출 횟수 제한(구조 문서에 없다. 보고에 "없다"고 적는다), 익스텐션 쪽 코드(2단계), 실제 Cognito 확인(미룬 D1, 구조 문서 2.7).
 
@@ -1577,12 +1577,12 @@ C. 운영 서버를 띄워 두드리기(`next start -p <빈 포트>`를 자식�
 **돌릴 명령과 기대 결과** (`dashboard/`에서. `pnpm dev:keys`가 되어 있어야 한다. DB는 없어도 된다)
 - `pnpm test` → 전부 통과, 새 시험 3건 이상.
 - `pnpm build && pnpm check:prod` → `check:prod OK`, exit 0.
-- **실패도 잡는지 확인**(둘 다 한 뒤 반드시 되돌린다. `git diff`가 비어야 한다)
+- **실패도 잡는지 확인**(둘 다 한 뒤 반드시 되돌린다. `git diff -- .`가 비어야 한다. 2단계가 고치는 `extension/`은 보지 않는다)
   - `app/api/health/route.ts`에 `const leak = 'http://localhost:3000/dev-issuer';`와 그것을 쓰는 한 줄을 임시로 넣고 `pnpm build && pnpm check:prod` → 묶음 A에서 실패, exit 1.
   - `server/auth-web.ts`의 `devLogin`에서 `localEnabled()` 검사를 임시로 빼고 `pnpm build && pnpm check:prod` → 묶음 C에서 `POST /api/dev/login`이 404가 아니라서 실패, exit 1.
   - 두 번의 출력에서 실패한 줄을 보고에 붙인다.
 - 되돌린 뒤 `pnpm build && pnpm check:prod` → 다시 OK. `pnpm lint`, `pnpm typecheck` → 오류 0.
-- 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
+- 저장소 최상위에서 `node --test extension/test/*.test.js` → fail 0(2단계가 함께 돌면 pass는 323보다 많을 수 있다).
 
 **범위 밖.** CI에 넣기, 실제 Cognito 값으로 하는 확인(미룬 D1), 빌드 결과물의 크기·성능.
 
