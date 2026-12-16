@@ -11,8 +11,14 @@ export interface DateRange {
   to: string;
 }
 
+/** 없는 날짜이거나 거꾸로면 RangeError. 그냥 세면 빈 결과가 "감지가 모자란 날 없음"으로 읽힌다. */
+function assertRange(range: DateRange): void {
+  if (kstStartOf(range.from) > kstStartOf(range.to)) throw new RangeError('Range ends before it starts');
+}
+
 /** range 의 감지 시간을 셀 때 읽어야 하는 신호의 범위. 자정을 걸친 구간은 바깥쪽 신호도 있어야 안다. */
 export function beatWindow(range: DateRange, gapMin = 15): { from: Date; to: Date } {
+  assertRange(range);
   const gapMs = gapMin * MINUTE_MS;
   return {
     from: new Date(kstStartOf(range.from).getTime() - gapMs),
@@ -22,6 +28,7 @@ export function beatWindow(range: DateRange, gapMin = 15): { from: Date; to: Dat
 
 /** range 의 날짜마다 감지한 분. 이른 날짜부터이고 감지하지 못한 날은 0이다. */
 export function coveredMinutesByDay(beats: Date[], range: DateRange, gapMin = 15): Map<string, number> {
+  assertRange(range);
   const msByDay = new Map<string, number>();
   for (let day = range.from; day <= range.to; day = addDays(day, 1)) msByDay.set(day, 0);
 
