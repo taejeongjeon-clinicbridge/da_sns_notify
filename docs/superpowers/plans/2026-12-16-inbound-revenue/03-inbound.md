@@ -504,7 +504,7 @@ git commit -m "Store detection heartbeats and compute covered minutes per day" -
 - `dashboard/server/http.ts`에서 GET의 쿼리가 스키마로 들어가는 부분, Task 3–6이 만든 `domain/inbound.ts`, `domain/detection.ts`, `db/repos/inbound.ts`, `test/ctx.ts`.
 
 **만들거나 고칠 파일** (`dashboard/` 아래)
-- 만듦: `domain/schemas/analytics.ts`, `server/handlers/analytics.ts`, `app/api/analytics/inbound-daily/route.ts`, `app/api/analytics/inbound-daily/route.db.test.ts` · 고침: `domain/inbound.ts`, `domain/inbound.test.ts`, `db/repos/inbound.ts`
+- 만듦: `domain/schemas/analytics.ts`, `server/handlers/analytics.ts`, `app/api/analytics/inbound-daily/route.ts`, `app/api/analytics/inbound-daily/route.db.test.ts` · 고침: `domain/inbound.ts`, `domain/inbound.test.ts`, `db/repos/inbound.ts`, `db/client.ts`(주석 한 줄)
 
 **인터페이스**
 
@@ -531,7 +531,7 @@ export async function inboundDailyHandler(ctx: Ctx, query: InboundDailyQuery): P
 1. `inboundDays`: `range`의 날짜마다 한 줄, 이른 날짜부터, 없는 값은 0, 범위 밖의 행은 무시한다. 이름 미확인을 인입에 더하지 않는다. `detectedMinutes`는 채널을 골라도 그대로다.
 2. 시(`hour`)는 `extract(hour from first_detected_at at time zone 'Asia/Seoul')::int`, 미확인 합은 `sum(count)::int`. `::int`가 없으면 글자로 온다. kysely의 타입 표시를 믿지 말고 `sql<number>`와 시험으로 확인한다.
 3. 스키마: `strictObject`. 날짜 하나는 `z.iso.date({ error, abort: true }).refine(2000-01-01 이상 2100-01-01 미만, { error, abort: true })`, 글은 `날짜는 YYYY-MM-DD 로 적습니다.` · `channel`은 `'all' | 두 채널`이고 없으면 `'all'` · `from <= to`(아니면 `to`에 `끝 날짜가 시작 날짜보다 앞입니다.`) · `to < addDays(from, 366)`(아니면 `to`에 `기간은 366일까지 고를 수 있습니다.`). **`abort: true`가 없으면 틀린 날짜로도 뒤의 `refine`이 돌아 `addDays`가 던지고 500이 된다.**
-4. 세 읽기는 `Promise.all`로 함께 한다. 신호의 범위는 `beatWindow(range)`다.
+4. 세 읽기는 `Promise.all`로 함께 한다. 신호의 범위는 `beatWindow(range)`다. 이때부터 한 요청이 접속을 셋까지 함께 쓰므로 `db/client.ts`의 주석 `한 요청은 접속을 한 번에 하나만 쓴다.`를 `저장은 접속을 한 번에 하나만, 분석 읽기는 셋까지 함께 쓴다.`로 바꾼다. 값은 그대로다.
 
 **먼저 쓸 시험**
 
@@ -550,8 +550,8 @@ export async function inboundDailyHandler(ctx: Ctx, query: InboundDailyQuery): P
 **커밋**
 
 ```bash
-git add dashboard/domain/inbound.ts dashboard/domain/inbound.test.ts dashboard/domain/schemas/analytics.ts dashboard/db/repos/inbound.ts dashboard/server/handlers/analytics.ts dashboard/app/api/analytics/inbound-daily/route.ts dashboard/app/api/analytics/inbound-daily/route.db.test.ts
-git commit -m "Add GET /api/analytics/inbound-daily" -- dashboard/domain/inbound.ts dashboard/domain/inbound.test.ts dashboard/domain/schemas/analytics.ts dashboard/db/repos/inbound.ts dashboard/server/handlers/analytics.ts dashboard/app/api/analytics/inbound-daily/route.ts dashboard/app/api/analytics/inbound-daily/route.db.test.ts
+git add dashboard/domain/inbound.ts dashboard/domain/inbound.test.ts dashboard/domain/schemas/analytics.ts dashboard/db/repos/inbound.ts dashboard/db/client.ts dashboard/server/handlers/analytics.ts dashboard/app/api/analytics/inbound-daily/route.ts dashboard/app/api/analytics/inbound-daily/route.db.test.ts
+git commit -m "Add GET /api/analytics/inbound-daily" -- dashboard/domain/inbound.ts dashboard/domain/inbound.test.ts dashboard/domain/schemas/analytics.ts dashboard/db/repos/inbound.ts dashboard/db/client.ts dashboard/server/handlers/analytics.ts dashboard/app/api/analytics/inbound-daily/route.ts dashboard/app/api/analytics/inbound-daily/route.db.test.ts
 ```
 
 ### Task 8: 인입 대기열 `lib/inboundq.js` (구조 문서 3.3)
