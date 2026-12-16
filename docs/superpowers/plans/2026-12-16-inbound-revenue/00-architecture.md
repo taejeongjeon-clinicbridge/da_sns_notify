@@ -142,7 +142,7 @@ dashboard/
 - **pg가 돌려주는 형**(`db/client.ts`에서 정했다): `bigint`(int8)는 Number, `date`는 `'YYYY-MM-DD'` 글자, `timestamptz`는 `Date`다. 이 변환은 **홑값에만** 닿는다(`array_agg` 등으로 만든 `int8[]`은 글자 배열로, `date[]`는 서버 시간대의 `Date` 배열로 온다. 둘 다 쓰지 않는다).
   - `sum(bigint)`, `avg(…)`, `extract(hour from …)`은 `numeric`이라 **글자로** 온다(`"11000005"`). SQL에서 `::bigint`나 `::int`로 바꾼다. kysely의 `fn.sum<number>`는 이것을 숫자라고 잘못 말하므로 믿지 않는다. `sum(integer)`와 `count(*)`는 `bigint`라 Number로 온다.
   - `jsonb` 열에 배열을 그대로 넘기면 `22P02`로 실패한다. `JSON.stringify`해서 넣는다.
-- 접속은 5초 안에 안 되면 실패한다(`connectionTimeoutMillis`, pool은 5). 질의 하나도 5초 안에 끝나지 않으면 실패하고(서버가 끊는 `statement_timeout`과, 답이 오지 않을 때 이쪽에서 끊는 제한 둘 다) 그 접속은 버린다. 없으면 잠긴 표나 끊긴 망 앞에서 요청 다섯 개가 접속을 끝없이 쥐고 다른 API도 모두 멈춘다. 질의 중에 연결이 끊겨도 프로세스가 죽지 않아야 한다. 접속 실패가 요청에 어떻게 보이는지는 5-2의 `retry`를 본다.
+- 접속은 5초 안에 안 되면 실패한다(`connectionTimeoutMillis`, pool은 5). 질의 하나도 서버 쪽 3초(`statement_timeout`), 답이 오지 않으면 이쪽 4초에 실패하고 그 접속은 버린다(접속 5초 + 질의 4초 = 9초로 익스텐션의 10초 안이다). `scripts/migrate.ts`는 자기 접속을 쓰므로 걸리지 않는다. 없으면 잠긴 표나 끊긴 망 앞에서 요청 다섯 개가 접속을 끝없이 쥐고 다른 API도 모두 멈춘다. 질의 중에 연결이 끊겨도 프로세스가 죽지 않아야 한다. 접속 실패가 요청에 어떻게 보이는지는 5-2의 `retry`를 본다.
 - **KST 날짜 규칙**: `kst_date`, `registered_date`, `visit_date`는 DB가 아니라 앱이 `domain/kst.ts`의 `kstDateOf(instant)`로 계산해 넣는다(UTC+9 고정, 서머타임 없음). DB 시험 하나가 `kst_date = (first_detected_at at time zone 'Asia/Seoul')::date`를 확인한다. 인입의 날짜는 서버가 받은 시각이 아니라 익스텐션이 감지한 시각(`detectedAt`)에서 나온다(기획서 §5-3).
 - 배열 열을 쓰지 않는다(접속 방식을 바꿀 때 걸린다). 목록은 `jsonb`.
 - 채널 **값**은 익스텐션과 같은 `'instagram_direct' | 'wec'`를 DB·API·코드에서 그대로 쓴다. 화면에서만 "인스타그램", "왓츠앱"으로 바꾼다. 이름에 채널이 들어간 열(`ig_open`, `wa_open`)과 응답 키(5-2의 `instagram`, `whatsapp`, `unnamedInstagram`, `unnamedWhatsapp`)는 이 규칙 밖이고 여기 적힌 그대로 쓴다.
