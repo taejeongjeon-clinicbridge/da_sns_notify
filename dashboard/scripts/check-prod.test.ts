@@ -53,7 +53,13 @@ describe('findForbidden', () => {
     );
   });
 
-  it.each(['BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY', 'BEGIN EC PRIVATE KEY'])('finds a key that starts with %s', async (needle) => {
+  it.each([
+    'BEGIN PRIVATE KEY',
+    'BEGIN RSA PRIVATE KEY',
+    'BEGIN EC PRIVATE KEY',
+    'BEGIN ENCRYPTED PRIVATE KEY',
+    'BEGIN OPENSSH PRIVATE KEY',
+  ])('finds a key that starts with %s', async (needle) => {
     const file = write('key.js', `const key = "-----${needle}-----\\nMII";`);
 
     await expect(findForbidden(dir, FORBIDDEN_NEEDLES)).resolves.toEqual([{ file, needle }]);

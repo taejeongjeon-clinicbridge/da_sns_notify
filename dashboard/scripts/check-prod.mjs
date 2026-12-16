@@ -14,19 +14,27 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 
-export const FORBIDDEN_NEEDLES = ['dev-issuer', 'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY', 'BEGIN EC PRIVATE KEY'];
+export const FORBIDDEN_NEEDLES = [
+  'dev-issuer',
+  'BEGIN PRIVATE KEY',
+  'BEGIN RSA PRIVATE KEY',
+  'BEGIN EC PRIVATE KEY',
+  'BEGIN ENCRYPTED PRIVATE KEY',
+  'BEGIN OPENSSH PRIVATE KEY',
+];
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const JWKS_FILE = '.dev/jwks.json';
 const PRIVATE_KEY_FILE = '.dev/private.pem';
 
-const CONFIG_TIMEOUT_MS = 30_000;
+const TSX_TIMEOUT_MS = 30_000;
 const SERVER_START_TIMEOUT_MS = 20_000;
 const SERVER_STOP_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 
 const APP_ORIGIN = 'https://app.example.com';
 const EMAIL_DOMAIN = 'clinicbridge.co.kr';
+const LOCAL_WEB_CLIENT_ID = 'local-web'; // lib/config.ts 와 같은 값. 검사의 토큰은 이 aud 로 나간다.
 const CHECK_EMAIL = `check-prod@${EMAIL_DOMAIN}`;
 const EXT_REDIRECT_URI = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth';
 const CODE_VERIFIER = 'v'.repeat(43);
@@ -155,8 +163,11 @@ async function checkConfig(report) {
   report('B AUTH_MODE=cognito, AUTH_ISSUER 도 있음', `exit 0, ${COGNITO_ISSUER}`, `exit ${cognito.code}, ${issuer}`);
 }
 
-async function readIssuer(env) {
-  const child = startChild('pnpm', ['exec', 'tsx', '-e', PRINT_ISSUER], {
+const readIssuer = (env) => runTsx(PRINT_ISSUER, env);
+
+/** 소스를 tsx 로 한 줄 돌린다. 시간이 넘어 죽이면 code 가 null 이다. */
+async function runTsx(source, env) {
+  const child = startChild('pnpm', ['exec', 'tsx', '-e', source], {
     // pnpm 은 기본값으로 의존이 어긋나면 먼저 설치한다. 검사가 NODE_ENV=production 으로 설치를 부르지 않게 한다.
     env: { pnpm_config_verify_deps_before_run: 'false', ...env },
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -165,7 +176,7 @@ async function readIssuer(env) {
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     stdout += chunk;
   });
-  const timer = setTimeout(() => killTree(child), CONFIG_TIMEOUT_MS);
+  const timer = setTimeout(() => killTree(child), TSX_TIMEOUT_MS);
   try {
     const [code] = await once(child, 'close');
     return { code, stdout: stdout.trim() };
@@ -176,10 +187,13 @@ async function readIssuer(env) {
 
 // ── C. 운영 서버를 띄워 두드리기 ──────────────────────────────────────
 
+/** 로컬 토큰을 소스의 검증기에 바로 넣는다. 통하면 aud 를 찍고 끝난다. */
+const VERIFY_TOKEN =
+  "import('./lib/auth/verifier.ts').then((m) => m.verifyIdToken(process.env.CHECK_TOKEN)).then((c) => console.log(c.aud))";
+
 async function checkServer(report) {
   const token = signLocalIdToken();
   const bearer = { authorization: `Bearer ${token}` };
-  // 같은 토큰을 대조(C0)와 C2 가 똑같이 보낸다.
   const sendToken = (expected) => [
     { path: '/api/me', note: '로컬 토큰', headers: bearer, ...expected },
     { path: '/api/me', note: '로컬 토큰 쿠키', headers: { cookie: `mbx_id=${token}` }, ...expected },
@@ -195,18 +209,14 @@ async function checkServer(report) {
     status: 404,
   };
 
-  // 대조: C2 의 401 은 토큰이 망가져도 나온다. 같은 빌드를 로컬 설정으로 띄워 이 토큰이 통하는지 먼저 본다.
-  // 회사 도메인만 다르게 두면 서명·발급자·client id·만료를 모두 지난 토큰만 403 이고, DB 까지 가지 않는다.
-  // next start 는 NODE_ENV 가 있으면 덮어쓰지 않고, test 에서는 .env.local 을 읽지 않는다.
-  await probeServer(
-    'C0 대조 NODE_ENV=test AUTH_MODE=local',
-    { NODE_ENV: 'test', AUTH_MODE: 'local', ...LOCAL_AUTH, ALLOWED_EMAIL_DOMAIN: 'other.example' },
-    report,
-    sendToken({
-      status: 403,
-      code: 'FORBIDDEN',
-      hint: '대조 실패: 검사의 토큰이 로컬 설정에서도 통하지 않아 C2 의 401 을 믿을 수 없다. .dev/ 의 키 짝과 client id(aud)를 확인',
-    }),
+  // 대조: C2 의 401 은 토큰이 망가져도 나온다. 이 토큰이 로컬 설정에서는 통하는지 먼저 본다.
+  // 운영 빌드는 로컬 설정으로 열리지 않으므로(C3) 빌드가 아니라 소스의 검증기로 본다.
+  const control = await runTsx(VERIFY_TOKEN, { NODE_ENV: 'test', AUTH_MODE: 'local', ...LOCAL_AUTH, CHECK_TOKEN: token });
+  report(
+    'C0 대조 로컬 설정의 검증기에 로컬 토큰',
+    '통함',
+    control.code === 0 && control.stdout === LOCAL_WEB_CLIENT_ID ? '통함' : '안 통함',
+    '대조 실패: 검사의 토큰이 로컬 설정에서도 통하지 않아 C2 의 401 을 믿을 수 없다. .dev/ 의 키 짝과 client id(aud)를 확인',
   );
 
   // 설정이 틀려 닫힌다. /api/me 는 토큰이 없어도 500 이어야 한다: 설정이 열렸다면 401 이다.
@@ -234,12 +244,25 @@ async function checkServer(report) {
   ]);
 
   // 설정은 맞고, 로컬 값이 남아 있어도 읽지 않는다.
-  await probeServer('C2 AUTH_MODE=cognito', { AUTH_MODE: 'cognito', ...FAKE_COGNITO, ...LOCAL_AUTH }, report, [
+  // 웹 client id 를 로컬 토큰의 aud 와 같게 둔다. 다르면 로컬 발급자를 받는 빌드도 aud 에서 401 이 나와 닫힌 것처럼 보인다.
+  const cognito = { AUTH_MODE: 'cognito', ...FAKE_COGNITO, COGNITO_WEB_CLIENT_ID: LOCAL_WEB_CLIENT_ID, ...LOCAL_AUTH };
+  await probeServer('C2 AUTH_MODE=cognito', cognito, report, [
     devLogin,
     ...sendToken({ status: 401, code: 'UNAUTHENTICATED' }),
     { path: '/api/auth/login', status: 302, locationPrefix: `https://${FAKE_COGNITO.COGNITO_DOMAIN}/oauth2/authorize?` },
     { path: '/api/auth/callback', note: '쿠키 없음', status: 302, location: `${APP_ORIGIN}/login?error=state` },
   ]);
+
+  // 같은 빌드를 다른 NODE_ENV 로 띄워도 로컬 인증이 열리지 않는다(next start 는 이미 있는 NODE_ENV 를 덮지 않는다).
+  // 회사 도메인을 다르게 둔다: 같으면 열려 있어도 가짜 DB 주소 때문에 500 이 나와 닫힌 것과 구별되지 않는다(다르면 403).
+  for (const NODE_ENV of ['development', 'staging', 'test']) {
+    await probeServer(
+      `C3 NODE_ENV=${NODE_ENV} AUTH_MODE=local`,
+      { NODE_ENV, AUTH_MODE: 'local', ...LOCAL_AUTH, ALLOWED_EMAIL_DOMAIN: 'other.example' },
+      report,
+      [devLogin, ...sendToken({ status: 500, code: 'INTERNAL' })],
+    );
+  }
 }
 
 /** 빌드를 next start 로 하나 띄워 probes 를 차례로 보내고 반드시 끈다. */
@@ -258,7 +281,7 @@ async function probeServer(name, env, report, probes) {
     if (state === '켜짐') {
       for (const probe of probes) {
         const label = `${name} ${probe.method ?? 'GET'} ${probe.path}${probe.note ? ` (${probe.note})` : ''}`;
-        report(label, expectationOf(probe), await send(base, probe), probe.hint);
+        report(label, expectationOf(probe), await send(base, probe));
       }
     }
   } finally {
@@ -309,7 +332,7 @@ function signLocalIdToken() {
   const iat = Math.floor(Date.now() / 1000);
   const payload = {
     iss: LOCAL_AUTH.AUTH_ISSUER,
-    aud: 'local-web',
+    aud: LOCAL_WEB_CLIENT_ID,
     sub: 'check-prod',
     email: CHECK_EMAIL,
     email_verified: true,

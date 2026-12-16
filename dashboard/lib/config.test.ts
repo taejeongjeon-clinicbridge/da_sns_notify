@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConfigError,
   type Env,
@@ -192,6 +192,24 @@ describe('isLocalAuthEnabled', () => {
     expect(isProduction({ NODE_ENV: 'production' })).toBe(true);
     expect(isProduction({ NODE_ENV: 'development' })).toBe(false);
     expect(isProduction({})).toBe(false);
+  });
+
+  describe('운영 빌드(next build 가 소스의 process.env.NODE_ENV 를 production 으로 바꿔 넣는다)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it.each(['development', 'staging', 'test', undefined])('실행할 때 NODE_ENV=%s 여도 로컬 인증이 열리지 않는다', async (nodeEnv) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.resetModules();
+      const built = await import('./config');
+      const env: Env = { NODE_ENV: nodeEnv, AUTH_MODE: 'local', ...LOCAL_VALUES };
+
+      expect(built.isProduction(env)).toBe(true);
+      expect(built.isLocalAuthEnabled(env)).toBe(false);
+      expect(() => built.loadAuthConfig(env)).toThrow('AUTH_MODE: 운영에서는 cognito 여야 합니다.');
+    });
   });
 });
 

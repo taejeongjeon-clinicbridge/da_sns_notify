@@ -1,5 +1,5 @@
 // 환경 값을 읽는 유일한 곳(구조 문서 4-1, 4-3).
-// import 될 때는 아무것도 읽지 않고, 함수를 부를 때마다 새로 읽는다. 결과를 기억해 두지 않는다.
+// import 될 때는 PRODUCTION_BUILD 하나 말고는 아무것도 읽지 않고, 함수를 부를 때마다 새로 읽는다. 결과를 기억해 두지 않는다.
 // 오류 글에는 키 이름만 넣고 값은 넣지 않는다(DATABASE_URL 에는 비밀번호가 든다).
 
 export type Env = Record<string, string | undefined>;
@@ -39,8 +39,12 @@ const POOL_SUFFIX_RE = /^[A-Za-z0-9]+$/;
 // scheme, `/`, `:`, `@`, `?`, `#`, 공백이 없는 호스트 이름. 점이 하나 이상 있어야 한다.
 const HOSTNAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
+// next build 가 이 글자를 'production' 으로 바꿔 넣는다. 그래서 운영 빌드는 실행할 때의 NODE_ENV 와 상관없이 운영이다.
+// 이 파일이 import 될 때 읽는 유일한 값이다. 반드시 process.env.NODE_ENV 라고 그대로 적는다(env.NODE_ENV 는 바뀌지 않는다).
+const PRODUCTION_BUILD = process.env.NODE_ENV === 'production';
+
 export function isProduction(env: Env = process.env): boolean {
-  return env.NODE_ENV === 'production';
+  return PRODUCTION_BUILD || env.NODE_ENV === 'production';
 }
 
 export function isLocalAuthEnabled(env: Env = process.env): boolean {
