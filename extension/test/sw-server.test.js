@@ -20,9 +20,13 @@ function within(p) {
   let timer;
   return Promise.race([p, new Promise((r) => { timer = setTimeout(r, 1000, 'hung'); })]).finally(() => clearTimeout(timer));
 }
+// 저장소를 끝없이 쓰는 구현이면 여기서 던진다. settle 을 부르지 않고 끝난 시험이 프로세스를 붙잡지 않게 한다.
+const envs = [];
+test.afterEach(() => Promise.all(envs.splice(0).map((env) => env.settle())));
 
 async function start(initial, opts) {
   const env = makeEnv(initial, opts);
+  envs.push(env);
   await env.settle();
   const { raw, request } = env.ctx.MBX.sw.server;
   const sv = { raw: (req) => within(raw(req)), request: (req) => within(request(req)) };

@@ -5,6 +5,8 @@
   if (!sw) return;
 
   let inflight = null; // 진행 중인 갱신의 Promise
+  let loggingIn = null; // 진행 중인 로그인의 Promise
+  let epoch = 0; // 로그아웃할 때마다 1 오른다. 로그인하는 동안 달라졌으면 그 로그인은 저장하지 않는다
 
   function failure(code) { return { ok: false, code }; }
   function isLoggedIn(auth) { return root.authStatus(auth, Date.now()) === 'in'; }
@@ -76,6 +78,117 @@
     } catch (e) { console.debug('refresh check failed'); }
   }
 
+  // ---- 로그인 ----
+
+  // 로그인 창을 여는 곳은 여기뿐이다.
+  function launchFlow(url) { return chrome.identity.launchWebAuthFlow({ url: url, interactive: true }); }
+
+  // 확인할 수 없으면 허용으로 본다.
+  async function accessIsOn() {
+    try { return (await chrome.permissions.contains({ origins: [root.SERVER_ORIGIN_PATTERN] })) !== false; } catch (e) { return true; }
+  }
+
+  // 로그인 창을 열어 토큰 요청의 본문 { code, codeVerifier, redirectUri } 를 만든다. 돌아온 주소가 이 로그인의 답이 아니면 null.
+  async function askForCode() {
+    const rand = function (n) { return crypto.getRandomValues(new Uint8Array(n)); };
+    const codeVerifier = root.makeVerifier(rand);
+    const state = root.makeVerifier(rand);
+    const codeChallenge = await root.challengeOf(codeVerifier, function (b) { return crypto.subtle.digest('SHA-256', b); });
+    const redirectUri = chrome.identity.getRedirectURL(root.AUTH_REDIRECT_PATH);
+    const back = await launchFlow(root.buildStartUrl(root.SERVER_BASE_URL, { redirectUri, codeChallenge, state }));
+    // parseRedirect 는 어디로 돌아왔는지 보지 않는다. 앞부분만 견주면 '…/authEVIL?code=…' 도 지나가므로 '?'·'#' 앞까지가 똑같은지 본다.
+    if (typeof back !== 'string' || back.split(/[?#]/)[0] !== redirectUri) return null;
+    const parsed = root.parseRedirect(back, state);
+    return parsed.ok ? { code: parsed.code, codeVerifier, redirectUri } : null;
+  }
+
+  function exchangeFailure(r) {
+    if (['FORBIDDEN', 'SERVER_DOWN', 'PERMISSION_OFF'].includes(r.code)) return failure(r.code);
+    return failure(r.status >= 500 ? 'SERVER_DOWN' : 'LOGIN_FAILED');
+  }
+
+  async function login() {
+    const startEpoch = epoch;
+    if (!(await accessIsOn())) return failure('PERMISSION_OFF');
+    const body = await askForCode();
+    if (!body) return failure('LOGIN_FAILED');
+    const r = await sw.server.raw({ method: 'POST', path: root.SERVER_PATHS.authToken, body });
+    if (!r.ok) return exchangeFailure(r);
+    // 저장된 auth 를 넘기지 않는다. 응답에 갱신 토큰이 없을 때 앞 계정의 것을 이어 쓰게 된다.
+    const next = root.applyTokens({ state: 'out' }, r.json, Date.now());
+    if (!next) return failure('LOGIN_FAILED');
+    const saved = await sw.runSerial(async function () {
+      if (epoch !== startEpoch) return false;
+      await writeAuth(next);
+      return true;
+    });
+    if (!saved) {
+      revoke(next.refreshToken); // 기다리지 않는다
+      return failure('LOGIN_FAILED');
+    }
+    return { ok: true, email: next.email, role: next.role };
+  }
+
+  // 로그인은 한 번에 하나다. 진행 중이면 창을 새로 열지 않고 같은 Promise 를 돌려준다. reject 하지 않는다.
+  // 사용자가 창을 닫은 것과 다른 오류를 가르지 않는다.
+  function loginOnce() {
+    if (!loggingIn) {
+      loggingIn = login()
+        .catch(function () { console.debug('login failed'); return failure('LOGIN_FAILED'); })
+        .finally(function () { loggingIn = null; });
+    }
+    return loggingIn;
+  }
+
+  // ---- 로그아웃 ----
+
+  // 이 기기에서 먼저 로그아웃하고 서버에 알린다. 서버의 답은 보지 않는다. 저장하지 못하면 reject 한다(로그아웃된 것이 아니다).
+  async function logout() {
+    epoch++;
+    const token = await sw.runSerial(async function () {
+      const auth = await readAuth();
+      await sw.saveState({ auth: { state: 'out' }, priceCache: { items: [], fetchedAt: 0 } });
+      return auth && auth.refreshToken;
+    });
+    await revoke(token);
+    return { ok: true };
+  }
+
+  // ---- 서버 상태 ----
+
+  function numberOrZero(v) { return Number.isFinite(v) ? v : 0; }
+
+  // 직렬 큐 안에서 돈다. 토큰과 만료 시각은 넣지 않는다.
+  async function serverStatus() {
+    const st = await sw.loadState(['auth', 'inboundQueue', 'inboundState']);
+    const auth = root.authStatus(st.auth, Date.now());
+    const known = auth !== 'out';
+    const queue = Array.isArray(st.inboundQueue) ? st.inboundQueue : [];
+    const queuedAt = queue.map(function (item) { return item && item.createdAt; }).filter(Number.isFinite);
+    const inbound = st.inboundState || {};
+    const lastOkAt = numberOrZero(inbound.lastOkAt);
+    const failing = numberOrZero(inbound.lastFailAt) > lastOkAt && typeof inbound.lastFailCode === 'string';
+    return {
+      ok: true,
+      auth,
+      email: known && typeof st.auth.email === 'string' ? st.auth.email : null,
+      role: known ? (st.auth.role === 'admin' ? 'admin' : 'counselor') : null,
+      queued: queue.length,
+      oldestQueuedAt: queuedAt.length ? Math.min(...queuedAt) : null,
+      sentNamed: numberOrZero(inbound.sentNamed),
+      sentUnnamed: numberOrZero(inbound.sentUnnamed),
+      dropped: numberOrZero(inbound.dropped),
+      rejected: numberOrZero(inbound.rejected),
+      clockSkewMs: numberOrZero(inbound.clockSkewMs),
+      lastOkAt,
+      lastFailCode: failing ? inbound.lastFailCode : null,
+      permission: await accessIsOn()
+    };
+  }
+
+  sw.handlers.AUTH_LOGIN = loginOnce;
+  sw.handlers.AUTH_LOGOUT = logout;
+  sw.handlers.GET_SERVER_STATUS = serverStatus;
   sw.auth = { refreshOnce };
   sw.onTick.push(tickRefresh);
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

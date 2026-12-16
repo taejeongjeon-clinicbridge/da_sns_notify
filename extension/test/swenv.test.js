@@ -302,6 +302,23 @@ test('alarm, storage and message helpers', async () => {
   assert.equal(notified, 40);
   await chain;
 
+  // 저장소를 끝없이 쓰는 코드에서는 한도(3초)를 넘기면 던지고 그 환경의 저장소를 멈춘다. 한도가 없어지면 6초에 실패한다.
+  const busy = makeEnv({});
+  let looping = true;
+  let rounds = 0;
+  (async () => { while (looping) { await busy.chrome.storage.local.set({ n: rounds }); rounds++; } })();
+  let guard;
+  const tooLong = new Promise((r) => { guard = setTimeout(r, 6000, 'settle has no limit'); });
+  try {
+    assert.match(await Promise.race([busy.settle().catch((e) => e.message), tooLong]), /storage is still busy/);
+    const stoppedAt = rounds;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(rounds > 0 && rounds === stoppedAt, 'the loop no longer gets answers');
+  } finally {
+    looping = false;
+    clearTimeout(guard);
+  }
+
   assert.deepEqual(JSON.parse(Buffer.from(fakeJwt({ email: '김@x' }).split('.')[1], 'base64url').toString('utf8')), { email: '김@x' });
   assert.equal(readySystemItem('q1', 'x').status, 'ready');
   assert.equal(readySystemItem('q1', 'x').text, 'x');

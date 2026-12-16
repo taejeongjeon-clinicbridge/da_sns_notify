@@ -81,3 +81,15 @@ test('assetMatches requires a configured, trimmed assetId equal to the report as
   assert.equal(assetMatches({ assetId: ' 1 ' }, { asset_id: '1' }), true);
   assert.equal(assetMatches({ assetId: '1' }, { asset_id: '1' }), true);
 });
+
+test('only the options page may log in or out; both pages may read the server status', () => {
+  for (const type of ['AUTH_LOGIN', 'AUTH_LOGOUT']) {
+    assert.equal(S.isAllowed(type, 'options'), true, type);
+    assert.equal(S.isAllowed(type, 'content'), false, type);
+    assert.equal(S.isAllowed(type, 'reject'), false, type);
+  }
+  assert.equal(S.isAllowed('GET_SERVER_STATUS', 'options'), true);
+  assert.equal(S.isAllowed('GET_SERVER_STATUS', 'content'), true);
+  assert.equal(S.isAllowed('GET_SERVER_STATUS', 'reject'), false);
+  assert.equal(S.isAllowed('GET_STATUS', 'content'), false);
+});

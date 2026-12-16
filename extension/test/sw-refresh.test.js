@@ -298,6 +298,15 @@ test('the one-minute alarm refreshes only a login that is about to expire', asyn
   assert.equal(flaky.env.calls.length, 2);
   assert.equal(flaky.env.store().auth.idToken, TOK2);
 
+  // 갱신의 답을 기다리다 service worker 가 죽고 새로 떠도, 저장된 로그인만으로 다음 알람에 갱신한다
+  const before = await start({ auth: soon() }, { [RP]: never });
+  await before.env.fireAlarm();
+  assert.equal(before.env.calls.length, 1);
+  const restarted = await start(before.env.store(), routes());
+  await restarted.env.fireAlarm();
+  assert.deepEqual(bodiesTo(restarted.env, RP), [{ refreshToken: 'R1' }]);
+  assert.equal(restarted.env.store().auth.idToken, TOK2);
+
   const noAuthState = await start({ auth: soon() }, routes(), { overrideFiles: { 'lib/authstate.js': null } });
   assert.equal(noAuthState.sw.onTick.length, 1);
   assert.equal(await within(noAuthState.sw.onTick[0](Date.now())), undefined, 'the hook swallows its own errors');
