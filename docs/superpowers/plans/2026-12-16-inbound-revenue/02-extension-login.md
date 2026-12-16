@@ -690,7 +690,7 @@ POST MBX.SERVER_PATHS.authLogout  { refreshToken }                      → 204 
 5. `AUTH_LOGOUT`(직렬 큐 밖)
    - ① `runSerial` 안에서 `auth`를 읽어 `refreshToken`을 꺼내 두고 **먼저** `saveState({ auth: { state: 'out' }, priceCache: { items: [], fetchedAt: 0 } })`. `inboundQueue`·`inboundState`·`inboundLedger`는 읽지도 쓰지도 않는다.
    - ② 꺼낸 값으로 `revoke(refreshToken)`을 부르고 끝나기를 기다린다(빈 글자거나 글자가 아니면 `revoke`가 보내지 않는다. 한도는 `MBX.LOGOUT_TIMEOUT_MS`). 결과는 보지 않는다.
-   - ③ 항상 `{ ok: true }`. 서버가 죽었어도 이 기기에서는 로그아웃된다.
+   - ③ `{ ok: true }`. 서버가 죽었어도 이 기기에서는 로그아웃된다. 이 기기에 저장하지 못했을 때만 `INTERNAL`로 실패한다(로그인이 남았는데 로그아웃됐다고 말하지 않는다).
 6. `GET_SERVER_STATUS`(직렬 큐 **안에서** 돈다. `sw.loadState`를 바로 쓰고 `runSerial`·`fetch`를 부르지 않는다). `auth`, `inboundQueue`, `inboundState`를 읽어 만든다.
    - `auth`: `MBX.authStatus(auth, Date.now())`
    - `email`: `'out'`이면 `null`, 아니면 `auth.email`이 글자일 때 그 값(아니면 `null`). `role`: `'out'`이면 `null`, 아니면 `auth.role === 'admin' ? 'admin' : 'counselor'`

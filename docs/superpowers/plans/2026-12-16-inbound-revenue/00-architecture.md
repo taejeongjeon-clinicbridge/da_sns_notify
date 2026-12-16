@@ -594,7 +594,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `PRICE_LIST` | content | `{}` → `{ items, fetchedAt }` |
 | `PRICE_MATCH` | content | `{ concerns, bookingMonth }` → `{ items }` |
 | `OPEN_WEB` | content | `{ path }`(`/reservations` 또는 `/reservations?focus=<id>`만) → 새 탭 |
-| `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 코드 교환이 500 이상이면 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공) |
+| `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 코드 교환이 500 이상이면 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공. 이 기기에 저장하지 못했을 때만 `INTERNAL`) |
 | `GET_SERVER_STATUS` | options, content | `{}` → `{ auth: 'out' \| 'in' \| 'expired', email, role, queued, oldestQueuedAt, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, lastOkAt, lastFailCode, permission: boolean }`. `auth`가 `out`이면 `email`·`role`은 null. `lastFailCode`는 `lastFailAt > lastOkAt`일 때만 그 code이고 아니면 null(7-6은 성공해도 저장된 `lastFailCode`를 지우지 않는다). `permission`은 서버 주소의 사이트 액세스 |
 
 - 서버 경로: `RESV_LIST` → `GET …/by-thread`, `RESV_PARSE` → `POST …/parse`, `RESV_CREATE` → `POST /api/reservations`, `RESV_STATUS` → `POST …/:id/status`, `RESV_SET_CONFIRMED_AT` → `PATCH …/:id`(`{ confirmedAt }`), `RESV_SET_ITEMS` → `PUT …/:id/items`, `PRICE_LIST` → `GET /api/price-items`, `PRICE_MATCH` → `POST …/match`. `origin`은 보내지 않는다(서버가 bearer 요청을 `inbox`로 적는다, 5-3).
