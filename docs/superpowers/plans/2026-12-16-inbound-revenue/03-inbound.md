@@ -855,7 +855,7 @@ inboundCardModel(st, now) → { down: boolean, rows: { conn, queue, sent, role, 
 | | `lastBeatOkAt`이 0 → gray · `아직 보낸 적 없음` | `열린 채널: {인스타그램, 왓츠앱 또는 없음}` |
 | | 로그인 `in`이고 15분(900000 ms) 안 → green · `5분마다 보냄 · 마지막 {시각}` / 아니면 red · `멈춤 · 마지막 {시각}` | 위와 같다 |
 
-   `queue`의 note: `queued > 0`이고 `lastFailCode`가 있고 `SERVER_DOWN`이 아니면 `서버가 저장하지 못해 다시 보냅니다({code}).` → `queued > 0`이면 `72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.` → `dropped > 0`이면 `보관 한도를 넘겨 버린 인입 {n}건.` → `rejected > 0`이면 `서버가 받지 않은 인입 {n}건.`
+   `queue`의 note: `queued > 0`이고 `lastFailCode`가 있고 `SERVER_DOWN`·`LOGIN_REQUIRED`·`PERMISSION_OFF`가 아니면 `서버가 저장하지 못해 다시 보냅니다({code}).`(뒤의 둘은 구현 뒤 마지막 묶음에서 뺐다. 서버 탓이 아니고 `conn` 줄이 까닭을 말한다) → `queued > 0`이면 `72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.` → `dropped > 0`이면 `보관 한도를 넘겨 버린 인입 {n}건.` → `rejected > 0`이면 `서버가 받지 않은 인입 {n}건.`
 
 **고칠 기존 시험** (`test/sw-auth.test.js`. 새 시험으로 세지 않는다)
 - `the server status before any login`: 기대값에 `lastBeatOkAt: 0, channelsOpen: []`.
