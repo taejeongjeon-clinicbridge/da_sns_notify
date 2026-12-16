@@ -31,7 +31,7 @@
 
 ### 사람이 먼저 해 둘 것 (2026-12-16에 이 PC에서 확인한 상태)
 
-- `docker compose`가 깔려 있지 않다(`docker: unknown command: docker compose`). colima도 꺼져 있다. Task 3부터는 `docker compose version`과 `docker info`가 둘 다 성공해야 한다. 안 되면 구현 세션은 다른 방법을 지어내지 말고 `BLOCKED`로 보고한다. (`brew install docker-compose` 뒤 안내대로 `~/.docker/config.json`에 `cliPluginsExtraDirs`를 넣고 `colima start` 하면 된다.)
+- `docker compose`가 깔려 있지 않다(`docker: unknown command: docker compose`). colima도 꺼져 있다. 대신 지휘 세션이 `pg_ctl`로 띄운 Postgres 17이 `127.0.0.1:54329`에 떠 있다(사용자·비밀번호 `postgres`, DB `inbound_dev`·`inbound_test`). Task 3부터의 확인은 "그 주소의 DB가 답한다"이다: `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않을 때만 구현 세션은 직접 띄우지 말고 `BLOCKED`로 보고한다. `docker` 명령은 어느 작업에서도 돌리지 않는다. `docker-compose.yml`과 `db/init/`은 Task 3이 적힌 대로 쓰기만 하고 "작성만 했고 실행하지 않았다"고 보고한다(docker가 있는 PC에서 쓸 파일이다).
 - pnpm 11.7.0, Node 24.22.1, psql 18.3은 있다.
 
 ### 이 계획이 정한 것과 근거
@@ -438,14 +438,14 @@ git commit -m "Add environment config that fails closed, the allow-list logger a
 
 ### Task 3: 로컬 Postgres, DB 접속, 마이그레이션 (구조 문서 1.3)
 
-**목표.** 로컬 Postgres 17을 docker compose로 띄우고, Kysely 접속 한 곳(`db/client.ts`), 순수 SQL 마이그레이션 실행기, `users` 표, DB 시험 도우미를 만든다.
+**목표.** 로컬 Postgres 17용 docker compose 파일을 쓰고(이 PC에서는 실행하지 않는다. DB는 `127.0.0.1:54329`에 이미 떠 있다), Kysely 접속 한 곳(`db/client.ts`), 순수 SQL 마이그레이션 실행기, `users` 표, DB 시험 도우미를 만든다.
 
 **먼저 읽을 것**
 - 이 계획 파일 `docs/superpowers/plans/2026-12-16-inbound-revenue/01-server-skeleton.md`의 `## Global Constraints` 절(줄 9–30). 이 작업의 글만으로 모자라면 그 절만 더 읽는다(다른 작업의 글은 읽지 않는다).
 - 구조 문서 `docs/superpowers/plans/2026-12-16-inbound-revenue/00-architecture.md`의 "3. DB" 규칙과 `0001_users.sql`(줄 108–125), "1-3. 로컬 명령"(줄 54–67).
 - `dashboard/lib/config.ts`의 `loadDbConfig`(Task 2), `dashboard/vitest.config.ts`의 `db` project.
 
-**시작 전 확인.** `docker compose version`과 `docker info`가 둘 다 성공해야 한다. 하나라도 실패하면 아무것도 만들지 말고 `BLOCKED`로 보고한다(다른 방법으로 Postgres를 띄우지 않는다). `dashboard/.env.local`이 없으면 `cp .env.example .env.local`(git에 올라가지 않는다).
+**시작 전 확인.** 이 PC에는 `docker compose`가 없고, 지휘 세션이 `pg_ctl`로 띄운 Postgres 17이 `127.0.0.1:54329`에 떠 있다(사용자·비밀번호 `postgres`, DB `inbound_dev`·`inbound_test`는 이미 만들어져 있다). `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`이어야 한다. 답하지 않으면 아무것도 만들지 말고 `BLOCKED`로 보고한다(직접 Postgres를 띄우거나 다시 띄우지 않는다). `docker` 명령은 돌리지 않는다(구현·검토 세션 모두. docker로 확인하지 않은 것은 결함이 아니다). `docker-compose.yml`과 `db/init/01-create-test-db.sql`은 아래에 적힌 그대로 쓰기만 하고, 보고에 "작성만 했고 실행하지 않았다"고 적는다. `dashboard/.env.local`이 없으면 `cp .env.example .env.local`(git에 올라가지 않는다).
 
 **만들 파일** (`dashboard/` 아래)
 - `docker-compose.yml`, `db/init/01-create-test-db.sql`
@@ -455,7 +455,7 @@ git commit -m "Add environment config that fails closed, the allow-list logger a
 
 **정확한 내용**
 
-`docker-compose.yml`(이 PC에서 실행해 보지 못했다. `docker compose config`가 오류를 내면 고치고 보고한다):
+`docker-compose.yml`(이 PC에서는 실행하지 못한다. 아래 내용을 글자 그대로 쓰고 고치지 않는다):
 
 ```yaml
 name: inbound-dashboard
@@ -543,7 +543,7 @@ export function getTestDb(): Db;
 - `pg`의 형 변환: https://node-postgres.com/features/types (`date`는 기본으로 프로세스 현지 시각의 `Date`가 된다고 적혀 있다). `pg.types.setTypeParser`는 그 쪽에 설명이 없어 돌려서 확인했다: `INT8` → number, `DATE` → `'2026-12-16'` 글자, `timestamptz` → `Date`.
 - 문장이 여럿인 SQL 파일은 값 없는 `client.query(text)` 한 번으로 돈다(`begin`/`commit` 사이에서 결과 3개가 돌아오는 것을 확인했다).
 - DB 시험 격리는 문서가 정해 주지 않는다. 보수적으로 시험마다 `truncate`를 골랐다(대상 코드가 자기 연결과 자기 트랜잭션을 쓰므로, 되돌리기 방식은 연결 하나를 모든 코드에 넣어야 한다).
-- postgres 이미지의 데이터 폴더와 `/docker-entrypoint-initdb.d`: https://hub.docker.com/_/postgres . 이 계획을 쓴 PC에는 `docker compose`가 없어 위 `docker-compose.yml`은 YAML 문법만 확인했고 띄워 보지는 못했다. 뜨지 않으면 고치지 말고 `BLOCKED`로 보고한다.
+- postgres 이미지의 데이터 폴더와 `/docker-entrypoint-initdb.d`: https://hub.docker.com/_/postgres . 이 계획을 쓴 PC에는 `docker compose`가 없어 위 `docker-compose.yml`은 YAML 문법만 확인했고 띄워 보지는 못했다. 구현 세션도 띄우지 않는다(위 "시작 전 확인"). `BLOCKED`는 `127.0.0.1:54329`의 DB가 답하지 않을 때뿐이다.
 
 **지킬 것**
 1. `db/client.ts`가 import될 때 `pg`의 형 변환을 정한다: `pg.types.setTypeParser(pg.types.builtins.INT8, (v) => Number(v))`, `pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v)`. `timestamptz`는 기본(`Date`) 그대로 둔다.
@@ -572,8 +572,8 @@ export function getTestDb(): Db;
 2. `…@localhost:54329/inbound_dev` → 던진다. `…/inbound_test_backup` → 던진다. `postgres://u:p@db.example.com:5432/inbound_test` → 던진다. `'not a url'` → 던진다.
 
 `scripts/migrate.db.test.ts`(db)
-3. setup이 이미 돌렸으므로 `select name from schema_migrations order by name` → `['0001_users.sql']`.
-4. `runMigrations`를 한 번 더 → `{ applied: [], skipped: ['0001_users.sql'] }`.
+3. setup이 이미 돌렸으므로 `select name from schema_migrations order by name` → `db/migrations`의 `.sql` 파일 이름을 이름순으로 늘어놓은 목록과 같고, 첫 항목이 `0001_users.sql`이다(뒤 단계가 `0002`를 더해도 깨지지 않게 목록을 글자로 박지 않는다).
+4. `runMigrations`를 한 번 더 → `{ applied: [], skipped: <3번과 같은 목록> }`.
 5. 임시 폴더에 `0001_ok.sql`(`create table tmp_a (id int);`)과 `0002_bad.sql`(`create table tmp_b (id int); select 1/0;`)을 만들고 `table: 'schema_migrations_tmp'`로 돌린다 → reject. 그 뒤 `to_regclass('public.tmp_a')`는 null이 아니고 `to_regclass('public.tmp_b')`는 null, `schema_migrations_tmp`에는 `0001_ok.sql` 한 줄. 시험 끝(`afterEach`)에 `drop table if exists tmp_a, tmp_b, schema_migrations_tmp`.
 6. 임시 폴더에 `1_bad.sql` 하나, `table: 'schema_migrations_tmp'` → reject, 글에 `1_bad.sql`. `schema_migrations_tmp`가 있다면 0줄.
 
@@ -585,7 +585,7 @@ export function getTestDb(): Db;
 11. 앞 시험들이 넣은 뒤에도 `select count(*) from users` → 0(시험마다 비워진다).
 
 **돌릴 명령과 기대 결과** (`dashboard/`에서)
-- `docker compose config` → 오류 없음. `docker compose up -d db` 뒤 `docker compose ps` → `db`가 `healthy`.
+- `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`(docker 명령은 돌리지 않는다. `docker-compose.yml`과 `db/init/`은 "작성만 했고 실행하지 않았다"고 보고한다).
 - `psql postgres://postgres:postgres@localhost:54329/postgres -Atc "select datname from pg_database where datname like 'inbound_%' order by 1"` → `inbound_dev`, `inbound_test` 두 줄.
 - `pnpm db:migrate` → `0001_users.sql`을 적용했다고 찍는다. 한 번 더 → `nothing to apply`.
 - `psql postgres://postgres:postgres@localhost:54329/inbound_dev -c '\d users'` → 열 7개.
@@ -700,7 +700,7 @@ export interface Claims {
   email?: unknown; email_verified?: unknown; name?: unknown; 'cognito:groups'?: unknown;   // 판정은 identity.ts 가 한다
 }
 export type VerifyFn = (jwt: string) => Promise<Claims>;
-export interface JwksFetcher { fetch(uri: string): Promise<ArrayBuffer | Buffer> }   // aws-jwt-verify 의 Fetcher 와 같은 모양
+export interface JwksFetcher { fetch(uri: string): Promise<ArrayBuffer> }   // aws-jwt-verify 5.2.1 의 Fetcher 에 넘길 수 있는 모양(Buffer 를 섞으면 TS2322)
 export function createVerifier(cfg: AuthConfig, deps?: { jwks?: { keys: Array<Record<string, unknown>> }; fetcher?: JwksFetcher }): VerifyFn;
 export function verifyIdToken(jwt: string): Promise<Claims>;   // 기본 검증기: createVerifier(loadAuthConfig())
 
@@ -713,13 +713,13 @@ export function writeDevKeys(dir: string, opts?: { force?: boolean }): { created
 - 갱신 토큰: 같은 항목에 `token_use: 'refresh'`, `exp: iat + 2592000`. `name`과 `cognito:groups`를 담아 두었다가 갱신 때 그대로 다시 쓴다.
 
 **지킬 것**
-1. 키: RSA 2048, `node:crypto`의 `generateKeyPairSync`. 개인 키는 PKCS#8 PEM, 공개 키는 `publicKey.export({ format: 'jwk' })`에 `kid`, `alg: 'RS256'`, `use: 'sig'`를 더한다. `kid` 기본값은 `dev-` + 임의 8 hex. 서명은 `crypto.sign('sha256', …)`. JWT 라이브러리를 더 넣지 않는다(`jose` 없음).
+1. 키: RSA 2048, `node:crypto`의 `generateKeyPairSync`. 개인 키는 PKCS#8 PEM, 공개 키는 `publicKey.export({ format: 'jwk' })`에 `kid`, `alg: 'RS256'`, `use: 'sig'`를 더한다. `kid` 기본값은 `dev-` + 임의 8 hex. 서명은 `crypto.sign('sha256', …)`. JWT 라이브러리를 더 넣지 않는다(`jose` 없음). 이 작업의 시험 아닌 소스(`lib/auth/dev-token.ts`, `lib/auth/verifier.ts`, `scripts/dev-keys.ts`)에 `BEGIN PRIVATE KEY`라는 글자를 적지 않는다(주석 포함. PEM 머리글을 글자로 견주거나 손으로 조립하지 않고 `node:crypto`의 `export`·`createPrivateKey`에 맡긴다). `dev-token.ts`는 운영 빌드에 묶여 들어가고 Task 14의 `check:prod`가 빌드 결과물에서 그 글자를 찾으면 실패한다. 시험 파일에는 적어도 된다.
 2. `loadLocalSigner(cfg, env)`: `cfg.mode === 'local'`이고 `isLocalAuthEnabled(env)`일 때만 `cfg.local`의 두 파일을 읽어 돌려준다. 아니면 `ConfigError`. 파일이 없으면 `ConfigError`(글에 `pnpm dev:keys`).
 3. `issueLocalTokens`·`refreshLocalTokens`는 시각을 `p.now`에서만 얻는다(`iat = floor(now/1000)`).
-4. `refreshLocalTokens`: 갱신 토큰의 서명·`iss`·`aud === p.audience`·만료·`token_use === 'refresh'`를 `aws-jwt-verify`의 `JwtVerifier`로 확인한다(서명 검증을 손으로 쓰지 않는다. 만료는 라이브러리가 실제 시계로 본다). 어느 하나라도 어긋나면 `appError('REFRESH_INVALID')`. 통과하면 같은 사람·같은 `aud`의 새 ID 토큰을 만든다.
+4. `refreshLocalTokens`: 갱신 토큰의 서명·`iss`·`aud === p.audience`·만료·`token_use === 'refresh'`를 `aws-jwt-verify`의 `JwtVerifier`로 확인한다(서명 검증을 손으로 쓰지 않는다. 만료는 라이브러리가 실제 시계로 본다). 어느 하나라도 어긋나면 `appError('REFRESH_INVALID')`. 통과하면 같은 사람·같은 `aud`의 새 ID 토큰을 만든다. 이 검증기에 `signer.jwks`를 넣을 때도 아래 5번의 `cacheJwks` 방식(JSON으로 한 번 옮긴 뒤 `assertIsJwks`)을 쓴다.
 5. `createVerifier`: 로컬·운영 모두 같은 코드다.
    - `JwtVerifier.create({ issuer: cfg.issuer, audience: [cfg.webClientId, cfg.extClientId], jwksUri: cfg.jwksUri, customJwtCheck })`. `customJwtCheck`는 `payload.token_use !== 'id'`면 던진다.
-   - 두 번째 인자로 `{ jwksCache: new SimpleJwksCache({ fetcher }) }`(`aws-jwt-verify/jwk`)를 넘긴다. `cfg.mode === 'local'`이면 fetcher는 **항상 던지는 것**이고(로컬은 네트워크로 나가지 않는다), JWKS는 `deps.jwks` 또는 `cfg.local.jwksFile`을 읽어 `verifier.cacheJwks(jwks)`로 넣는다. `cognito`면 `deps.fetcher`가 있으면 그것, 없으면 라이브러리 기본값.
+   - 두 번째 인자로 `{ jwksCache: new SimpleJwksCache({ fetcher }) }`(`aws-jwt-verify/jwk`)를 넘긴다. `cfg.mode === 'local'`이면 fetcher는 **항상 던지는 것**이고(로컬은 네트워크로 나가지 않는다), JWKS는 `deps.jwks` 또는 `cfg.local.jwksFile`을 읽어 `verifier.cacheJwks(…)`로 넣는다. `{ keys: Array<Record<string, unknown>> }`를 그대로 넘기면 TS2345이고 `assertIsJwks`에 바로 넘겨도 TS2345다(typescript 5.9.3으로 확인). 그래서 어느 쪽이든 `const parsed = JSON.parse(<파일 글 또는 JSON.stringify(deps.jwks)>); assertIsJwks(parsed); verifier.cacheJwks(parsed);`로 쓴다(`assertIsJwks`는 `aws-jwt-verify/jwk`에 있다. 이 모양이 `tsc`를 지나고 실행도 되는 것을 확인했다). `as` 단언이나 `any` 표기로 넘기지 않는다. `cognito`면 `deps.fetcher`가 있으면 그것, 없으면 라이브러리 기본값.
    - 검증 전에 `decomposeUnverifiedJwt(jwt)`(`aws-jwt-verify/jwt`)로 `iss`만 꺼내 `cfg.issuer`와 다르면 곧바로 거절한다(JWKS를 받으러 나가지 않는다). 라이브러리는 그 뒤에도 `iss`를 다시 확인한다.
    - 오류 변환: `JwtExpiredError`(`aws-jwt-verify/error`)만 `appError('TOKEN_EXPIRED')`. 그 밖의 **모든** 던짐(라이브러리 오류, 형식 오류, JWKS를 못 받음, 그 밖의 예외)은 `appError('UNAUTHENTICATED')`. 빈 글자도 `UNAUTHENTICATED`.
 6. `verifyIdToken`: 처음 불릴 때 `createVerifier(loadAuthConfig())`를 만들어 기억한다. `loadAuthConfig()`가 던지면 그대로 던지고(요청은 500이 된다) 기억하지 않는다.
@@ -736,7 +736,7 @@ export function writeDevKeys(dir: string, opts?: { force?: boolean }): { created
 6. 다른 키로 서명하고 `kid`는 같음 → `UNAUTHENTICATED`. 다른 키 + JWKS에 없는 `kid` → `UNAUTHENTICATED`.
 7. `''`, `'abc'`, `'a.b'`, 헤더가 `{ alg: 'none' }`이고 서명이 빈 글자 → 각각 `UNAUTHENTICATED`.
 8. 만료됐고 서명도 틀림 → `UNAUTHENTICATED`(`TOKEN_EXPIRED`가 아니다).
-9. `C` + 호출을 세는 가짜 fetcher(JWKS를 돌려줌) + `iss`가 `C.issuer`이고 `aud: 'web123'`인 토큰 → 통과, fetcher가 `C.jwksUri`로 1번 불림. 한 번 더 검증 → fetcher는 여전히 1번.
+9. `C` + 호출을 세는 가짜 fetcher(JWKS를 `ArrayBuffer`로 돌려줌: `new TextEncoder().encode(JSON.stringify(jwks)).buffer`. `Buffer`를 돌려주면 타입이 안 맞는다) + `iss`가 `C.issuer`이고 `aud: 'web123'`인 토큰 → 통과, fetcher가 `C.jwksUri`로 1번 불림. 한 번 더 검증 → fetcher는 여전히 1번.
 10. `C` + 같은 fetcher + `iss`가 로컬 발급자인 토큰(그 키가 JWKS에 있어도) → `UNAUTHENTICATED`, fetcher 0번.
 11. `C` + 던지는 fetcher → `UNAUTHENTICATED`.
 
@@ -757,6 +757,7 @@ export function writeDevKeys(dir: string, opts?: { force?: boolean }): { created
 - `pnpm dev:keys` → `.dev/private.pem`, `.dev/jwks.json` 생성. 한 번 더 → `already exists`. `git status --short` → `.dev/`가 보이지 않는다.
 - `pnpm lint`, `pnpm typecheck` → 오류 0.
 - `grep -rn "dev-issuer" lib scripts server app --include=*.ts --include=*.tsx | grep -v "\.test\.ts"` → 출력 없음.
+- `grep -rn "BEGIN PRIVATE KEY" lib scripts server app --include=*.ts --include=*.tsx | grep -v "\.test\.ts"` → 출력 없음.
 - 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
 
 **범위 밖.** 이메일 도메인·권한 판정과 `users` 저장(Task 6), 쿠키, 경로, 로컬 인증 코드(Task 12가 이 파일에 더한다).
@@ -857,14 +858,14 @@ export function identityFrom(req: Request, deps?: Partial<IdentityDeps>): Promis
 11. `Authorization: Basic xxx` + 올바른 쿠키 → `UNAUTHENTICATED`. 아무것도 없음 → `UNAUTHENTICATED`. 만료된 토큰 → `TOKEN_EXPIRED`.
 12. `email`이 `a@gmail.com` · `a@clinicbridge.co.kr.evil.com` · `a@evil.com@clinicbridge.co.kr` · claim 없음 → 각각 `FORBIDDEN`(403). `A@ClinicBridge.co.kr` → 통과하고 `identity.email === 'a@clinicbridge.co.kr'`.
 13. `email_verified`가 `false` · 없음 · 글자 `'true'` → 각각 `FORBIDDEN`.
-14. 12·13의 거절 뒤 `users`는 0줄.
+14. 거절은 `users`에 쓰지 않는다. `it` 하나 안에서 12번의 거절 넷과 13번의 거절 셋을 차례로 부르고(각각 `FORBIDDEN`) 곧바로 `select count(*) from users` → 0, 이어서 같은 `it` 안에서 올바른 토큰으로 한 번 부른 뒤 → 1. 반드시 한 `it` 안에서 센다(`test/setup-db.ts`가 시험마다 `users`를 비우므로, 거절과 세기를 다른 `it`으로 나누면 방금 비운 표를 세는 빈 검사가 된다).
 15. `cognito:groups`가 `['admin']` → `admin` · `['counselor']` → `counselor` · 없음 → `counselor` · 글자 `'admin'` → `counselor`.
 16. cache: `now = t0`에 한 번, `t0 + 1분`에 같은 토큰으로 한 번 → 행의 `last_seen_at`이 `t0` 그대로(두 번째는 DB에 쓰지 않았다). `t0 + 11분`에 한 번 더 → `last_seen_at`이 `t0 + 11분`.
 17. cache 안에서 권한이 바뀜: `t0`에 그룹 없음, `t0 + 1분`에 같은 `sub`로 `['admin']` → `identity.role === 'admin'`이고 행의 `role`도 `admin`.
 18. `authConfig`가 `new Error('bad config')`를 던지게 넣으면, 토큰이 없어도 올바른 토큰이 있어도 그 오류가 그대로 올라온다(`AppError`가 아니다). `users`는 0줄.
 19. 기본 cache(`cache`를 넣지 않음)로 한 번 부른 뒤 `users`를 비우고 `resetIdentityCacheForTests()` → 같은 토큰으로 다시 부르면 `users`에 행이 다시 1개 생긴다.
 
-**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `docker compose ps db`가 `healthy`가 아니면 `docker compose up -d db`, 그래도 안 되면 `BLOCKED`로 보고한다)
+**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않으면 직접 띄우지 말고 `BLOCKED`로 보고한다. 이 PC에는 `docker compose`가 없으므로 docker 명령은 돌리지 않는다)
 - `pnpm test` → 전부 통과(새 unit 시험 5건 이상). `pnpm test:db` → 전부 통과(새 db 시험 12건 이상).
 - `pnpm lint`, `pnpm typecheck` → 오류 0.
 - 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
@@ -936,8 +937,8 @@ export function useLocalAuthEnv(): LocalAuthEnv;   // 시험 파일의 최상위
    - `handler({ identity, db: getDb(), now: now() }, input)`.
    - 응답: 200 + JSON. 모든 응답(오류 포함)에 `Cache-Control: no-store`. 구조 문서의 `route(minRole, schema, handler)`에는 201·204를 내는 방법이 없다. 이 단계에는 필요 없으므로 더하지 않는다(필요한 뒤 단계가 구조 문서를 고친 뒤 더한다). `ctx.parser`도 4단계가 더하므로 지금 `Ctx`에는 없다.
    - 던져진 것은 `toErrorBody`로 바꾼다. `AppError`가 아닌 것은 `logger.debugError(err)`도 부른다.
-   - 끝에 로그 한 줄: `{ route: <pathname>, method, status, ms, userId?(신원이 정해졌을 때), code?(오류일 때) }`. 5xx는 `error`, 나머지는 `info`.
-2. `publicRoute(fn)`: 신원 확인 없이 `fn`을 부르고, 던져진 것의 변환과 로그 한 줄만 한다(로그인 경로들이 쓴다). 응답에 `Cache-Control`이 없으면 `no-store`를 단다.
+   - 끝에 로그 한 줄: `{ route: <pathname>, method, status, ms, userId?(신원이 정해졌을 때), code?(오류일 때) }`. 5xx는 `error`, 나머지는 `info`. `ms`는 걸린 시간을 `Math.round(…)`로 감싼 0 이상의 정수로 넘긴다(`performance.now()`의 차는 소수다). 지금의 `lib/log.ts`(커밋 `389d64f`)는 모양이 안 맞는 값을 오류 없이 버린다: `status`는 100–599의 정수, `ms`·`count`는 0–10,000,000의 정수, `code`는 `/^[A-Z][A-Z0-9_]{0,39}$/`, `userId`는 UUID 모양. 소수 `ms`를 넘기면 그 키만 빠진 줄이 남는다.
+2. `publicRoute(fn)`: 신원 확인 없이 `fn`을 부르고, 던져진 것의 변환과 로그 한 줄만 한다(로그인 경로들이 쓴다. 로그 줄은 1번과 같은 모양이고 `ms`도 `Math.round(…)`한 정수다). 응답에 `Cache-Control`이 없으면 `no-store`를 단다.
 3. CORS 헤더를 어디에도 달지 않는다. middleware 파일을 만들지 않는다.
 4. Next 15에서 경로 함수의 둘째 인자는 `{ params: Promise<…> }`이고 `await seg.params`로 읽는다(출처: https://nextjs.org/docs/app/guides/upgrading/version-15 의 "Async Request APIs"). `RouteFn`의 `seg`를 `seg?:`로 적으면 `next build`가 `Type "Segment | undefined" is not a valid type for the function's second argument`로 실패한다(Next 15.5.29에서 돌려 확인했다). 그래서 필수 인자다. 시험에서 `RouteFn`을 직접 부를 때는 `EMPTY_SEGMENT`를 넘긴다.
 5. `app/api/**/route.ts`는 `server/http.ts`의 `route` 또는 `publicRoute`로 감싼 것만 export 한다(`/api/health`만 예외로 그대로 둔다). `publicRoute`를 써도 되는 곳은 `/api/auth/**`, `/api/dev/login`, `/api/jobs/auto-visit`(6단계가 만든다)뿐이다.
@@ -959,12 +960,12 @@ export function useLocalAuthEnv(): LocalAuthEnv;   // 시험 파일의 최상위
 6. `GET /x?from=2026-12-01`의 입력이 `{ from: '2026-12-01' }`. `seg.params`가 `{ id: 'abc' }`이고 쿼리에도 `id=zzz`가 있으면 입력의 `id === 'abc'`.
 7. 핸들러가 `appError('NOT_FOUND')` → 404. `new Error('boom secret')` → 500 `INTERNAL`이고 응답 글에 `boom secret`이 없다.
 8. 1·2·3·5·7번의 모든 응답(200, 401, 403, 400, 404, 500)에 `Cache-Control: no-store`가 있고 `access-control-allow-origin` 헤더가 없다.
-9. 로그: 요청마다 한 줄이고 키가 `level, time, route, method, status, ms, userId, code`의 부분집합이다. `route`는 pathname, `userId`는 신원의 것. 본문에 `{ name: 'Emily Carter' }`를 보내도 로그 줄에 `Emily`가 없다. 500이면 `level 'error'`.
-10. `publicRoute`: `fn`이 `appError('REFRESH_INVALID')`를 던짐 → 401 그 code, 로그 한 줄. `fn`이 돌려준 302 응답은 상태와 `Location`이 그대로다.
+9. 로그: 요청마다 한 줄이고 키가 `level, time, route, method, status, ms, userId, code`의 부분집합이다. `route`는 pathname, `userId`는 신원의 것(가짜 신원의 `userId`는 UUID 모양으로 준다. 아니면 `lib/log.ts`가 그 키를 버린다). 성공한 요청의 줄에 `ms`가 있고 `Number.isInteger(ms)`이며 0 이상이다. 본문에 `{ name: 'Emily Carter' }`를 보내도 로그 줄에 `Emily`가 없다. 500이면 `level 'error'`.
+10. `publicRoute`: `fn`이 `appError('REFRESH_INVALID')`를 던짐 → 401 그 code, 로그 한 줄(그 줄의 `ms`가 정수이고 `code === 'REFRESH_INVALID'`). `fn`이 돌려준 302 응답은 상태와 `Location`이 그대로다.
 11. `assertSameOrigin`: 같음 → 통과 · 다름·없음 → `FORBIDDEN`.
 
 `server/boundaries.test.ts`(unit)
-12. 실제 소스 전체가 ①②③을 지킨다(어긴 파일이 있으면 `경로: 이유` 목록으로 실패한다).
+12. 실제 소스 전체가 ①②③을 지킨다(어긴 파일이 있으면 `경로: 이유` 목록으로 실패한다). 훑은 파일이 1개 이상이고 그 안에 `app/api/me/route.ts`가 들어 있는 것도 확인한다(파일을 하나도 못 찾으면 통과가 아니라 실패다).
 13. 가짜 입력으로 어김을 잡는다: `components/x.tsx`가 `@/db/client`를 import → ①. `lib/y.ts`가 `../db/repos/users`를 import → ①. `lib/auth/identity.ts`가 `@/db/repos/users`를 import → 통과. `app/(app)/z/page.tsx`가 `@/server/handlers/me`를 import → ②. `app/api/things/route.ts`가 `export const GET = publicRoute(…)` → ③. 같은 파일이 `export async function POST` → ③. `app/api/auth/x/route.ts`의 `export const POST = publicRoute(…)` → 통과. `app/api/jobs/auto-visit/route.ts`의 `export const POST = publicRoute(…)` → 통과, 같은 파일이 `export const POST = route(…)`이거나 `export async function POST` → ③. `app/api/health/route.ts`의 `export async function GET` → 통과.
 
 `app/api/me/route.db.test.ts`(db. 최상위에서 `const env = useLocalAuthEnv()`, 그 아래 `beforeAll`에서 `GET`을 **동적 import** 한다. 기본 배선을 그대로 쓴다. 부를 때 `GET(req, EMPTY_SEGMENT)`. 아래의 `tokensFor`는 `env.tokensFor`다)
@@ -973,7 +974,7 @@ export function useLocalAuthEnv(): LocalAuthEnv;   // 시험 파일의 최상위
 16. 토큰 없음 → 401 `UNAUTHENTICATED`. `tokensFor({ now: 2시간 전 })` → 401 `TOKEN_EXPIRED`.
 17. `tokensFor({ groups: ['admin'] })` → `user.role === 'admin'`. `tokensFor({ email: 'x@gmail.com' })` → 403 `FORBIDDEN`.
 
-**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `docker compose ps db`가 `healthy`가 아니면 `docker compose up -d db`, 그래도 안 되면 `BLOCKED`로 보고한다)
+**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않으면 직접 띄우지 말고 `BLOCKED`로 보고한다. 이 PC에는 `docker compose`가 없으므로 docker 명령은 돌리지 않는다)
 - `pnpm test` → 전부 통과(새 unit 시험 13건 이상). `pnpm test:db` → 전부 통과(새 db 시험 4건 이상).
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 빌드 경로 표에 `ƒ /api/me`.
 - 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
@@ -1036,7 +1037,7 @@ Cognito 쪽 모양(2026-12-16에 위 AWS 문서에서 읽음)
 5. 오류 변환
    - `exchangeCode`: 400이고 `error === 'invalid_grant'` → `appError('UNAUTHENTICATED')`. 그 밖의 200 아닌 상태, 네트워크 오류, 시간 초과, JSON이 아님, 모양이 틀림 → `appError('INTERNAL')`.
    - `refreshTokens`: 400이고 `error === 'invalid_grant'` → `appError('REFRESH_INVALID')`. 그 밖은 위와 같이 `INTERNAL`.
-   - `revokeRefreshToken`: 어떤 경우에도 던지지 않는다(시도만 한다).
+   - `revokeRefreshToken`: HTTP 상태·네트워크 오류·시간 초과 어느 경우에도 던지지 않는다(시도만 한다). 예외는 1번 하나다: `cfg.cognito === null`이면 이 함수도 `ConfigError`로 reject 한다(부르는 쪽은 Cognito 모드에서만 부른다).
 6. 토큰·코드·응답 본문을 로그에 넣지 않는다. 이 파일은 로그를 남기지 않는다.
 
 **먼저 쓸 시험** (`lib/auth/oauth.test.ts`. 운영 설정 `C`: `cognito.domain = 'x.auth.ap-northeast-2.amazoncognito.com'`, `webClientId 'web123'`, `extClientId 'ext456'`. 가짜 `fetchImpl`은 받은 `url`·`init`을 기록하고 정해 준 응답을 돌려준다)
@@ -1104,7 +1105,7 @@ export const webAuth: WebAuth;   // 기본 deps
 ```
 
 경로 계약
-- `POST /api/dev/login`(로컬 전용) — 본문 `{ email: string, name?: string(1~100자), role?: 'counselor' | 'admin'(기본 'counselor'), emailVerified?: boolean(기본 true) }`, 다른 키는 400. 성공 204 + 쿠키 `mbx_id`, `mbx_rt`(`aud`는 `local-web`). 로컬 인증이 꺼져 있으면 404 `NOT_FOUND`. Origin이 다르면 403. 구조 문서 5-1에 이 경로의 모양이 없어 이 계획이 정했다.
+- `POST /api/dev/login`(로컬 전용) — 본문 `{ email: 이메일 모양의 글자(zod의 이메일 검사. 도메인은 보지 않는다), name?: string(1~100자), role?: 'counselor' | 'admin'(기본 'counselor'), emailVerified?: boolean(기본 true) }`, 다른 키는 400. 성공 204 + 쿠키 `mbx_id`, `mbx_rt`(`aud`는 `local-web`). 로컬 인증이 꺼져 있으면 404 `NOT_FOUND`. Origin이 다르면 403. 구조 문서 5-1에 이 경로의 모양이 없어 이 계획이 정했다.
 - `POST /api/auth/refresh` — 쿠키 `mbx_rt` → 204 + 새 `mbx_id`(새 갱신 토큰이 오면 `mbx_rt`도). 쿠키가 없거나 갱신이 거절되면 401 `REFRESH_INVALID`이고 두 쿠키를 지운다. Origin이 다르면 403.
 - `POST /api/auth/logout` — 204 + 두 쿠키 삭제. Cognito 모드에서 `mbx_rt`가 있으면 폐기를 시도한다. 쿠키가 없어도 204. Origin이 다르면 403.
 
@@ -1180,7 +1181,7 @@ export interface WebAuth { devLogin: RouteFn; refresh: RouteFn; logout: RouteFn;
 경로 계약
 - `GET /api/auth/login?next=` → 302.
   - 로컬: `Location = <appOrigin>/login?next=<safeNextPath(next)를 인코딩>`(개발 로그인 칸이 그 화면에 있다).
-  - Cognito: `state`와 PKCE를 만들고, 쿠키 `mbx_oauth` = `base64url(JSON.stringify({ state, verifier, next }))`를 달고, `Location = buildAuthorizeUrl(cfg, { client: 'web', redirectUri: webRedirectUri(appOrigin), state, codeChallenge })`.
+  - Cognito: `state`와 PKCE를 만들고, 쿠키 `mbx_oauth` = `base64url(JSON.stringify({ state, verifier, next: safeNextPath(next) }))`를 달고(구조 문서 4-1: `next`는 login에서 한 번, callback에서 한 번 더 거른다. 거르지 않은 긴 값이 들어가면 쿠키가 4KB를 넘어 브라우저가 버린다), `Location = buildAuthorizeUrl(cfg, { client: 'web', redirectUri: webRedirectUri(appOrigin), state, codeChallenge })`.
 - `GET /api/auth/callback?code&state` →
   - 로컬: 404 `NOT_FOUND`(돌아올 Cognito가 없다).
   - Cognito: 성공하면 쿠키 `mbx_id`·`mbx_rt`를 달고 `mbx_oauth`를 지우고 302 `<appOrigin><next>`. 실패하면 세션 쿠키 없이 `mbx_oauth`를 지우고 302 `<appOrigin>/login?error=<이유>`.
@@ -1198,7 +1199,7 @@ export interface WebAuth { devLogin: RouteFn; refresh: RouteFn; logout: RouteFn;
 1. `safeNextPath`: `'/reservations?focus=abc'` → 그대로 · `undefined`, `''`, `'//evil.com'`, `'https://evil.com'`, `'/\\evil'`, `'javascript:alert(1)'`, `'reservations'` → `'/analytics'`.
 2. 로컬 `login` → 302, `Location === 'http://localhost:3000/login?next=%2Fanalytics'`. `?next=/reservations?focus=abc` → `Location`의 `next` 쿼리 값이 `/reservations?focus=abc`. `Set-Cookie` 없음.
 3. 로컬 `callback` → 404 `NOT_FOUND`.
-4. Cognito `login?next=/reservations` → 302. `Location`을 읽으면 `…/oauth2/authorize`이고 `client_id=web123`, `redirect_uri=https://app.example.com/api/auth/callback`, `code_challenge_method=S256`, `identity_provider=Google`. `mbx_oauth` 쿠키는 `Path=/api/auth`, `Max-Age=600`, `HttpOnly`, `Secure`이고, 값을 풀면 `{ state, verifier, next: '/reservations' }`이며 `Location`의 `state`와 같고 `Location`의 `code_challenge === challengeOf(verifier)`.
+4. Cognito `login?next=/reservations` → 302. `Location`을 읽으면 `…/oauth2/authorize`이고 `client_id=web123`, `redirect_uri=https://app.example.com/api/auth/callback`, `code_challenge_method=S256`, `identity_provider=Google`. `mbx_oauth` 쿠키는 `Path=/api/auth`, `Max-Age=600`, `HttpOnly`, `Secure`이고, 값을 풀면 `{ state, verifier, next: '/reservations' }`이며 `Location`의 `state`와 같고 `Location`의 `code_challenge === challengeOf(verifier)`. `login?next=//evil.com`이면 쿠키를 푼 `next`가 `'/analytics'`다(`next`가 없을 때도 같다).
 5. Cognito `callback` 성공: 4번의 쿠키와 같은 `state`, `code=abc` → 가짜 fetch가 받은 본문의 `code=abc`, `code_verifier=<쿠키의 verifier>`, `redirect_uri=https://app.example.com/api/auth/callback`. `checkIdentity`가 받은 값이 가짜의 `id_token`. 응답 302 `Location === 'https://app.example.com/reservations'`, `Set-Cookie`에 `mbx_id`, `mbx_rt`, 그리고 `mbx_oauth`의 `Max-Age=0`.
 6. `state`가 다름 → 302 `https://app.example.com/login?error=state`, 가짜 fetch 0번, `mbx_id` 없음, `mbx_oauth`는 `Max-Age=0`. 쿠키 없음 · `code` 없음 → 같다.
 7. `?error=access_denied&state=…` → `…/login?error=denied`, 가짜 fetch 0번.
@@ -1228,7 +1229,7 @@ git commit -m "Add the web login and callback routes"
 - 이 계획 파일 `docs/superpowers/plans/2026-12-16-inbound-revenue/01-server-skeleton.md`의 `## Global Constraints` 절(줄 9–30). 이 작업의 글만으로 모자라면 그 절만 더 읽는다(다른 작업의 글은 읽지 않는다). 특히 12번(`cookies()`는 여기서만, `await`).
 - 구조 문서 `docs/superpowers/plans/2026-12-16-inbound-revenue/00-architecture.md`의 "2. `dashboard/` 배치"에서 `app/`·`components/`(줄 93–99), "4-1. 서버"의 "ID 토큰이 만료됐을 때" ①(줄 258)과 권한 확인·"데이터는 핸들러로만 나간다" 줄(줄 260–261).
 - `dashboard/server/auth-web.ts`의 `safeNextPath`, `DEFAULT_AFTER_LOGIN`(Task 10) · `dashboard/lib/auth/identity.ts`의 `identityFromToken` · `dashboard/lib/auth/cookies.ts`의 `ID_COOKIE`(Task 6) · `dashboard/lib/config.ts`의 `isLocalAuthEnabled`, `loadAppConfig`.
-- 참고(읽고 옮겨 적기만): LINE의 `tailwind.config.ts`(`theme.extend` 전체), `app/globals.css`의 1–36줄, `components/ui/button.tsx`, `lib/utils/cn.ts`.
+- 참고(읽고 옮겨 적기만): LINE의 `tailwind.config.ts`(`theme.extend` 전체), `app/globals.css`의 1–37줄(둘째 `@layer base`를 닫는 `}`까지), `components/ui/button.tsx`, `lib/utils/cn.ts`.
 
 **만들거나 고칠 파일** (`dashboard/` 아래. 모두 작다)
 - 만듦: `tailwind.config.ts`, `postcss.config.mjs`, `components.json`, `app/globals.css`, `lib/utils.ts`, `components/ui/button.tsx`
@@ -1278,7 +1279,7 @@ export default config;
 ```
 
 - `tailwind.config.ts`: LINE의 것과 같되 `content`는 `['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}']`, 플러그인은 `require` 대신 `import animate from 'tailwindcss-animate'` 뒤 `plugins: [animate]`(이 패키지는 `"type": "module"`이다).
-- `app/globals.css`: LINE의 1–36줄(`@tailwind` 세 줄과 `:root` 변수, `@layer base`)만. 그 아래 LINE 전용 규칙은 옮기지 않는다.
+- `app/globals.css`: LINE의 1–37줄(`@tailwind` 세 줄, `:root` 변수가 든 `@layer base`, `*`·`body` 규칙이 든 둘째 `@layer base`와 그것을 닫는 37줄의 `}`까지)만. 36줄에서 끊으면 블록이 안 닫혀 빌드가 실패한다. 그 아래 LINE 전용 규칙은 옮기지 않는다.
 - `lib/utils.ts`: `export function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }`.
 - `components/ui/button.tsx`: LINE의 것을 옮기고 import만 `@/lib/utils`로 바꾼다.
 - shadcn CLI(`pnpm dlx shadcn …`)는 돌리지 않는다. 필요한 컴포넌트는 LINE에서 옮겨 적는다.
@@ -1301,7 +1302,7 @@ export function loginErrorMessage(error: string | undefined, allowedEmailDomain:
   - `AppError`이고 status 401(`UNAUTHENTICATED`, `TOKEN_EXPIRED`): `<SessionRefresh />`만 그린다. `children`을 그리지 않는다.
   - `AppError`이고 status 403: "접근 권한이 없습니다. 회사 계정으로 다시 로그인해 주세요."와 `<LogoutButton />`만 그린다.
   - 그 밖의 오류는 그대로 던진다(500).
-- `components/session-refresh.tsx`(`'use client'`): "로그인 확인 중…"을 보이고, 처음 그려질 때 `fetch('/api/auth/refresh', { method: 'POST' })`. 204면 `router.refresh()`, 아니면 `window.location.assign('/login?next=' + encodeURIComponent(location.pathname + location.search))`. 되풀이 막기: `sessionStorage`의 `mbx_refresh_at`에 시각을 적어 두고, 10초 안에 다시 오면 갱신하지 않고 로그인 화면으로 보낸다.
+- `components/session-refresh.tsx`(`'use client'`): "로그인 확인 중…"을 보이고, 처음 그려질 때 `fetch('/api/auth/refresh', { method: 'POST' })`. 204면 `router.refresh()`, 아니면 `window.location.assign('/login?next=' + encodeURIComponent(location.pathname + location.search))`. 되풀이 막기: `sessionStorage`의 `mbx_refresh_at`에 시각을 적어 두고, 10초 안에 다시 오면 갱신하지 않고 로그인 화면으로 보낸다. effect 안의 순서는 정확히 이렇다(Next 15 개발 서버는 Strict Mode라 effect가 두 번 돈다. 순서가 다르면 두 번째 실행이 방금 적은 시각을 보고 갱신 중에 로그인 화면으로 튕긴다): ① 모듈 변수에 진행 중인 갱신 약속이 있으면 새 요청을 보내지 않고 그 약속의 결과에 붙는다. 이때 `mbx_refresh_at`을 읽지도 적지도 않는다 ② 약속이 없을 때만 `mbx_refresh_at`을 읽어, 10초 안이면 요청 없이 로그인 화면으로 보내고, 아니면 지금 시각을 적은 뒤 요청을 시작해 그 약속을 모듈 변수에 둔다 ③ 약속이 끝나면(성공·실패 모두) 모듈 변수를 비운다.
 - `components/logout-button.tsx`(`'use client'`): [로그아웃] → `fetch('/api/auth/logout', { method: 'POST' })` 뒤 결과와 상관없이 `window.location.assign('/login')`.
 - 세 자리 표시 화면: 각각 `<h1>`(분석 / 예약 관리 / 가격표)과 "준비 중입니다." 한 줄. 뒤 단계가 바꾼다.
 
@@ -1324,9 +1325,9 @@ export function loginErrorMessage(error: string | undefined, allowedEmailDomain:
 
 화면은 아래 명령으로 확인한다(화면 시험 도구를 새로 깔지 않는다).
 
-**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있고 `pnpm db:migrate`, `pnpm dev:keys`가 되어 있고 `.env.local`이 있어야 한다. `docker compose ps db`가 `healthy`가 아니면 `docker compose up -d db`, 그래도 안 되면 `BLOCKED`로 보고한다)
+**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있고 `pnpm db:migrate`, `pnpm dev:keys`가 되어 있고 `.env.local`이 있어야 한다. `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않으면 직접 띄우지 말고 `BLOCKED`로 보고한다. 이 PC에는 `docker compose`가 없으므로 docker 명령은 돌리지 않는다)
 - `pnpm test` → 전부 통과, 새 시험 3건 이상. `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `/login`, `/analytics`, `/reservations`, `/prices`.
-- `pnpm dev`를 띄워 두고 다른 터미널에서:
+- `pnpm dev`를 띄워 두고 다른 터미널에서(`pnpm dev`가 찍은 주소가 `http://localhost:3000`인지 먼저 본다. 3000번을 다른 프로세스가 쓰고 있어 다른 포트로 떴으면 끄고 `BLOCKED`로 보고한다. 아래 curl과 `APP_ORIGIN`이 3000에 묶여 있다):
   - `curl -s localhost:3000/login | grep -c "로컬 개발용 로그인"` → 1 이상.
   - `curl -s -o /dev/null -w '%{http_code}' localhost:3000/` → 307(→ `/analytics`).
   - `curl -s localhost:3000/analytics | grep -c "로그인 확인 중"` → 1 이상이고 `grep -c "준비 중입니다"` → 0(로그인 없이는 내용이 안 나온다).
@@ -1369,6 +1370,7 @@ export function redeemLocalCode(signer: LocalSigner, p: { code: string; codeVeri
 export interface ExtAuthDeps {
   authConfig: () => AuthConfig; appConfig: () => AppConfig; localEnabled: () => boolean; localSigner: () => LocalSigner;
   fetchImpl?: FetchLike; checkIdentity: (idToken: string) => Promise<void>; now: () => Date;
+  // checkIdentity 의 기본값은 (idToken) => identityFromToken(idToken, 'bearer') 다('cookie' 가 아니다). 이 작업의 핸들러는 부르지 않고 Task 13 의 token 이 쓴다
 }
 export interface ExtAuth { start: RouteFn; startLocalSubmit: RouteFn; callback: RouteFn }   // Task 13 이 token, refresh, logout 을 더한다
 export function createExtAuth(deps?: Partial<ExtAuthDeps>): ExtAuth;
@@ -1389,14 +1391,14 @@ export const extAuth: ExtAuth;
   - Cognito, 중계 꺼짐: 302 → `buildAuthorizeUrl(cfg, { client: 'ext', redirectUri: redirect_uri, state, codeChallenge: code_challenge })`.
   - Cognito, 중계 켜짐(`extAuthRelay`): 쿠키 `mbx_ext` = `base64url(JSON.stringify({ state, redirectUri: redirect_uri }))`를 달고 302 → 같은 주소이되 `redirectUri`가 `extRelayRedirectUri(appOrigin)`.
   - 로컬: 200 `text/html; charset=utf-8`. 이메일 칸(기본값 `dev@<allowedEmailDomain>`), 권한 선택(`counselor`·`admin`), 숨은 칸 `redirect_uri`·`code_challenge`·`state`, 그리고 `method="post"`에 `action="/api/auth/extension/start"`인 폼. 값은 모두 HTML 이스케이프 한다. 제목 "로컬 개발용 로그인 (익스텐션)".
-- `POST /api/auth/extension/start`(로컬 전용, `application/x-www-form-urlencoded`: `email`, `role`, `redirect_uri`, `code_challenge`, `state`) — 로컬 인증이 꺼져 있으면 404. Origin이 다르면 403. 같은 공통 검증. 성공 303 → `<redirect_uri>?code=<로컬 코드>&state=<state>`.
-- `GET /api/auth/extension/callback?code&state`(구조 문서 4-2의 대안, 5-1 표) — 중계가 꺼져 있으면 404 `NOT_FOUND`. 켜져 있으면 `mbx_ext`를 읽어 `state`가 같고 그 안의 `redirectUri`가 허용 목록에 있을 때만 302 → `<redirectUri>?code=<code>&state=<state>`(쿼리에 `error`가 있으면 `code` 대신 `error=<값>`. 이 `error` 전달은 구조 문서에 없어 이 계획이 정했다), 그리고 `mbx_ext`를 지운다. 쿼리로 받은 주소로는 보내지 않는다. 어긋나면 400 `VALIDATION`.
+- `POST /api/auth/extension/start`(로컬 전용, `application/x-www-form-urlencoded`: `email`, `role`, `redirect_uri`, `code_challenge`, `state`) — 로컬 인증이 꺼져 있으면 404. Origin이 다르면 403. 같은 공통 검증. `role`은 `counselor` 또는 `admin`만(다른 값은 400. 빠지면 `counselor`). 폼에 `emailVerified` 칸은 없다: `issueLocalCode`에 넘기는 `DevProfile`은 `{ email, name: null, emailVerified: true, groups: role === 'admin' ? ['admin'] : [] }`다. 성공 303 → `<redirect_uri>?code=<로컬 코드>&state=<state>`.
+- `GET /api/auth/extension/callback?code&state`(구조 문서 4-2의 대안, 5-1 표) — 중계가 꺼져 있으면 404 `NOT_FOUND`. 켜져 있으면 `mbx_ext`를 읽어 `state`가 같고 그 안의 `redirectUri`가 허용 목록에 있을 때만 302 → `<redirectUri>?code=<code>&state=<state>`(쿼리에 `error`가 있으면 `code` 대신 `error=<값>`. 이 `error` 전달은 구조 문서에 없어 이 계획이 정했다), 그리고 `mbx_ext`를 지운다. 쿼리로 받은 주소로는 보내지 않는다. 어긋나면 400 `VALIDATION`. 이 400도 `mbx_ext`를 지운다: 던지면 쿠키를 못 지우므로, `server/auth-web.ts`의 `refresh`가 하듯 `clearFlowCookie`를 한 400 응답을 직접 만들어 돌려준다(본문은 `toErrorBody`와 같은 모양. 구조 문서가 정하지 않아 이 계획이 더 막는 쪽으로 정했다). 중계가 꺼져 있을 때의 404는 그냥 던진다.
 
 **지킬 것**
 1. 허용 목록에 없는 `redirect_uri`로는 어떤 모드에서도 보내지 않는다(열린 리디렉션 금지). 비교는 글자 전체가 같은지로 한다(앞부분 일치 아님).
 2. `Location`은 `new URL(redirectUri)`에 `searchParams.set`으로 붙인다.
-3. `startLocalSubmit`은 `localEnabled()`를 가장 먼저 본다(거짓이면 404). `start`의 로컬 분기는 `cfg.mode === 'local'`일 때만이고, 운영에서 `AUTH_MODE=local`이면 `authConfig()`가 던져 500이 된다.
-4. `issueLocalCode`·`redeemLocalCode`: 서명·`iss`·`aud`·만료·`token_use === 'code'`는 `JwtVerifier`로 확인한다. 그 위에 `redirect_uri`가 같고 `challengeOf(codeVerifier) === code_challenge`여야 한다. 하나라도 어긋나면 `appError('UNAUTHENTICATED')`. 로컬 코드는 한 번만 쓰게 막지 않는다(상태를 두지 않는다. 로컬 전용이고 5분 뒤 만료된다).
+3. `startLocalSubmit`은 `localEnabled()`를 가장 먼저 본다(거짓이면 404). `start`의 로컬 분기는 `cfg.mode === 'local'`일 때만이고, 운영에서 `AUTH_MODE=local`이면 `authConfig()`가 던져 500이 된다(구조 문서 4-3은 로컬용 `extension/start`가 로컬이 아니면 404라고 적었다. `POST`는 404, `GET`은 500으로 이 계획이 정했다. 둘 다 닫혀 있다. 보고에 이 차이를 적는다).
+4. `issueLocalCode`·`redeemLocalCode`: 서명·`iss`·`aud`·만료·`token_use === 'code'`는 `JwtVerifier`로 확인한다(`signer.jwks`를 넣는 방법은 이 파일의 `refreshLocalTokens`가 쓰는 것과 같게 한다). `lib/auth/dev-token.ts`에 `BEGIN PRIVATE KEY`라는 글자를 적지 않는다(주석 포함. 이 파일은 운영 빌드에 묶이고 Task 14의 `check:prod`가 그 글자를 찾으면 실패한다). 그 위에 `redirect_uri`가 같고 `challengeOf(codeVerifier) === code_challenge`여야 한다. 하나라도 어긋나면 `appError('UNAUTHENTICATED')`. 로컬 코드는 한 번만 쓰게 막지 않는다(상태를 두지 않는다. 로컬 전용이고 5분 뒤 만료된다).
 5. CORS 헤더를 달지 않는다. `code`·`state`·`code_challenge`를 로그에 넣지 않는다.
 6. 중계 흐름에서 토큰 교환이 Cognito에 보내는 `redirect_uri`는 중계 주소여야 한다. 그 처리는 Task 13이 한다(여기서는 `start`와 `callback`만).
 
@@ -1406,7 +1408,7 @@ export const extAuth: ExtAuth;
 3. Cognito, 중계 꺼짐 → 302. `Location`을 읽으면 `client_id=ext456`, `redirect_uri=R`, `state=ST`, `code_challenge=CH`, `code_challenge_method=S256`, `identity_provider=Google`. `Set-Cookie` 없음.
 4. Cognito, 중계 켜짐 → `redirect_uri=https://app.example.com/api/auth/extension/callback`, `Set-Cookie`에 `mbx_ext`(`Path=/api/auth`, `Max-Age=600`), 값을 풀면 `{ state: ST, redirectUri: R }`.
 5. `callback`, 중계 켜짐, 4번의 쿠키 + `?code=abc&state=ST` → 302 `Location === R + '?code=abc&state=' + ST`, `mbx_ext`가 `Max-Age=0`.
-6. `callback`: `state`가 다름 · 쿠키 없음 · 쿠키 안의 `redirectUri`가 목록에 없음 → 400 `VALIDATION`. 중계 꺼짐 → 404.
+6. `callback`: `state`가 다름 · 쿠키 없음 · 쿠키 안의 `redirectUri`가 목록에 없음 → 400 `VALIDATION`이고 `Location`이 없으며 `Set-Cookie`의 `mbx_ext`가 `Max-Age=0`. 중계 꺼짐 → 404.
 7. `callback` + `?error=access_denied&state=ST` → 302 `Location`의 쿼리가 `error=access_denied`, `state=ST`이고 `code`가 없다.
 8. 로컬 `start` → 200, `content-type`이 `text/html`로 시작, 본문에 `name="email"`, `name="redirect_uri"`와 `value="<R>"`, `name="code_challenge"`와 `value="<CH>"`, `name="state"`와 `value="<ST>"`, `action="/api/auth/extension/start"`.
 9. 로컬 `startLocalSubmit`(Origin 맞음, 폼 본문) → 303. `Location`이 `R`로 시작하고 `state === ST`. `code`를 `redeemLocalCode(signer, { code, codeVerifier: V, redirectUri: R })`에 넣으면(`CH = challengeOf(V)`) 넣은 이메일과 권한의 `DevProfile`이 나온다.
@@ -1468,7 +1470,7 @@ export interface ExtAuth { start: RouteFn; startLocalSubmit: RouteFn; callback: 
 
 **먼저 쓸 시험**
 
-`server/auth-ext-token.test.ts`(unit. Task 12의 시험과 같은 준비: `publicRoute(h)(req, EMPTY_SEGMENT)`)
+`server/auth-ext-token.test.ts`(unit. Task 12의 시험과 같은 준비: `publicRoute(h)(req, EMPTY_SEGMENT)`. 거기에 더해 `createExtAuth`에 `checkIdentity`를 **반드시** 넣는다: 기본으로 아무것도 하지 않는 가짜(`async () => {}`)이고 9번에서만 `appError('FORBIDDEN')`을 던지는 것으로 바꾼다. 넣지 않으면 기본값 `identityFromToken`이 unit project에서 `loadAuthConfig()`를 불러 던지고, 1·6·7·8·10번이 200이 아니라 500이 된다)
 
 로컬
 1. `startLocalSubmit`으로 받은 `code` + 맞는 `codeVerifier` + `R` → 200. `idToken`이 `createVerifier(L, { jwks })`를 통과하고 `aud === 'local-ext'`, `expiresIn === 3600`, `refreshToken`이 빈 글자가 아니다.
@@ -1491,7 +1493,7 @@ Cognito(가짜 `fetchImpl`)
 14. 같은 흐름을 `email=x@gmail.com`으로 → `…/token`이 403 `FORBIDDEN`, `users`는 0줄.
 15. 13번의 `refreshToken`으로 `POST …/refresh` → 200, 새 `idToken`으로 `/api/me` → 200.
 
-**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `docker compose ps db`가 `healthy`가 아니면 `docker compose up -d db`, 그래도 안 되면 `BLOCKED`로 보고한다)
+**돌릴 명령과 기대 결과** (`dashboard/`에서. DB가 떠 있어야 한다: `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54329 -U postgres -d inbound_test -Atc 'select 1'` → `1`. 답하지 않으면 직접 띄우지 말고 `BLOCKED`로 보고한다. 이 PC에는 `docker compose`가 없으므로 docker 명령은 돌리지 않는다)
 - `pnpm test` → 전부 통과(새 unit 시험 12건 이상). `pnpm test:db` → 전부 통과(새 db 시험 3건 이상).
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` → 오류 0. 경로 표에 `ƒ /api/auth/extension/token`, `…/refresh`, `…/logout`.
 - 저장소 최상위에서 `node --test extension/test/*.test.js` → 323 pass.
@@ -1545,14 +1547,14 @@ B. 설정 읽기(자식 프로세스: `pnpm exec tsx -e "import('./lib/config.ts
 - `NODE_ENV=production AUTH_MODE=cognito` + `COGNITO_USER_POOL_ID`만 빈 값 → 0이 아니어야 한다.
 - `NODE_ENV=production AUTH_MODE=cognito` + 가짜 값 전부(`ap-northeast-2`, `ap-northeast-2_CheckProd1`, `check.auth.ap-northeast-2.amazoncognito.com`, `webcheck`, `extcheck`) + `AUTH_ISSUER=http://localhost:3000/dev-issuer`도 넣음 → exit 0이고 찍힌 issuer가 정확히 `https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_CheckProd1`.
 
-C. 운영 서버를 띄워 두드리기(`pnpm exec next start -p <빈 포트>`를 자식으로 띄우고, `/api/health`가 200이 될 때까지 최대 20초 기다린다. 끝나면 반드시 죽인다. 환경 값은 전부 직접 넘긴다. 프로세스 환경 값이 `.env.local`보다 앞선다)
+C. 운영 서버를 띄워 두드리기(`next start -p <빈 포트>`를 자식으로 띄우고(띄우는 방법은 아래 "지킬 것" 3번. `pnpm exec`를 거치지 않는다), `/api/health`가 200이 될 때까지 최대 20초 기다린다. 끝나면 반드시 죽인다. 환경 값은 전부 직접 넘긴다. 프로세스 환경 값이 `.env.local`보다 앞선다)
 - 먼저 스크립트가 `.dev/private.pem`과 `.dev/jwks.json`으로 로컬 ID 토큰 `T`를 하나 만든다(`node:crypto`로 RS256 서명. `iss`는 `http://localhost:3000/dev-issuer`, `aud`는 `local-web`, `token_use: 'id'`, 회사 도메인 이메일, `email_verified: true`, 만료 1시간 뒤). `R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'`.
 - C1 — `NODE_ENV=production`, `AUTH_MODE=local`, 로컬 값 셋, `APP_ORIGIN=https://app.example.com`, `ALLOWED_EMAIL_DOMAIN=clinicbridge.co.kr`, `EXT_REDIRECT_URIS=<R>`, `DATABASE_URL=postgres://invalid.invalid/none`:
   - `GET /api/health` → 200.
   - `POST /api/dev/login`(`Origin: https://app.example.com`과 올바른 JSON 본문) → 404.
   - `GET /api/me` + `Authorization: Bearer <T>` → 500이고 본문 code `INTERNAL`(로컬에서 만든 토큰이 통하지 않고, 설정이 틀려 닫힌다). 토큰 없이 불러도 500(구조 문서 4-3의 "모든 요청이 500". `identityFrom`이 설정을 먼저 읽는다).
   - `POST /api/auth/refresh`(`Origin: https://app.example.com`) → 500. `POST /api/auth/extension/token`(본문 `{ code: 'x', codeVerifier: <43자>, redirectUri: R }`) → 500.
-  - `POST /api/auth/extension/start`(폼) → 404.
+  - `POST /api/auth/extension/start`(폼) → 404. `GET /api/auth/extension/start?redirect_uri=<R>&code_challenge=<43자>&state=<20자>` → 500(로컬 로그인 칸이 열리지 않는다).
 - C2 — 같은 것에서 `AUTH_MODE=cognito`와 B의 가짜 Cognito 값을 넣고, `AUTH_ISSUER`·`AUTH_JWKS_FILE`·`DEV_JWT_PRIVATE_KEY_FILE`도 로컬 값으로 **그대로 둔다**:
   - `POST /api/dev/login` → 404.
   - `GET /api/me` + `Authorization: Bearer <T>` → 401 `UNAUTHENTICATED`. 쿠키 `mbx_id=<T>`로도 401.
@@ -1562,15 +1564,15 @@ C. 운영 서버를 띄워 두드리기(`pnpm exec next start -p <빈 포트>`�
 **지킬 것**
 1. `.dev/` 키가 없으면 "먼저 pnpm dev:keys"를 찍고 exit 1.
 2. C2의 401은 네트워크 없이 나와야 한다(검증기가 `iss`를 먼저 견준다). 요청마다 5초 제한을 두고, 넘기면 실패로 본다.
-3. 자식 프로세스는 성공·실패·예외 어느 경우에도 죽인다. 포트는 `net`으로 빈 것을 얻는다.
+3. 자식 프로세스는 성공·실패·예외 어느 경우에도 죽인다. 포트는 `net`으로 빈 것을 얻는다. `pnpm exec next start`를 띄워 그 pid만 죽이면 pnpm만 죽고 `next` 서버가 남을 수 있다. 그래서 C의 서버는 `spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', <포트>])`로 직접 띄워 그 프로세스를 죽인다. 죽인 뒤 그 포트에 접속이 거절되는지 확인하고, 5초 안에 닫히지 않으면 실패로 본다.
 4. 토큰이나 키를 찍지 않는다. 찍는 것은 묶음 이름, 경로, 기대한 상태와 받은 상태뿐이다.
-5. 이 파일은 `dev-issuer`를 적어도 되는 곳이다(Global Constraints 8번). `.mjs`이고 `scripts/` 아래라 빌드에 들어가지 않는다.
+5. 이 파일은 `dev-issuer`를 적어도 되는 곳이다(Global Constraints 8번). `.mjs`이고 `scripts/` 아래라 빌드에 들어가지 않는다. 같은 까닭으로 Global Constraints 7번("로컬 토큰을 만드는 코드는 `isLocalAuthEnabled()`일 때만 돈다")과 Task 5의 "로컬 토큰을 만드는 유일한 모듈"에서도 이 스크립트만 예외다: 검사 도구를 검사 대상에서 떼어 두려고 `lib/auth/dev-token.ts`를 import하지 않고 토큰 `T`를 `node:crypto`로 직접 서명한다. 이 예외와 서명 코드가 두 곳에 있는 것은 결함이 아니다.
 6. 의존을 더하지 않는다(`node:` 모듈과 전역 `fetch`만).
 
 **먼저 쓸 시험** (`scripts/check-prod.test.ts`, unit. 임시 폴더를 쓴다)
 1. `a/x.js`에 `foo dev-issuer bar`, `a/b/y.txt`에 `clean`, `z.pem`에 `-----BEGIN PRIVATE KEY-----`를 두고 `findForbidden(dir, FORBIDDEN_NEEDLES)` → 2건이고 각각 `{ file: …/a/x.js, needle: 'dev-issuer' }`, `{ file: …/z.pem, needle: 'BEGIN PRIVATE KEY' }`.
 2. 깨끗한 폴더 → `[]`. 없는 폴더 → `[]`가 아니라 reject(폴더가 없다는 것을 숨기지 않는다).
-3. import만으로는 주 흐름이 돌지 않는다(이 시험 파일이 서버를 띄우지 않고 끝난다).
+3. import만으로는 주 흐름이 돌지 않는다: `console.log`와 `console.error`를 `vi.spyOn`으로 엿보게 건 뒤 `vi.resetModules()`를 하고 `await import('./check-prod.mjs')` → 두 spy가 한 번도 불리지 않았고 `process.exitCode`가 `undefined`다(주 흐름이 돌았다면 `.next/BUILD_ID`나 `.dev/` 키를 보고 무엇인가 찍는다).
 
 **돌릴 명령과 기대 결과** (`dashboard/`에서. `pnpm dev:keys`가 되어 있어야 한다. DB는 없어도 된다)
 - `pnpm test` → 전부 통과, 새 시험 3건 이상.
