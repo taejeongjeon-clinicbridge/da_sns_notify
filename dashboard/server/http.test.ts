@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db } from '@/db/client';
 import type { Identity } from '@/lib/auth/identity';
 import { createLogger } from '@/lib/log';
-import { AppError, appError } from './errors';
+import { AppError, appError, rateLimited } from './errors';
 import {
   assertSameOrigin,
   createRouteKit,
@@ -13,6 +13,7 @@ import {
   type Ctx,
   type RouteDeps,
 } from './http';
+import { created, noContent } from './reply';
 
 const APP_ORIGIN = 'http://localhost:3000';
 const API_URL = `${APP_ORIGIN}/api/x`;
@@ -318,7 +319,85 @@ describe('readJsonObject, parseInput', () => {
   });
 });
 
+describe('parseInput: 스키마에 글을 적지 않은 자리', () => {
+  it('fields 의 글이 한국어다', () => {
+    const schema = z.strictObject({ date: z.iso.date(), name: z.string(), count: z.number().min(1) });
+
+    let thrown: unknown;
+    try {
+      parseInput(schema, { date: '12/17', count: 0, phone: '010' });
+    } catch (err) {
+      thrown = err;
+    }
+
+    const { fields } = thrown as AppError;
+    expect(Object.keys(fields!).sort()).toEqual(['_', 'count', 'date', 'name']);
+    for (const message of Object.values(fields!)) expect(message).toMatch(/[가-힣]/);
+  });
+});
+
+describe('route: 200 이 아닌 성공', () => {
+  it('noContent() → 204, 빈 본문, no-store', async () => {
+    const { route, sunk } = setup();
+    const res = await route('counselor', null, async () => noContent())(request('DELETE'), EMPTY_SEGMENT);
+
+    expect(res.status).toBe(204);
+    expectCommonHeaders(res);
+    expect(res.body).toBeNull();
+    expect(onlyLine(sunk)).toMatchObject({ level: 'info', method: 'DELETE', status: 204 });
+  });
+
+  it('같은 본문을 created(body) 로 돌려주면 201, 그대로 돌려주면 200', async () => {
+    const { route } = setup();
+    const body = { reservation: { id: 'r1' } };
+    const POST = route('counselor', z.object({ isNew: z.boolean() }), (_ctx, { isNew }) => (isNew ? created(body) : body));
+
+    const first = await POST(post({ isNew: true }), EMPTY_SEGMENT);
+    const again = await POST(post({ isNew: false }), EMPTY_SEGMENT);
+
+    expect([first.status, again.status]).toEqual([201, 200]);
+    for (const res of [first, again]) {
+      expectCommonHeaders(res);
+      expect(await res.json()).toEqual(body);
+    }
+  });
+
+  it('return 을 빠뜨린 핸들러는 typecheck 에서 걸리고, 그래도 돌면 성공으로 보이지 않는다', async () => {
+    const { route } = setup();
+    // @ts-expect-error 비동기 핸들러가 아무것도 돌려주지 않는다
+    const forgotAsync = route('counselor', null, async () => {});
+    // @ts-expect-error 동기 핸들러가 아무것도 돌려주지 않는다
+    const forgotSync = route('counselor', null, () => {});
+
+    await expectError(await forgotAsync(request(), EMPTY_SEGMENT), 500, 'INTERNAL');
+    await expectError(await forgotSync(request(), EMPTY_SEGMENT), 500, 'INTERNAL');
+  });
+});
+
 describe('route: 오류', () => {
+  it('rateLimited(초) → 429 와 올림한 retry-after', async () => {
+    const { route, publicRoute } = setup();
+    const limited = () => {
+      throw rateLimited(12.2);
+    };
+
+    for (const res of [
+      await route('counselor', null, limited)(request(), EMPTY_SEGMENT),
+      await publicRoute(async () => limited())(request(), EMPTY_SEGMENT),
+    ]) {
+      expect(res.headers.get('retry-after')).toBe('13');
+      await expectError(res, 429, 'RATE_LIMITED');
+    }
+  });
+
+  it('다른 오류에는 retry-after 가 없다', async () => {
+    const { route } = setup();
+    const res = await route('admin', null, () => ({}))(request(), EMPTY_SEGMENT);
+
+    expect(res.status).toBe(403);
+    expect(res.headers.has('retry-after')).toBe(false);
+  });
+
   it('7. 핸들러의 AppError 는 그 code 로', async () => {
     const { route } = setup();
     const res = await route('counselor', null, () => {
@@ -417,7 +496,7 @@ describe('route: 로그', () => {
 
   it('9. ms 는 핸들러가 걸린 시간을 담는다', async () => {
     const { route, sunk } = setup();
-    await route('counselor', null, () => new Promise((resolve) => setTimeout(() => resolve({}), 30)))(
+    await route('counselor', null, () => new Promise<object>((resolve) => setTimeout(() => resolve({}), 30)))(
       request(),
       EMPTY_SEGMENT,
     );

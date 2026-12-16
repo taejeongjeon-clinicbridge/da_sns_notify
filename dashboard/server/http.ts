@@ -2,19 +2,25 @@
 // route(): 신원 → Origin → 권한 → 입력 검증 → 핸들러. publicRoute(): 신원 확인 없이 fn 만 부른다.
 // 둘 다 던져진 것을 오류 형식으로 바꾸고 로그를 한 줄 남긴다. CORS 헤더는 어디에도 달지 않는다.
 
-import type { z } from 'zod';
+import { z } from 'zod';
 import { getDb, type Db } from '@/db/client';
 import { identityFrom, type Identity, type Role } from '@/lib/auth/identity';
 import { loadAppConfig } from '@/lib/config';
 import { log, type Logger } from '@/lib/log';
 import { AppError, appError, toErrorBody, type ErrorCode } from './errors';
+import { Reply } from './reply';
+
+// fields 로 나가는 zod 의 기본 글을 한국어로 바꾼다. 스키마에 직접 적은 글은 그대로 앞선다.
+z.config(z.locales.ko());
 
 export interface Ctx {
   identity: Identity;
   db: Db;
   now: Date;
 }
-export type Handler<I, O> = (ctx: Ctx, input: I) => Promise<O> | O;
+/** 핸들러는 객체(200)나 Reply(201, 204)를 돌려준다. return 을 빠뜨린 핸들러(동기·비동기)는 typecheck 에서 걸린다. */
+export type Output = object & { then?: never };
+export type Handler<I, O extends Output> = (ctx: Ctx, input: I) => Promise<O> | O;
 
 export type Segment = { params: Promise<Record<string, string>> };
 /** 시험에서 RouteFn 을 직접 부를 때의 둘째 인자. */
@@ -46,7 +52,7 @@ export function assertSameOrigin(req: Request, appOrigin: string): void {
 }
 
 export function createRouteKit(deps: Partial<RouteDeps> = {}): {
-  route<I, O>(minRole: Role, schema: z.ZodType<I> | null, handler: Handler<I, O>): RouteFn;
+  route<I, O extends Output>(minRole: Role, schema: z.ZodType<I> | null, handler: Handler<I, O>): RouteFn;
   publicRoute(fn: RouteFn): RouteFn;
 } {
   const d: RouteDeps = { ...defaultDeps, ...deps };
@@ -69,6 +75,9 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
       const { status, body } = toErrorBody(err);
       code = body.error.code;
       res = withNoStore(Response.json(body, { status }));
+      if (err instanceof AppError && err.retryAfterSec !== undefined) {
+        res.headers.set('retry-after', String(err.retryAfterSec));
+      }
     }
 
     d.logger[res.status >= 500 ? 'error' : 'info']({
@@ -91,7 +100,10 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
         if (minRole === 'admin' && identity.role !== 'admin') throw appError('FORBIDDEN');
 
         const input = await readInput(req, seg, schema);
-        return Response.json(await handler({ identity, db: d.getDb(), now: d.now() }, input));
+        const output = await handler({ identity, db: d.getDb(), now: d.now() }, input);
+        if (!(output instanceof Reply)) return Response.json(output);
+        const { status, body } = output;
+        return body === null ? new Response(null, { status }) : Response.json(body, { status });
       }),
     publicRoute: (fn) => (req, seg) => respond(req, () => fn(req, seg)),
   };

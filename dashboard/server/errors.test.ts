@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from '@/lib/config';
-import { AppError, DEFAULT_MESSAGES, ERROR_STATUS, appError, toErrorBody } from './errors';
+import { AppError, DEFAULT_MESSAGES, ERROR_STATUS, appError, rateLimited, toErrorBody } from './errors';
 
 describe('ERROR_STATUS', () => {
   it('16. 구조 문서 5장의 오류 표와 객체째로 같다', () => {
@@ -59,6 +59,17 @@ describe('appError', () => {
     expect(err.status).toBe(400);
     expect(err.message).toBe('이름을 확인해 주세요.');
     expect(err.fields).toEqual({ name: '필수' });
+  });
+});
+
+describe('rateLimited', () => {
+  it.each([
+    [12.2, 13],
+    [30, 30],
+    [0, 1],
+    [-5, 1],
+  ])('%s초 → retryAfterSec %i', (sec, expected) => {
+    expect(rateLimited(sec)).toMatchObject({ code: 'RATE_LIMITED', status: 429, retryAfterSec: expected });
   });
 });
 

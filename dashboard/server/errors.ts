@@ -60,19 +60,34 @@ export class AppError extends Error {
   readonly code: ErrorCode;
   readonly status: number;
   readonly fields?: Record<string, string>;
+  /** 있으면 server/http.ts 가 Retry-After 헤더로 낸다. */
+  readonly retryAfterSec?: number;
 
-  constructor(code: ErrorCode, status: number, message: string, fields?: Record<string, string>) {
+  constructor(
+    code: ErrorCode,
+    status: number,
+    message: string,
+    fields?: Record<string, string>,
+    retryAfterSec?: number,
+  ) {
     super(message);
     this.name = 'AppError';
     this.code = code;
     this.status = status;
     if (fields !== undefined) this.fields = fields;
+    if (retryAfterSec !== undefined) this.retryAfterSec = retryAfterSec;
   }
 }
 
 /** status 와 기본 글을 표에서 채운다. */
 export function appError(code: ErrorCode, message?: string, fields?: Record<string, string>): AppError {
   return new AppError(code, ERROR_STATUS[code], message ?? DEFAULT_MESSAGES[code], fields);
+}
+
+/** 429 와 Retry-After. 초는 올림하고 1 이상이다(0 이면 바로 다시 부른다). */
+export function rateLimited(retryAfterSec: number): AppError {
+  const seconds = Math.max(1, Math.ceil(retryAfterSec));
+  return new AppError('RATE_LIMITED', ERROR_STATUS.RATE_LIMITED, DEFAULT_MESSAGES.RATE_LIMITED, undefined, seconds);
 }
 
 export interface ErrorBody {
