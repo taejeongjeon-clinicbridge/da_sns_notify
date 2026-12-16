@@ -179,6 +179,7 @@ export function bookingDateOf(r: BookingInput): string | null;
 **지킬 것**
 1. 글자 칸은 둘로 나눈다. 한 줄 칸(`name`, `nationality`, `phone`, `raw`, 시술명, 계정·대화 번호, `threadCustomerName`)은 `z.string().overwrite(cleanText).trim().max(n)`, 여러 줄 칸(`concerns`, `memo`, `rawText`, `text`)은 앞뒤 공백을 떼지 않는다(고객이 쓴 그대로).
 2. 희망 일시는 `z.strictObject({ date, at, raw }).transform(…)`이고 열쇠 순서를 `date, at, raw`로 새로 만든다(Task 2가 글자로 견준다). `at`이 있으면 `date = kstDateOf(new Date(at))`. `preferred`는 `z.tuple` 셋.
+   비었을 때의 글은 스키마에 직접 적는다: 예약의 `name`은 `이름을 넣으세요.`, 시술의 `name`은 `시술명을 넣으세요.`(둘 다 `.min(1, { error })`), `parseFormSchema`의 `text`가 공백뿐이면 `읽을 글을 붙여 넣으세요.`(`.refine`). 나머지는 zod의 한국어 기본 글이다.
 3. `birthDate`는 1900–2099년, 나머지 날짜는 2000–2099년. 범위가 없으면 9999년이 `kstDateOf`에서 던져 500이 된다.
 4. 시술: 단가 ±1,000,000,000의 정수, 수량 1–999의 정수, `eventMonth`는 `/^20\d{2}-(?:0[1-9]|1[0-2])$/` 또는 null, `priceItemId`는 uuid 또는 null, 목록은 50줄까지. 가장 큰 합이 5e13이라 number로 정확하다.
 5. `createReservationSchema`: `channel`은 `.nullish()`다(없으면 핸들러가 422로 답한다). `source !== 'web'`인데 `assetId`나 `threadId`가 없으면 `threadId`에 `수신함에서 등록하려면 계정과 대화 번호가 필요합니다.`, `web`인데 있으면 `threadId`에 `웹에서 등록한 예약에는 대화 번호를 붙이지 않습니다.`
@@ -452,6 +453,70 @@ export async function openCuttingDb(text: string): Promise<{ db: Db; close: () =
   };
 }
 
+/** table 에 넣는 문만 실패하는 db. text 는 Postgres 오류 글처럼 행의 값이 든 글이다. */
+export function failingInsert(db: Db, table: string, text = 'insert failed'): Db {
+  return db.withPlugin({
+    transformQuery: ({ node }) => {
+      if (node.kind === 'InsertQueryNode' && node.into?.table.identifier.name === table) {
+        throw Object.assign(new Error(text), { code: '23514' });
+      }
+      return node;
+    },
+    transformResult: async ({ result }) => result,
+  });
+}
+```
+
+8. `test/reservation-sample.ts`는 아래 그대로다. Task 4·5의 시험도 이 값에 기댄다.
+
+```ts
+// 예약 시험이 함께 쓰는 값. 사람과 전화번호는 지어낸 것이다.
+import type { NewReservation } from '../db/repos/reservations';
+import type { Item } from '../domain/schemas/reservation';
+
+export const rid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const none = { date: null, at: null, raw: '' };
+export const ITEM: Item = { name: '피코토닝', unitPrice: 150_000, qty: 2, eventMonth: null, custom: false, priceItemId: null };
+
+/** 폼에서 읽은 항목. API 의 ReservationFields 모양이다. */
+export const FIELDS = {
+  name: 'SARAH JOHNSON',
+  nationality: 'USA',
+  birthDate: '1995-03-14',
+  phone: '+1 415 555 0132',
+  gender: 'female' as const,
+  consultRequired: 'yes' as const,
+  interpreterRequired: 'no' as const,
+  concerns: 'acne scar\npico toning',
+  preferred: [
+    { date: '2026-12-20', at: '2026-12-20T05:00:00.000Z', raw: '12/20 2pm' },
+    { date: '2026-12-21', at: null, raw: 'Dec 21' },
+    none,
+  ] as NewReservation['preferred'],
+  referral: { category: 'instagram' as const, raw: 'Instagram' },
+};
+
+/** 저장소에 바로 넣는 예약(검토중, 2026-12-16 14:00 KST 등록). */
+export const newReservation = (createdBy: string, o: Partial<NewReservation> = {}): NewReservation => ({
+  ...FIELDS,
+  id: rid(1),
+  source: 'inbox_bubble',
+  channel: 'instagram_direct',
+  assetId: '123',
+  threadId: 't-1',
+  threadCustomerName: null,
+  memo: '',
+  items: [],
+  amount: null,
+  rawText: '[Appointment Request]\n- Full name: SARAH JOHNSON',
+  confirmedAt: null,
+  visitDate: null,
+  registeredAt: '2026-12-16T05:00:00.000Z',
+  registeredDate: '2026-12-16',
+  createdBy,
+  ...o,
+});
 ```
 
 **먼저 쓸 시험** (`db/repos/reservations.db.test.ts`, 9건. `me`는 이름 `Kim`인 사람)

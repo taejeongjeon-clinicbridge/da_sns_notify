@@ -20,7 +20,7 @@
 | 6 | `namedCells`의 시를 `::int`로 바꾼다는 것 하나 |
 | 7 | 이미 만든 파일의 실제 이름·서명(7-1 `swenv.js`, 7-2, 7-3 기본값). 7-2에 "서버 호출" 계약. 7-4에 `LOGIN_FAILED`·`BAD_PATH`와 `lastFailCode`의 조건. 7-5의 다섯 곳은 `siteOrigins()`, 배지는 `background.js`가 그림, 끝난 이음매와 남은 이음매(③④는 계정을 함께 넘김), 서버 칩의 다섯 상태. 7-6은 `sw.slackReady`·`sw.liveInboxPaths`를 쓰고, 날짜를 못 읽은 이름과 401의 처리를 더함 |
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
-| 4단계 서버 계획(`04-1`) | 2장의 `lib/ai/index.ts`·가짜 폼·시험 도우미와 `Ctx`(`parser`를 더하지 않는다), 3장의 트랜잭션 규칙, 5장의 503·500, 5-3의 만들기·상태·상세·`parse`, 6장의 `amount`·`booking`·`reservation-patch`·`reservation-status`·`parse-post`, 7-4의 `RESV_CREATE`, 8장 4.1·4.2·4.4·4.6~4.8·6.2 |
+| 4단계 서버 계획(`04-1`) | 2장의 `lib/ai/index.ts`·가짜 폼·시험 도우미와 `Ctx`(`parser`를 더하지 않는다), 3장의 트랜잭션 규칙, 5장의 503·500, 5-3의 만들기·상태·상세·`parse`, 6장의 `amount`·`booking`·`reservation-patch`·`reservation-status`·`parse-post`, 7-4의 `RESV_CREATE`, 8장 4.1·4.3(4.2 다음이다)·4.4·4.6~4.8·6.2, 9장 Q11·Q12 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
 | 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 구현 전 점검에서: 5-2의 23 계열은 `retry`, 7-3의 기록은 이름 수가 아니라 `names`, 7-6의 `seen`과 시계 차이·비우기·500건 넘는 건수, Q21의 느린 PC, 배포 순서, 7.5의 도움말. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
 | 2단계 전체 검토와 실제 Chrome 확인(2026-12-17)에 맞춰 | 4-1: 토큰의 유효 시간. 4-2: 로그인 창을 열기 전의 `/api/health` 확인, 창이 뜬 뒤의 한계, Chrome에서 확인된 것. 7-2: `health` 경로, `redirect: 'error'`. 7-4: `AUTH_LOGIN`의 `SERVER_DOWN`. 7-5: 만료 화면의 [로그아웃], 만료와 Slack 오류가 겹친 풍선말, 못 읽었을 때의 6단계 글. 8장 2.7의 확인 목록 |
@@ -746,7 +746,7 @@ thread = {
 함께 고칠 것(번호 없음. 4.11과 같은 커밋) [local] 설정 화면 "서버로 보내는 것" 카드(3.6, `options/options.html`)의 "아래 셋뿐입니다"에는 예약 조회(대화를 열 때 나가는 대화 번호·계정, 기획서 §10)가 없다. 조회가 생길 때 글과 `test/options-page.test.js`를 고친다 — 3.6
 4.1 [local] `0003_reservations.sql`, `db/types.ts`, `domain/amount.ts`, `domain/booking.ts`(`bookingDateOf`만), `domain/schemas/date.ts`, `domain/schemas/reservation.ts` — 1.7
 4.2 [local] `domain/reservation-status.ts`와 시험(자동 방문완료 경계, 지난 날짜 확정, 다시 확정. 검토중 → 방문완료 직행·지난 날짜 확정·예약 작업 세 경우의 `ever_confirmed`·`ever_visited`) — 4.1
-4.3 [local] `repos/reservations.ts`(`findByThread`, 변경 기록 쓰기), 만들기(같은 `id`를 두 번 보내도 한 건. 새로 만들면 `created()`로 201, 이미 있으면 200)·대화 조회·상세 — 4.1
+4.3 [local] `repos/reservations.ts`(`findByThread`, 변경 기록 쓰기), 만들기(같은 `id`를 두 번 보내도 한 건. 새로 만들면 `created()`로 201, 이미 있으면 200)·대화 조회·상세 — 4.2
 4.4 [local] 상태 변경과 `PATCH`(`domain/reservation-patch.ts`, 상태별 규칙, 5-3), 변경 기록 시험 — 4.2, 4.3
 4.5 [local] 시술 넣기(`PUT …/items`)와 삭제(`DELETE`: `noContent()`로 204, 삭제 기록 한 줄, 상담사는 403) — 4.3
 4.6 [local] `lib/ai/form-parser.ts`, `fake.ts`, `domain/parse-post.ts`, 가짜 폼 묶음 10종(`test/fixtures/forms.ts`, 기획서 §13)과 시험(생년월일, 연도 없는 날짜, 날짜만 읽힌 희망 일시, 유입 경로) — 4.1
