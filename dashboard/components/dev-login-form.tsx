@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { postNoContent } from '@/lib/client/session';
 
 const FIELD_CLASS =
   'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
@@ -18,10 +19,11 @@ export function DevLoginForm({ next, defaultEmail }: DevLoginFormProps) {
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     setPending(true);
     setFailed(false);
-    const ok = await requestDevLogin({ email: form.get('email'), role: form.get('role') });
+    const ok = await postNoContent('/api/dev/login', { email: form.get('email'), role: form.get('role') });
     if (ok) {
       window.location.assign(next);
       return;
@@ -48,22 +50,14 @@ export function DevLoginForm({ next, defaultEmail }: DevLoginFormProps) {
           로그인하지 못했습니다.
         </p>
       )}
-      <Button type="submit" disabled={pending} className="w-full">
+      {/* disabled 로 바꾸면 누른 단추에서 focus 가 사라진다. 이중 제출은 login 이 막는다. */}
+      <Button
+        type="submit"
+        aria-disabled={pending}
+        className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      >
         로그인
       </Button>
     </form>
   );
-}
-
-async function requestDevLogin(body: Record<string, FormDataEntryValue | null>): Promise<boolean> {
-  try {
-    const res = await fetch('/api/dev/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    return res.status === 204;
-  } catch {
-    return false;
-  }
 }
