@@ -202,6 +202,95 @@
     }
   }
 
+  // ---- 인입 기록 ----
+
+  const BEAT_STALE_MS = 900000; // 5분마다 보내는 감지 신호가 이만큼 없으면 멈춘 것으로 본다
+  const CLOCK_SKEW_WARN_MS = 300000;
+  const CHANNEL_NAMES = { instagram_direct: '인스타그램', wec: '왓츠앱' };
+
+  // 로그인했는데 서버에 닿지 않는다. 로그인하지 않은 브라우저는 보내지 않으므로 끊긴 것으로 보지 않는다.
+  function isServerDown(server) { return server.auth === 'in' && server.lastFailCode === 'SERVER_DOWN'; }
+
+  // 인입이든 감지 신호든 서버가 마지막으로 받은 때. 없으면 0.
+  function lastContactAt(server) { return Math.max(server.lastOkAt, server.lastBeatOkAt); }
+
+  // 현재 상태의 "마지막 서버 전송" 줄 → { tone, text }
+  function serverSendRow(server, now) {
+    if (!server) return { tone: 'gray', text: '확인 불가' };
+    const when = fmtTime(lastContactAt(server), now) || '아직 보낸 적 없음';
+    return isServerDown(server) ? { tone: 'red', text: when + ' · 지금 연결 안 됨' } : { tone: null, text: when };
+  }
+
+  // 현재 상태의 "보내지 못한 인입" 줄 → { tone, text }
+  function queuedRow(server) {
+    if (!server) return { tone: 'gray', text: '확인 불가' };
+    return { tone: null, text: server.queued > 0 ? server.queued + '건 보관 중' : '없음' };
+  }
+
+  function row(tone, text, note) { return { tone: tone, text: text, note: note }; }
+
+  function connRow(server, now) {
+    const skew = Math.abs(server.clockSkewMs);
+    const note = skew >= CLOCK_SKEW_WARN_MS ? 'PC 시계가 서버와 ' + Math.round(skew / 60000) + '분 다릅니다.' : '';
+    const when = fmtTime(lastContactAt(server), now) || '없음';
+    if (server.auth !== 'in') return row('red', '로그인 필요', note);
+    if (server.permission !== true) return row('red', '권한 필요 · 시작하기의 1단계에서 허용하세요', note);
+    if (isServerDown(server)) return row('red', '연결 안 됨 · 마지막 성공 ' + when, note);
+    return row('green', '정상 · 마지막 전송 ' + when, note);
+  }
+
+  function queueRow(server, now) {
+    const waiting = server.queued > 0;
+    const oldest = waiting && server.oldestQueuedAt ? ' · 가장 오래된 것 ' + fmtTime(server.oldestQueuedAt, now) : '';
+    const notes = [];
+    // 서버에 닿지 않는 것은 "서버 연결" 줄이 알린다.
+    if (waiting && server.lastFailCode && server.lastFailCode !== 'SERVER_DOWN') {
+      notes.push('서버가 저장하지 못해 다시 보냅니다(' + server.lastFailCode + ').');
+    }
+    if (waiting) notes.push('72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.');
+    if (server.dropped > 0) notes.push('보관 한도를 넘겨 버린 인입 ' + server.dropped + '건.');
+    if (server.rejected > 0) notes.push('서버가 받지 않은 인입 ' + server.rejected + '건.');
+    return row(null, queuedRow(server).text + oldest, notes.join(' '));
+  }
+
+  function sentRow(server) {
+    return row(null, '이름 있는 인입 ' + server.sentNamed + '건 · 이름 미확인 ' + server.sentUnnamed + '건', '같은 고객은 서버가 하루 1건으로 합칩니다.');
+  }
+
+  function roleRow(st) {
+    if (!st.assetId) return row('red', '알림 대상 계정 없음', '알림 대상 계정을 지정해야 인입을 기록합니다.');
+    if (!st.slackEnabled) return row(null, 'Slack 꺼짐', '이름 있는 인입만 보냅니다. 이름 미확인 인입과 감지 신호는 알림 담당 브라우저가 보냅니다.');
+    if (!st.webhookSet) return row('red', 'Slack 주소 없음', '이름 있는 인입만 보냅니다. Webhook 주소를 저장하면 이름 미확인 인입과 감지 신호도 보냅니다.');
+    return row(null, '알림 담당', '이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.');
+  }
+
+  function beatRow(st, now) {
+    const server = st.server;
+    if (!(st.assetId && st.slackEnabled && st.webhookSet)) return row(null, '보내지 않음', '');
+    const names = server.channelsOpen.map(function (c) { return CHANNEL_NAMES[c]; });
+    const note = '열린 채널: ' + (names.join(', ') || '없음');
+    if (!server.lastBeatOkAt) return row('gray', '아직 보낸 적 없음', note);
+    const when = fmtTime(server.lastBeatOkAt, now);
+    if (server.auth === 'in' && now - server.lastBeatOkAt <= BEAT_STALE_MS) return row('green', '5분마다 보냄 · 마지막 ' + when, note);
+    return row('red', '멈춤 · 마지막 ' + when, note);
+  }
+
+  // 인입 기록 카드가 그릴 값. st 는 withServer 의 결과다. 줄마다 { tone, text, note }
+  function inboundCardModel(st, now) {
+    const server = st.server;
+    const unknown = row('gray', '확인 불가', '');
+    return {
+      down: !!server && isServerDown(server),
+      rows: {
+        conn: server ? connRow(server, now) : unknown,
+        queue: server ? queueRow(server, now) : unknown,
+        sent: server ? sentRow(server) : unknown,
+        role: roleRow(st),
+        beat: server ? beatRow(st, now) : unknown
+      }
+    };
+  }
+
   const api = {
     SECTIONS: SECTIONS, SECTION_NAMES: SECTION_NAMES, sectionFromHash: sectionFromHash, isSection: isSection,
     previewLenChoices: previewLenChoices, parseTags: parseTags, filterQuickReplies: filterQuickReplies,
@@ -209,7 +298,8 @@
     hostOf: hostOf, missingOrigins: missingOrigins, fmtTime: fmtTime, fmtAgo: fmtAgo, lastSendText: lastSendText,
     failReasonText: failReasonText, usageInfo: usageInfo, sampleSlackItem: sampleSlackItem, splitSlackPreview: splitSlackPreview,
     withServer: withServer, roleLabel: roleLabel, roleLine: roleLine, loginStepText: loginStepText,
-    loginRowText: loginRowText, loginCardModel: loginCardModel, loginErrorText: loginErrorText
+    loginRowText: loginRowText, loginCardModel: loginCardModel, loginErrorText: loginErrorText,
+    serverSendRow: serverSendRow, queuedRow: queuedRow, inboundCardModel: inboundCardModel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MBX_OPT = api;

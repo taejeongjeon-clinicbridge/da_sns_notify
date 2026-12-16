@@ -209,3 +209,128 @@ test('loginErrorText: known codes have their own text, anything else the default
     assert.equal(H.loginErrorText(code), '로그인하지 못했습니다. 다시 시도하세요.', String(code));
   }
 });
+
+// ---- 인입 기록 ----
+const NOW = new Date(2026, 11, 16, 14, 0, 0).getTime(); // PC 시간대의 오후 2시
+const ago = (min) => NOW - min * 60000;
+const server = (o) => Object.assign({
+  ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor', queued: 0, oldestQueuedAt: null, sentNamed: 3, sentUnnamed: 1,
+  dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: ago(2), lastFailCode: null, lastBeatOkAt: ago(1),
+  channelsOpen: ['instagram_direct', 'wec'], permission: true
+}, o);
+const NEVER = { lastOkAt: 0, lastBeatOkAt: 0 };
+const inbound = (o, st) => H.inboundCardModel(Object.assign({ assetId: 'A1', slackEnabled: true, webhookSet: true, server: server(o) }, st), NOW);
+const UNKNOWN = { tone: 'gray', text: '확인 불가' };
+const TTL_NOTE = '72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.';
+
+test('serverSendRow and queuedRow: the last contact, a server that is down now, and the waiting count', () => {
+  const send = (o) => H.serverSendRow(server(o), NOW);
+  const usual = { tone: null, text: '오늘 13:59:00' };
+  assert.deepStrictEqual(H.serverSendRow(null, NOW), UNKNOWN);
+  assert.deepStrictEqual(send(), usual);
+  assert.deepStrictEqual(send({ lastOkAt: ago(1), lastBeatOkAt: ago(2) }), usual); // 둘 가운데 늦은 것
+  assert.deepStrictEqual(send(NEVER), { tone: null, text: '아직 보낸 적 없음' });
+  assert.deepStrictEqual(send({ lastFailCode: 'SERVER_DOWN' }), { tone: 'red', text: '오늘 13:59:00 · 지금 연결 안 됨' });
+  assert.deepStrictEqual(send({ ...NEVER, lastFailCode: 'SERVER_DOWN' }), { tone: 'red', text: '아직 보낸 적 없음 · 지금 연결 안 됨' });
+  assert.deepStrictEqual(send({ lastFailCode: 'ITEM_RETRY' }), usual);
+  assert.deepStrictEqual(send({ auth: 'expired', lastFailCode: 'SERVER_DOWN' }), usual);
+
+  assert.deepStrictEqual(H.queuedRow(null), UNKNOWN);
+  assert.deepStrictEqual(H.queuedRow(server()), { tone: null, text: '없음' });
+  assert.deepStrictEqual(H.queuedRow(server({ queued: 7 })), { tone: null, text: '7건 보관 중' });
+});
+
+test('inboundCardModel conn: login, access, a server that is down, the last contact and the clock difference', () => {
+  const conn = (o) => inbound(o).rows.conn;
+  const green = { tone: 'green', text: '정상 · 마지막 전송 오늘 13:59:00', note: '' };
+  const login = { tone: 'red', text: '로그인 필요', note: '' };
+  const access = { tone: 'red', text: '권한 필요 · 시작하기의 1단계에서 허용하세요', note: '' };
+  assert.deepStrictEqual(conn(), green);
+  assert.deepStrictEqual(conn({ lastOkAt: ago(1), lastBeatOkAt: ago(2) }), green);
+  assert.deepStrictEqual(conn(NEVER), { tone: 'green', text: '정상 · 마지막 전송 없음', note: '' });
+  assert.deepStrictEqual(conn({ auth: 'out' }), login);
+  assert.deepStrictEqual(conn({ auth: 'expired', permission: false }), login);
+  assert.deepStrictEqual(conn({ permission: false }), access);
+  assert.deepStrictEqual(conn({ permission: false, lastFailCode: 'SERVER_DOWN' }), access);
+  assert.deepStrictEqual(conn({ lastFailCode: 'SERVER_DOWN' }), { tone: 'red', text: '연결 안 됨 · 마지막 성공 오늘 13:59:00', note: '' });
+  assert.deepStrictEqual(conn({ ...NEVER, lastFailCode: 'SERVER_DOWN' }), { tone: 'red', text: '연결 안 됨 · 마지막 성공 없음', note: '' });
+
+  const skews = [[420000, 7], [-420000, 7], [300000, 5], [-300000, 5], [400000, 7], [-400000, 7], [380000, 6]];
+  for (const [clockSkewMs, min] of skews) {
+    assert.deepStrictEqual(conn({ clockSkewMs }), { ...green, note: 'PC 시계가 서버와 ' + min + '분 다릅니다.' }, String(clockSkewMs));
+  }
+  for (const clockSkewMs of [299999, -299999]) assert.deepStrictEqual(conn({ clockSkewMs }), green, String(clockSkewMs));
+  assert.deepStrictEqual(conn({ auth: 'out', clockSkewMs: 420000 }), { ...login, note: 'PC 시계가 서버와 7분 다릅니다.' });
+});
+
+test('inboundCardModel queue and sent: what waits, why it waits, what was lost and what was sent today', () => {
+  const queue = (o) => inbound(o).rows.queue;
+  const waiting = { queued: 3, oldestQueuedAt: ago(30) };
+  const text = '3건 보관 중 · 가장 오래된 것 오늘 13:30:00';
+  const lost = '보관 한도를 넘겨 버린 인입 2건. 서버가 받지 않은 인입 1건.';
+  assert.deepStrictEqual(queue(), { tone: null, text: '없음', note: '' });
+  assert.deepStrictEqual(queue({ lastFailCode: 'ITEM_RETRY' }), { tone: null, text: '없음', note: '' });
+  assert.deepStrictEqual(queue(waiting), { tone: null, text, note: TTL_NOTE });
+  assert.deepStrictEqual(queue({ queued: 3 }), { tone: null, text: '3건 보관 중', note: TTL_NOTE });
+  assert.deepStrictEqual(queue({ ...waiting, lastFailCode: 'SERVER_DOWN' }), { tone: null, text, note: TTL_NOTE });
+  assert.deepStrictEqual(queue({ ...waiting, lastFailCode: 'ITEM_RETRY' }), {
+    tone: null, text, note: '서버가 저장하지 못해 다시 보냅니다(ITEM_RETRY). ' + TTL_NOTE
+  });
+  assert.deepStrictEqual(queue({ dropped: 2, rejected: 1 }), { tone: null, text: '없음', note: lost });
+  assert.deepStrictEqual(queue({ ...waiting, lastFailCode: 'INTERNAL', dropped: 2, rejected: 1 }), {
+    tone: null, text, note: '서버가 저장하지 못해 다시 보냅니다(INTERNAL). ' + TTL_NOTE + ' ' + lost
+  });
+  assert.deepStrictEqual(inbound().rows.sent, {
+    tone: null, text: '이름 있는 인입 3건 · 이름 미확인 1건', note: '같은 고객은 서버가 하루 1건으로 합칩니다.'
+  });
+});
+
+test('inboundCardModel role and beat: what this browser sends and whether its heartbeat still goes out', () => {
+  const beat = (o, st) => inbound(o, st).rows.beat;
+  const role = (st) => inbound({}, st).rows.role;
+  const both = '열린 채널: 인스타그램, 왓츠앱';
+  const notSent = { tone: null, text: '보내지 않음', note: '' };
+  const noAsset = { tone: 'red', text: '알림 대상 계정 없음', note: '알림 대상 계정을 지정해야 인입을 기록합니다.' };
+  assert.deepStrictEqual(role(), { tone: null, text: '알림 담당', note: '이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.' });
+  assert.deepStrictEqual(beat(), { tone: 'green', text: '5분마다 보냄 · 마지막 오늘 13:59:00', note: both });
+  assert.deepStrictEqual(beat({ lastBeatOkAt: ago(15) }), { tone: 'green', text: '5분마다 보냄 · 마지막 오늘 13:45:00', note: both });
+  // 인입은 방금 보냈어도 감지 신호의 시각으로 본다
+  assert.deepStrictEqual(beat({ lastBeatOkAt: ago(16), lastOkAt: ago(1) }), { tone: 'red', text: '멈춤 · 마지막 오늘 13:44:00', note: both });
+  for (const auth of ['out', 'expired']) {
+    assert.deepStrictEqual(beat({ auth }), { tone: 'red', text: '멈춤 · 마지막 오늘 13:59:00', note: both }, auth);
+  }
+  assert.deepStrictEqual(beat({ lastBeatOkAt: 0, channelsOpen: [] }), { tone: 'gray', text: '아직 보낸 적 없음', note: '열린 채널: 없음' });
+  assert.equal(beat({ channelsOpen: ['wec'] }).note, '열린 채널: 왓츠앱');
+
+  assert.deepStrictEqual(role({ slackEnabled: false }), {
+    tone: null, text: 'Slack 꺼짐', note: '이름 있는 인입만 보냅니다. 이름 미확인 인입과 감지 신호는 알림 담당 브라우저가 보냅니다.'
+  });
+  assert.deepStrictEqual(beat({}, { slackEnabled: false }), notSent);
+  assert.deepStrictEqual(role({ webhookSet: false }), {
+    tone: 'red', text: 'Slack 주소 없음',
+    note: '이름 있는 인입만 보냅니다. Webhook 주소를 저장하면 이름 미확인 인입과 감지 신호도 보냅니다.'
+  });
+  assert.deepStrictEqual(beat({}, { webhookSet: false }), notSent);
+  assert.equal(role({ slackEnabled: false, webhookSet: false }).text, 'Slack 꺼짐');
+  for (const st of [{ assetId: '' }, { assetId: '', slackEnabled: false }]) {
+    assert.deepStrictEqual(role(st), noAsset);
+    assert.deepStrictEqual(beat({}, st), notSent);
+  }
+});
+
+test('inboundCardModel down, the order of the rows, and a server status that could not be read', () => {
+  assert.equal(inbound({ lastFailCode: 'SERVER_DOWN' }).down, true);
+  assert.equal(inbound({ auth: 'expired', lastFailCode: 'SERVER_DOWN' }).down, false);
+  assert.equal(inbound({ lastFailCode: 'ITEM_RETRY' }).down, false);
+  const usual = inbound();
+  assert.equal(usual.down, false);
+  assert.deepStrictEqual(Object.keys(usual), ['down', 'rows']);
+  assert.deepStrictEqual(Object.keys(usual.rows), ['conn', 'queue', 'sent', 'role', 'beat']);
+
+  const unread = inbound({}, { server: null });
+  assert.equal(unread.down, false);
+  for (const key of ['conn', 'queue', 'sent', 'beat']) assert.deepStrictEqual(unread.rows[key], { ...UNKNOWN, note: '' }, key);
+  assert.equal(unread.rows.role.text, '알림 담당');
+  // 알림 담당이 아니어도 읽지 못한 것이 먼저다
+  assert.deepStrictEqual(inbound({}, { server: null, slackEnabled: false }).rows.beat, { ...UNKNOWN, note: '' });
+});

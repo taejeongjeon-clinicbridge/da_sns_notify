@@ -163,14 +163,16 @@
 
   // 직렬 큐 안에서 돈다. 토큰과 만료 시각은 넣지 않는다.
   async function serverStatus() {
+    const now = Date.now();
     const st = await sw.loadState(['auth', 'inboundQueue', 'inboundState']);
-    const auth = root.authStatus(st.auth, Date.now());
+    const auth = root.authStatus(st.auth, now);
     const known = auth !== 'out';
     const queue = Array.isArray(st.inboundQueue) ? st.inboundQueue : [];
     const queuedAt = queue.map(function (item) { return item && item.createdAt; }).filter(Number.isFinite);
     const inbound = st.inboundState || {};
     const lastOkAt = numberOrZero(inbound.lastOkAt);
     const failing = numberOrZero(inbound.lastFailAt) > lastOkAt && typeof inbound.lastFailCode === 'string';
+    const sentToday = inbound.sentDate === root.kstDateOf(now);
     return {
       ok: true,
       auth,
@@ -178,13 +180,15 @@
       role: known ? (st.auth.role === 'admin' ? 'admin' : 'counselor') : null,
       queued: queue.length,
       oldestQueuedAt: queuedAt.length ? Math.min(...queuedAt) : null,
-      sentNamed: numberOrZero(inbound.sentNamed),
-      sentUnnamed: numberOrZero(inbound.sentUnnamed),
+      sentNamed: sentToday ? numberOrZero(inbound.sentNamed) : 0,
+      sentUnnamed: sentToday ? numberOrZero(inbound.sentUnnamed) : 0,
       dropped: numberOrZero(inbound.dropped),
       rejected: numberOrZero(inbound.rejected),
       clockSkewMs: numberOrZero(inbound.clockSkewMs),
       lastOkAt,
       lastFailCode: failing ? inbound.lastFailCode : null,
+      lastBeatOkAt: numberOrZero(inbound.lastBeatOkAt),
+      channelsOpen: sw.inbound ? await sw.inbound.channelsOpen(now) : [], // 인입 파일을 읽지 못해도 로그인 상태는 답한다
       permission: await accessIsOn()
     };
   }

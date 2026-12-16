@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createHash } = require('node:crypto');
 const { makeEnv, OPTIONS_SENDER, fakeJwt, baseSettings, readySystemItem } = require('./swenv.js');
+const { kstDateOf } = require('../lib/kst.js');
 
 const P = 'https://inbound.invalid';
 const TP = P + '/api/auth/extension/token';
@@ -537,7 +538,7 @@ test('a logout works on this device even when the server does not answer', async
 test('the server status before any login', async () => {
   const expected = {
     ok: true, auth: 'out', email: null, role: null, queued: 0, oldestQueuedAt: null, sentNamed: 0, sentUnnamed: 0,
-    dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: 0, lastFailCode: null, permission: true
+    dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: 0, lastFailCode: null, lastBeatOkAt: 0, channelsOpen: [], permission: true
   };
   const env = await start({});
   assert.deepEqual(await serverStatus(env), expected);
@@ -546,7 +547,9 @@ test('the server status before any login', async () => {
   // 저장된 값이 없거나 모양이 틀려도 답한다. 로그인하지 않았으면 남은 이메일을 내보내지 않는다
   await env.setLocal({
     auth: { state: 'out', email: 'a@clinicbridge.co.kr', role: 'admin' }, inboundQueue: 'x',
-    inboundState: { sentNamed: '4', sentUnnamed: null, lastOkAt: 'x', lastFailAt: 'y', lastFailCode: 'SERVER_DOWN' }
+    inboundState: {
+      sentDate: kstDateOf(Date.now()), sentNamed: '4', sentUnnamed: null, lastOkAt: 'x', lastFailAt: 'y', lastFailCode: 'SERVER_DOWN', lastBeatOkAt: 'z'
+    }
   });
   assert.deepEqual(await serverStatus(env), expected);
   await env.setLocal({ auth: null, inboundQueue: [null, {}, { createdAt: 'x' }], inboundState: null });
@@ -554,15 +557,30 @@ test('the server status before any login', async () => {
 });
 
 test('the server status with a login, a queue and a failed delivery', async () => {
+  const now = Date.now();
+  // nextTryAt: 대기열을 보내지 않고 남겨 둔다
   const inboundState = {
-    sentNamed: 4, sentUnnamed: 2, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailAt: 2000, lastFailCode: 'SERVER_DOWN'
+    sentDate: kstDateOf(now), sentNamed: 4, sentUnnamed: 2, dropped: 1, rejected: 3, clockSkewMs: -1200,
+    nextTryAt: now + 3600000, lastOkAt: 1000, lastFailAt: 2000, lastFailCode: 'SERVER_DOWN', lastBeatOkAt: 1500
   };
-  const env = await start({ auth: IN({ role: 'admin' }), inboundQueue: [{ id: 'a', createdAt: 900 }, { id: 'b', createdAt: 500 }], inboundState });
+  const env = await start({
+    auth: IN({ role: 'admin' }), inboundQueue: [{ id: 'a', createdAt: now - 900 }, { id: 'b', createdAt: now - 5000 }], inboundState,
+    settings: baseSettings(),
+    tabsSeen: [
+      { tabId: 5, assetId: 'A1', path: '/latest/inbox/all', lastSeen: now },
+      { tabId: 6, assetId: 'A2', path: '/latest/inbox/wec', lastSeen: now }
+    ]
+  });
   assert.deepEqual(await serverStatus(env), {
-    ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'admin', queued: 2, oldestQueuedAt: 500,
-    sentNamed: 4, sentUnnamed: 2, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailCode: 'SERVER_DOWN', permission: true
+    ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'admin', queued: 2, oldestQueuedAt: now - 5000,
+    sentNamed: 4, sentUnnamed: 2, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailCode: 'SERVER_DOWN',
+    lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true
   });
   assert.equal(env.calls.length, 0);
+  // 보낸 수는 오늘 것만 답한다
+  await env.setLocal({ inboundState: Object.assign({}, inboundState, { sentDate: kstDateOf(now - 86400000) }) });
+  const nextDay = await serverStatus(env);
+  assert.deepEqual([nextDay.sentNamed, nextDay.sentUnnamed], [0, 0]);
   // 뒤에 성공했으면 앞의 실패는 지난 일이다
   for (const lastOkAt of [3000, 2000]) {
     await env.setLocal({ inboundState: Object.assign({}, inboundState, { lastOkAt }) });
@@ -583,4 +601,10 @@ test('the server status with a login, a queue and a failed delivery', async () =
   const expired = await start({ auth: EXPIRED });
   const status = await serverStatus(expired);
   assert.deepEqual([status.auth, status.email, status.role], ['expired', 'a@clinicbridge.co.kr', 'counselor']);
+
+  // 인입 파일을 읽지 못해도 로그인 상태는 답한다
+  const noInbound = await serverStatus(await start({ auth: IN() }, { overrideFiles: { 'sw/inbound.js': null } }));
+  assert.equal(noInbound.ok, true);
+  assert.equal(noInbound.auth, 'in');
+  assert.deepEqual(noInbound.channelsOpen, []);
 });
