@@ -2,7 +2,7 @@
 // 함수 하나가 문 하나다. 먼저 읽어 보고 넣으면 그 사이에 다른 요청이 끼어든다.
 // DB 오류는 그대로 던진다.
 import { sql } from 'kysely';
-import type { Channel, NamedKey } from '../../domain/inbound';
+import type { Channel, InboundCell, NamedKey, UnnamedDay } from '../../domain/inbound';
 import type { Db } from '../client';
 
 export type SaveResult = 'accepted' | 'duplicate';
@@ -85,4 +85,49 @@ export async function saveBeat(db: Db, input: SaveBeatInput): Promise<void> {
       reported_by: input.reportedBy,
     })
     .execute();
+}
+
+/** 이름 있는 인입의 날짜·KST 시·채널별 건수. from 과 to 를 넣는다. 날짜·시·채널 순서. */
+export async function namedCells(db: Db, from: string, to: string): Promise<InboundCell[]> {
+  return db
+    .selectFrom('inbound_named')
+    .select([
+      'kst_date as date',
+      // extract 는 numeric 이라 ::int 가 없으면 글자로 온다. 시간대를 적지 않으면 DB 설정의 시가 된다.
+      sql<number>`extract(hour from first_detected_at at time zone 'Asia/Seoul')::int`.as('hour'),
+      'channel',
+      sql<number>`count(*)::int`.as('count'),
+    ])
+    .where('kst_date', '>=', from)
+    .where('kst_date', '<=', to)
+    .groupBy(['kst_date', 'hour', 'channel'])
+    .orderBy('kst_date')
+    .orderBy('hour')
+    .orderBy('channel')
+    .execute();
+}
+
+/** 이름 미확인 인입의 날짜·채널별 건수. from 과 to 를 넣는다. 날짜·채널 순서. */
+export async function unnamedDays(db: Db, from: string, to: string): Promise<UnnamedDay[]> {
+  return db
+    .selectFrom('inbound_unnamed')
+    .select(['kst_date as date', 'channel', sql<number>`sum(count)::int`.as('count')])
+    .where('kst_date', '>=', from)
+    .where('kst_date', '<=', to)
+    .groupBy(['kst_date', 'channel'])
+    .orderBy('kst_date')
+    .orderBy('channel')
+    .execute();
+}
+
+/** 감지 신호의 시각. 양 끝을 넣고 이른 것부터. */
+export async function beats(db: Db, window: { from: Date; to: Date }): Promise<Date[]> {
+  const rows = await db
+    .selectFrom('detection_heartbeats')
+    .select('received_at')
+    .where('received_at', '>=', window.from)
+    .where('received_at', '<=', window.to)
+    .orderBy('received_at')
+    .execute();
+  return rows.map((row) => row.received_at);
 }

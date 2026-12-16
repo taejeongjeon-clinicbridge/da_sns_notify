@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { namedKey, normalizeName, resolveDetectedAt } from './inbound';
+import {
+  inboundDays,
+  inChannel,
+  namedKey,
+  normalizeName,
+  resolveDetectedAt,
+  type InboundCell,
+  type UnnamedDay,
+} from './inbound';
 
 const NOW = new Date('2026-12-16T05:00:00.000Z');
 const HOUR_MS = 3_600_000;
@@ -40,5 +48,40 @@ describe('namedKey', () => {
       name: 'Kim',
     });
     expect(namedKey({ ...item, at: new Date('2026-12-15T15:00:00.000Z') }).kstDate).toBe('2026-12-16');
+  });
+});
+
+describe('inboundDays', () => {
+  it('6. 범위의 날짜마다 한 줄이고 없는 값은 0, 범위 밖은 빠지며, 이름 미확인은 인입에 더하지 않는다', () => {
+    const cells: InboundCell[] = [
+      { date: '2026-12-31', hour: 1, channel: 'wec', count: 2 },
+      { date: '2026-12-31', hour: 5, channel: 'wec', count: 3 },
+      { date: '2027-01-01', hour: 5, channel: 'instagram_direct', count: 1 },
+      { date: '2027-01-02', hour: 5, channel: 'wec', count: 9 },
+    ];
+    const unnamed: UnnamedDay[] = [{ date: '2026-12-31', channel: 'instagram_direct', count: 4 }];
+    const range = { from: '2026-12-31', to: '2027-01-01' };
+
+    expect(inboundDays(cells, unnamed, new Map([['2026-12-31', 241]]), range)).toEqual([
+      {
+        date: '2026-12-31',
+        instagram: 0,
+        whatsapp: 5,
+        unnamedInstagram: 4,
+        unnamedWhatsapp: 0,
+        detectedMinutes: 241,
+      },
+      {
+        date: '2027-01-01',
+        instagram: 1,
+        whatsapp: 0,
+        unnamedInstagram: 0,
+        unnamedWhatsapp: 0,
+        detectedMinutes: 0,
+      },
+    ]);
+
+    expect(inChannel(cells, 'all')).toEqual(cells);
+    expect(inChannel(cells, 'instagram_direct')).toEqual([cells[2]]);
   });
 });

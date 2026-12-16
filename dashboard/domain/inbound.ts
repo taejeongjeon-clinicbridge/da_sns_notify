@@ -1,6 +1,7 @@
 // 인입의 규칙(구조 문서 5-2, 6장 inbound.ts). 같은 KST 날짜·계정·채널·이름은 1건이다.
 
-import { kstDateOf } from './kst';
+import type { DateRange } from './detection';
+import { addDays, kstDateOf } from './kst';
 
 export const CHANNELS = ['instagram_direct', 'wec'] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -33,4 +34,67 @@ export function namedKey(item: { assetId: string; channel: Channel; name: string
     channel: item.channel,
     name: normalizeName(item.name),
   };
+}
+
+/** 이름 있는 인입의 날짜·KST 시·채널별 건수. */
+export interface InboundCell {
+  date: string;
+  hour: number;
+  channel: Channel;
+  count: number;
+}
+
+/** 이름 미확인 인입의 날짜·채널별 건수. */
+export interface UnnamedDay {
+  date: string;
+  channel: Channel;
+  count: number;
+}
+
+/** 하루치. instagram·whatsapp 은 이름 있는 인입만이고, 이름 미확인은 따로 준다. */
+export interface InboundDay {
+  date: string;
+  instagram: number;
+  whatsapp: number;
+  unnamedInstagram: number;
+  unnamedWhatsapp: number;
+  detectedMinutes: number;
+}
+
+export type ChannelFilter = 'all' | Channel;
+
+export function inChannel<T extends { channel: Channel }>(rows: T[], filter: ChannelFilter): T[] {
+  return filter === 'all' ? rows : rows.filter((row) => row.channel === filter);
+}
+
+const NAMED_COLUMN = { instagram_direct: 'instagram', wec: 'whatsapp' } as const;
+const UNNAMED_COLUMN = { instagram_direct: 'unnamedInstagram', wec: 'unnamedWhatsapp' } as const;
+
+/** range 의 날짜마다 한 줄. 이른 날짜부터이고 없는 값은 0, 범위 밖의 행은 무시한다. */
+export function inboundDays(
+  cells: InboundCell[],
+  unnamed: UnnamedDay[],
+  minutesByDay: Map<string, number>,
+  range: DateRange,
+): InboundDay[] {
+  const days = new Map<string, InboundDay>();
+  for (let date = range.from; date <= range.to; date = addDays(date, 1)) {
+    days.set(date, {
+      date,
+      instagram: 0,
+      whatsapp: 0,
+      unnamedInstagram: 0,
+      unnamedWhatsapp: 0,
+      detectedMinutes: minutesByDay.get(date) ?? 0,
+    });
+  }
+  for (const { date, channel, count } of cells) {
+    const day = days.get(date);
+    if (day) day[NAMED_COLUMN[channel]] += count;
+  }
+  for (const { date, channel, count } of unnamed) {
+    const day = days.get(date);
+    if (day) day[UNNAMED_COLUMN[channel]] += count;
+  }
+  return [...days.values()];
 }
