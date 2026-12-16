@@ -57,7 +57,10 @@
     }
     const { res, json } = answer;
     const error = json && json.error;
-    if (error && typeof error.code === 'string') return serverFailure(error, res);
+    if (error && error.code !== undefined) {
+      // 쓸 수 없는 code 는 내보내지 않는다. 2xx 여도 서버가 오류라고 한 것이니 성공으로 보지 않는다.
+      return error.code && typeof error.code === 'string' ? serverFailure(error, res) : failure('SERVER_DOWN', res.status);
+    }
     if (res.status >= 200 && res.status < 300 && json !== undefined) return { ok: true, status: res.status, json };
     return failure('SERVER_DOWN', res.status);
   }
@@ -86,24 +89,35 @@
     const first = await sendAs(auth);
     if (first.status !== 401) return first;
 
-    const renewed = await refresh();
-    if (!renewed.ok) return failure(renewed.code, 401);
+    const sent = auth.idToken;
     auth = await readLogin();
+    if (auth && auth.idToken === sent) { // 다르면 기다리는 사이 다른 호출이 이미 갱신한 것이다
+      const renewed = await refresh();
+      if (!renewed.ok) return failure(renewed.code, 401);
+      auth = await readLogin();
+    }
     if (!auth) return failure('LOGIN_REQUIRED', 401);
     const second = await sendAs(auth);
     return second.status === 401 ? failure('LOGIN_REQUIRED', 401) : second;
   }
 
-  function neverReject(fn) {
+  // 두 함수의 겉. path 를 먼저 보고(주소에 그대로 이어 붙이므로 '/api/'로 시작하지 않으면 다른 호스트가 될 수 있다), 던져진 것은 모두 삼킨다.
+  function guarded(fn) {
     return async function (req) {
-      try { return await fn(req); } catch (e) {
+      try {
+        if (!/^\/api\//.test(req.path)) {
+          console.debug('server call with a bad path');
+          return Object.assign(failure('BAD_PATH', 0), { message: 'path must start with /api/' });
+        }
+        return await fn(req);
+      } catch (e) {
         console.debug('server call failed');
         return failure('SERVER_DOWN', 0);
       }
     };
   }
 
-  const raw = neverReject(send);
-  const request = neverReject(sendWithLogin);
+  const raw = guarded(send);
+  const request = guarded(sendWithLogin);
   sw.server = { raw, request };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

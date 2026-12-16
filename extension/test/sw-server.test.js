@@ -40,6 +40,18 @@ test('raw GET sends no headers or body and returns the json', async () => {
   const { sv, last } = await start({}, { routes: { [P + '/api/me']: () => ({ status: 200, json: { a: 1 } }) } });
   assert.deepEqual(await sv.raw(get('/api/me')), { ok: true, status: 200, json: { a: 1 } });
   assert.deepEqual(last(), { url: P + '/api/me', method: 'GET', headers: {}, body: null, credentials: 'omit', hasSignal: true });
+
+  // /api/ 로 시작하지 않는 path 는 다른 호스트가 될 수 있다. 로그인이나 토큰 갱신을 보기 전에 막는다
+  const signedIn = await start({ auth: IN({ expiresAt: Date.now() + 60000 }) });
+  const refreshed = refreshTo(signedIn.env, { idToken: 'ID2' });
+  for (const path of ['//evil.test/api/', 'https://evil.test/api/', '.evil.test/api/', '@evil.test/api/', 'api/me', '/apix', '/login', '', undefined]) {
+    for (const send of [signedIn.sv.raw, signedIn.sv.request]) {
+      const r = await send({ method: 'GET', path });
+      assert.deepEqual(r, { ok: false, code: 'BAD_PATH', status: 0, message: 'path must start with /api/' }, String(path));
+    }
+  }
+  assert.equal(signedIn.env.calls.length, 0);
+  assert.equal(refreshed(), 0);
 });
 
 test('raw POST sends the json body and the given token', async () => {
@@ -98,6 +110,12 @@ test('a response without a readable code or body is SERVER_DOWN with its status'
   assert.deepEqual(await answer({ status: 200 }), down(200));
   assert.deepEqual(await answer({ status: 404, json: { error: 'x' } }), down(404));
   assert.deepEqual(await answer({ status: 500, json: null }), down(500));
+  // 쓸 수 없는 code 는 내보내지 않는다. 200 이어도 서버가 오류라고 한 것을 성공으로 바꾸지 않는다
+  for (const code of ['', 7, null, {}]) {
+    for (const status of [400, 429, 500, 200]) {
+      assert.deepEqual(await answer({ status, json: { error: { code, message: 'm' } } }), down(status), JSON.stringify([code, status]));
+    }
+  }
   // 읽을 수 있는 null 은 본문을 못 읽은 것이 아니다
   assert.deepEqual(await answer({ status: 200, json: null }), { ok: true, status: 200, json: null });
 });
@@ -205,6 +223,19 @@ test('request adds the stored token and does not hold the queue while waiting', 
   assert.equal(await within(env.ctx.MBX.sw.runSerial(() => 'free')), 'free');
   answer(me);
   assert.equal((await p).ok, true);
+
+  // auth 는 큐에서 앞선 쓰기가 끝난 뒤에 읽는다
+  const { runSerial, saveState } = env.ctx.MBX.sw;
+  env.routes[P + '/api/me'] = () => me;
+  let write;
+  const writing = runSerial(async () => { await new Promise((r) => { write = r; }); await saveState({ auth: IN({ idToken: 'ID2' }) }); });
+  const q = sv.request(get('/api/me'));
+  await env.settle();
+  assert.equal(env.calls.length, 3, 'waits for the write ahead of it');
+  write();
+  await writing;
+  assert.equal((await q).ok, true);
+  assert.deepEqual(last().headers, { Authorization: 'Bearer ID2' });
 });
 
 test('a token about to expire is refreshed before sending', async () => {
@@ -257,6 +288,23 @@ test('401 refreshes once and sends the same request again', async () => {
   env.routes[P + '/api/me'] = (url, init) => (init.headers.Authorization === 'Bearer ID2' ? { status: 204 } : { status: 401 });
   assert.equal((await sv.request(get('/api/me'))).status, 204);
   assert.deepEqual(tokens(), ['Bearer ID1', 'Bearer ID2']);
+
+  // 둘이 옛 토큰으로 나갔고 하나가 갱신을 끝낸 뒤 다른 하나의 401 이 오면, 갱신하지 않고 새 토큰으로 다시 보낸다
+  await env.setLocal({ auth: IN() });
+  env.calls.length = 0;
+  const before = refreshed();
+  const held = [];
+  env.routes[P + '/api/me'] = (url, init) => (init.headers.Authorization === 'Bearer ID1' ? new Promise((r) => held.push(r)) : { status: 204 });
+  const early = sv.request(get('/api/me'));
+  const late = sv.request(get('/api/me'));
+  await env.settle();
+  assert.equal(held.length, 2);
+  held[0]({ status: 401 });
+  assert.equal((await early).status, 204);
+  held[1]({ status: 401 });
+  assert.equal((await late).status, 204);
+  assert.equal(refreshed() - before, 1);
+  assert.deepEqual(tokens(), ['Bearer ID1', 'Bearer ID1', 'Bearer ID2', 'Bearer ID2']);
 });
 
 test('a second 401 or a failed refresh ends the call, and neither function ever rejects', async () => {
@@ -282,6 +330,26 @@ test('a second 401 or a failed refresh ends the call, and neither function ever 
   await onceWith({ refreshOnce: async () => { throw new Error('boom'); } }, down(0));
   assert.deepEqual(env.store().auth, auth);
   await onceWith({ refreshOnce: async () => { await env.setLocal({ auth: { state: 'out' } }); return { ok: true }; } }, loginRequired(401));
+
+  // 401 을 기다리는 사이에 auth 가 바뀌었으면 갱신하지 않는다. 새 토큰이면 한 번만 다시 보내고, 로그아웃이면 보내지 않는다
+  const changedTo = async (next, sent) => {
+    await env.setLocal({ auth });
+    env.calls.length = n = 0;
+    env.ctx.MBX.sw.auth = { refreshOnce: async () => { n++; return { ok: true }; } };
+    let answer;
+    env.routes[P + '/api/me'] = (url, init) => (init.headers.Authorization === 'Bearer ID1' ? new Promise((r) => { answer = r; }) : { status: 401 });
+    const p = sv.request(get('/api/me'));
+    await env.settle();
+    await env.setLocal({ auth: next });
+    answer({ status: 401 });
+    assert.deepEqual(await p, loginRequired(401));
+    assert.deepEqual(env.calls.map((c) => c.headers.Authorization), sent);
+    assert.equal(n, 0, 'no refresh');
+    assert.deepEqual(env.store().auth, next);
+  };
+  await changedTo(IN({ idToken: 'ID2' }), ['Bearer ID1', 'Bearer ID2']);
+  await changedTo({ state: 'out' }, ['Bearer ID1']);
+  await changedTo(EXPIRED, ['Bearer ID1']);
 
   const noAuthState = await start({ auth: IN() }, { overrideFiles: { 'lib/authstate.js': null } });
   assert.deepEqual(await noAuthState.sv.request(get('/api/me')), down(0));
