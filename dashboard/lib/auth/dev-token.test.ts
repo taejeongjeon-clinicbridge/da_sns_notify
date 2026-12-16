@@ -5,17 +5,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConfigError, type AuthConfig, type Env } from '@/lib/config';
 import { AppError } from '@/server/errors';
 import {
+  LOCAL_CODE_TTL_SEC,
   LOCAL_ID_TOKEN_TTL_SEC,
   LOCAL_REFRESH_TOKEN_TTL_SEC,
   devSubOf,
   generateDevKeyPair,
+  issueLocalCode,
   issueLocalTokens,
   loadLocalSigner,
+  redeemLocalCode,
   refreshLocalTokens,
   signDevJwt,
   type DevProfile,
   type LocalSigner,
 } from './dev-token';
+import { challengeOf } from './oauth';
 import { createVerifier } from './verifier';
 
 const LOCAL_ISSUER = 'http://localhost:3000/dev-issuer';
@@ -60,14 +64,16 @@ function decodePart(jwt: string, index: 0 | 1): Record<string, unknown> {
   return JSON.parse(Buffer.from(jwt.split('.')[index], 'base64url').toString('utf8'));
 }
 
-async function expectRefreshInvalid(p: Promise<unknown>): Promise<void> {
+async function expectRejected(p: Promise<unknown>, code: string): Promise<void> {
   const err = await p.then(
     () => new Error('resolved, expected a rejection'),
     (e: unknown) => e,
   );
   expect(err).toBeInstanceOf(AppError);
-  expect(err).toMatchObject({ code: 'REFRESH_INVALID', status: 401 });
+  expect(err).toMatchObject({ code, status: 401 });
 }
+const expectRefreshInvalid = (p: Promise<unknown>) => expectRejected(p, 'REFRESH_INVALID');
+const expectUnauthenticated = (p: Promise<unknown>) => expectRejected(p, 'UNAUTHENTICATED');
 
 describe('generateDevKeyPair / signDevJwt', () => {
   it('makes an RS256 signing JWK with the given kid or a random dev- kid', () => {
@@ -288,6 +294,137 @@ describe('issueLocalTokens / refreshLocalTokens gate', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('issueLocalCode / redeemLocalCode', () => {
+  const codeVerifier = 'v'.repeat(43);
+  const codeChallenge = challengeOf(codeVerifier);
+  const redirectUri = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth';
+
+  const issue = (over: Partial<Parameters<typeof issueLocalCode>[1]> = {}, by = signer) =>
+    issueLocalCode(by, { profile, redirectUri, codeChallenge, now: new Date(), ...over }, LOCAL_ENV);
+  const redeem = (code: string, over: { codeVerifier?: string; redirectUri?: string } = {}) =>
+    redeemLocalCode(signer, { code, codeVerifier, redirectUri, ...over }, LOCAL_ENV);
+
+  it('writes the person, the redirect URI and the challenge into a 5 minute code', () => {
+    const now = new Date('2026-12-16T05:00:00.900Z');
+    const iat = Math.floor(now.getTime() / 1000);
+
+    expect(LOCAL_CODE_TTL_SEC).toBe(300);
+    expect(decodePart(issue({ now }), 1)).toEqual({
+      iss: LOCAL_ISSUER,
+      aud: 'local-ext',
+      token_use: 'code',
+      sub: devSubOf(profile.email),
+      email: profile.email,
+      email_verified: true,
+      name: '김직원',
+      'cognito:groups': ['admin'],
+      redirect_uri: redirectUri,
+      code_challenge: codeChallenge,
+      iat,
+      exp: iat + 300,
+      jti: expect.any(String),
+    });
+    expect(decodePart(issue(), 1).jti).not.toBe(decodePart(issue(), 1).jti);
+
+    const plain = decodePart(issue({ profile: { ...profile, name: null, groups: [] } }), 1);
+    expect(plain).not.toHaveProperty('name');
+    expect(plain).not.toHaveProperty('cognito:groups');
+  });
+
+  it.each<[string, DevProfile]>([
+    ['name and group', profile],
+    ['no name, no group, unverified', { email: 'a@b.co', name: null, emailVerified: false, groups: [] }],
+  ])('gives back the same profile: %s', async (_name, person) => {
+    await expect(redeem(issue({ profile: person }))).resolves.toEqual(person);
+  });
+
+  it('11. rejects a code that is not ours, not for this verifier and redirect URI, or expired', async () => {
+    const code = issue();
+    await expectUnauthenticated(redeem(code, { codeVerifier: 'w'.repeat(43) }));
+    await expectUnauthenticated(redeem(code, { codeVerifier: codeChallenge }));
+    await expectUnauthenticated(redeem(code, { redirectUri: `${redirectUri}/x` }));
+
+    await expectUnauthenticated(redeem(issue({ now: new Date(Date.now() - 6 * 60_000) })));
+
+    const sameKid: LocalSigner = { ...generateDevKeyPair(signer.kid), issuer: LOCAL_ISSUER };
+    await expectUnauthenticated(redeem(issue({}, sameKid)));
+    const otherKid: LocalSigner = { ...generateDevKeyPair(), issuer: LOCAL_ISSUER };
+    await expectUnauthenticated(redeem(issue({}, otherKid)));
+
+    await expectUnauthenticated(redeem('garbage'));
+    await expectUnauthenticated(redeem(''));
+  });
+
+  it('11. rejects ID and refresh tokens, which share the audience', async () => {
+    const tokens = issueLocalTokens(signer, { audience: 'local-ext', profile, now: new Date() }, LOCAL_ENV);
+    await expectUnauthenticated(redeem(tokens.idToken));
+    await expectUnauthenticated(redeem(tokens.refreshToken));
+  });
+
+  it('rejects a signed code when any single claim is wrong', async () => {
+    const good = decodePart(issue(), 1);
+    const redeemWith = (over: Record<string, unknown>) => redeem(signDevJwt(signer, { ...good, ...over }));
+
+    await expect(redeemWith({})).resolves.toEqual(profile);
+    for (const over of [
+      { token_use: 'id' },
+      { aud: 'local-web' },
+      { iss: 'https://evil.example' },
+      { exp: undefined },
+      { email: undefined },
+      { email_verified: 'true' },
+      { name: 1 },
+      { 'cognito:groups': 'admin' },
+      { redirect_uri: undefined },
+      { code_challenge: undefined },
+    ]) {
+      await expectUnauthenticated(redeemWith(over));
+    }
+  });
+
+  it('the code cannot be used as an ID token or a refresh token', async () => {
+    const code = issue();
+    await expectUnauthenticated(verify(code));
+    await expectRefreshInvalid(
+      refreshLocalTokens(signer, { refreshToken: code, audience: 'local-ext', now: new Date() }, LOCAL_ENV),
+    );
+  });
+
+  describe('gate', () => {
+    const p = { profile, redirectUri, codeChallenge };
+
+    async function expectGated(env?: Env): Promise<void> {
+      expect(() => issueLocalCode(signer, { ...p, now: new Date() }, env)).toThrow(ConfigError);
+      // 멀쩡한 코드도, 쓰레기 코드도 관문에서 막힌다. UNAUTHENTICATED(AppError)로 바뀌지 않는다.
+      for (const code of [issue(), 'garbage']) {
+        await expect(redeemLocalCode(signer, { code, codeVerifier, redirectUri }, env)).rejects.toThrow(ConfigError);
+      }
+    }
+
+    it.each([
+      ['production with AUTH_MODE=local', { NODE_ENV: 'production', AUTH_MODE: 'local' }],
+      ['development with AUTH_MODE=cognito', { NODE_ENV: 'development', AUTH_MODE: 'cognito' }],
+      ['no AUTH_MODE', {}],
+    ])('throws ConfigError for a hand-made signer: %s', async (_name, env) => {
+      await expectGated(env);
+    });
+
+    it('reads the real environment when env is omitted', async () => {
+      try {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('AUTH_MODE', 'local');
+        await expectGated();
+
+        vi.stubEnv('NODE_ENV', 'development');
+        const code = issueLocalCode(signer, { ...p, now: new Date() });
+        await expect(redeemLocalCode(signer, { code, codeVerifier, redirectUri })).resolves.toEqual(profile);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });
 

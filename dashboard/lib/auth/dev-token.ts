@@ -1,6 +1,7 @@
 // 로컬 개발용 토큰을 만드는 유일한 모듈(구조 문서 4-3).
-// 서명자를 읽는 loadLocalSigner 와 토큰을 만드는 issueLocalTokens·refreshLocalTokens 는 저마다 requireLocalAuth 로
-// 시작한다: 서명자를 손으로 만들어 넘겨도 로컬 인증이 꺼져 있으면 ConfigError 다.
+// 서명자를 읽는 loadLocalSigner, 토큰을 만드는 issueLocalTokens·refreshLocalTokens, 익스텐션 로그인 코드를 만들고 바꾸는
+// issueLocalCode·redeemLocalCode 는 저마다 requireLocalAuth 로 시작한다: 서명자를 손으로 만들어 넘겨도
+// 로컬 인증이 꺼져 있으면 ConfigError 다.
 // generateDevKeyPair(pnpm dev:keys 가 쓴다)와 signDevJwt(위 함수들과 시험이 쓴다)에는 관문이 없다.
 // 검증은 여기서 하지 않는다: 로컬 ID 토큰도 운영과 같은 verifier.ts 를 지난다.
 // 키 글은 node:crypto 의 export·createPrivateKey 에만 맡기고 이 파일에 PEM 머리글을 적지 않는다(Task 14 check:prod).
@@ -10,12 +11,15 @@ import { readFileSync } from 'node:fs';
 import { JwtVerifier } from 'aws-jwt-verify';
 import { SimpleJwksCache, assertIsJwks } from 'aws-jwt-verify/jwk';
 import type { JwtPayload } from 'aws-jwt-verify/jwt-model';
-import { ConfigError, isLocalAuthEnabled, type AuthConfig, type Env } from '@/lib/config';
+import { z } from 'zod';
+import { ConfigError, isLocalAuthEnabled, LOCAL_EXT_CLIENT_ID, type AuthConfig, type Env } from '@/lib/config';
 import { appError } from '@/server/errors';
+import { challengeOf } from './oauth';
 import { localNeverFetches } from './verifier';
 
 export const LOCAL_ID_TOKEN_TTL_SEC = 3600;
 export const LOCAL_REFRESH_TOKEN_TTL_SEC = 2592000; // 30일
+export const LOCAL_CODE_TTL_SEC = 300;
 
 export interface DevKeyPair {
   kid: string;
@@ -97,14 +101,7 @@ export function issueLocalTokens(
 ): LocalTokens {
   requireLocalAuth(env);
   const iat = epochSec(p.now);
-  const person: Record<string, unknown> = {
-    sub: devSubOf(p.profile.email),
-    email: p.profile.email,
-    email_verified: p.profile.emailVerified,
-  };
-  if (p.profile.name !== null) person.name = p.profile.name;
-  if (p.profile.groups.length > 0) person['cognito:groups'] = [...p.profile.groups];
-
+  const person = personClaims(p.profile);
   return {
     idToken: signIdToken(signer, p.audience, person, iat),
     refreshToken: signDevJwt(signer, {
@@ -131,21 +128,7 @@ export async function refreshLocalTokens(
   env?: Env,
 ): Promise<{ idToken: string; expiresIn: number }> {
   requireLocalAuth(env);
-  const verifier = JwtVerifier.create(
-    {
-      issuer: signer.issuer,
-      audience: p.audience,
-      customJwtCheck: ({ payload }) => {
-        if (payload.token_use !== 'refresh') throw new Error('token_use');
-      },
-    },
-    // 로컬은 JWKS 를 받으러 나가지 않는다: kid 가 없으면 이 fetcher 가 던진다.
-    { jwksCache: new SimpleJwksCache({ fetcher: localNeverFetches }) },
-  );
-  const parsed = JSON.parse(JSON.stringify(signer.jwks));
-  assertIsJwks(parsed);
-  verifier.cacheJwks(parsed);
-
+  const verifier = createLocalVerifier(signer, p.audience, 'refresh');
   let payload: JwtPayload;
   try {
     payload = await verifier.verify(p.refreshToken);
@@ -168,6 +151,74 @@ export async function refreshLocalTokens(
   };
 }
 
+// 서명·iss·aud·만료·token_use 는 검증기가 본다. 라이브러리는 exp 가 없으면 만료를 보지 않으므로 여기서 있어야 한다.
+const LocalCodeClaims = z.object({
+  exp: z.number(),
+  email: z.string().min(1),
+  email_verified: z.boolean(),
+  name: z.string().optional(),
+  'cognito:groups': z.array(z.string()).optional(),
+  redirect_uri: z.string(),
+  code_challenge: z.string(),
+});
+
+/** 익스텐션 로그인의 인증 코드(로컬용). 로컬 인증이 꺼져 있으면 ConfigError. 시각은 p.now 에서만 얻는다. */
+export function issueLocalCode(
+  signer: LocalSigner,
+  p: { profile: DevProfile; redirectUri: string; codeChallenge: string; now: Date },
+  env?: Env,
+): string {
+  requireLocalAuth(env);
+  const iat = epochSec(p.now);
+  return signDevJwt(signer, {
+    iss: signer.issuer,
+    aud: LOCAL_EXT_CLIENT_ID,
+    token_use: 'code',
+    ...personClaims(p.profile),
+    redirect_uri: p.redirectUri,
+    code_challenge: p.codeChallenge,
+    iat,
+    exp: iat + LOCAL_CODE_TTL_SEC,
+    jti: randomUUID(),
+  });
+}
+
+/**
+ * 로컬 인증이 꺼져 있으면 코드를 보기 전에 ConfigError(UNAUTHENTICATED 로 바꾸지 않는다).
+ * 코드가 우리 것이 아니거나, 만료됐거나(실제 시계), redirectUri·codeVerifier 가 시작할 때와 다르면 UNAUTHENTICATED.
+ * 쓴 코드를 기억하지 않는다: 만료 전에는 같은 코드를 다시 바꿀 수 있다(로컬 전용).
+ */
+export async function redeemLocalCode(
+  signer: LocalSigner,
+  p: { code: string; codeVerifier: string; redirectUri: string },
+  env?: Env,
+): Promise<DevProfile> {
+  requireLocalAuth(env);
+  const verifier = createLocalVerifier(signer, LOCAL_EXT_CLIENT_ID, 'code');
+
+  let payload: JwtPayload;
+  try {
+    payload = await verifier.verify(p.code);
+  } catch {
+    throw appError('UNAUTHENTICATED');
+  }
+  const claims = LocalCodeClaims.safeParse(payload).data;
+  if (
+    claims === undefined ||
+    claims.redirect_uri !== p.redirectUri ||
+    claims.code_challenge !== challengeOf(p.codeVerifier)
+  ) {
+    throw appError('UNAUTHENTICATED');
+  }
+
+  return {
+    email: claims.email,
+    name: claims.name ?? null,
+    emailVerified: claims.email_verified,
+    groups: claims['cognito:groups'] ?? [],
+  };
+}
+
 /** 로컬 토큰의 관문. env 를 주지 않으면 lib/config.ts 가 실제 환경을 읽는다. */
 function requireLocalAuth(env: Env | undefined): void {
   if (!isLocalAuthEnabled(env)) throw localAuthOff();
@@ -175,6 +226,36 @@ function requireLocalAuth(env: Env | undefined): void {
 
 function localAuthOff(): ConfigError {
   return new ConfigError('AUTH_MODE: 로컬 토큰은 운영이 아닌 AUTH_MODE=local 에서만 만듭니다.');
+}
+
+/** 이 서명자가 그 aud·token_use 로 서명한 것만 받는 검증기. ID 토큰은 여기가 아니라 verifier.ts 가 본다. */
+function createLocalVerifier(signer: LocalSigner, audience: string, tokenUse: 'refresh' | 'code') {
+  const verifier = JwtVerifier.create(
+    {
+      issuer: signer.issuer,
+      audience,
+      customJwtCheck: ({ payload }) => {
+        if (payload.token_use !== tokenUse) throw new Error('token_use');
+      },
+    },
+    // 로컬은 JWKS 를 받으러 나가지 않는다: kid 가 없으면 이 fetcher 가 던진다.
+    { jwksCache: new SimpleJwksCache({ fetcher: localNeverFetches }) },
+  );
+  const parsed = JSON.parse(JSON.stringify(signer.jwks));
+  assertIsJwks(parsed);
+  verifier.cacheJwks(parsed);
+  return verifier;
+}
+
+/** 사람을 나타내는 claim. 이름이 없거나 그룹이 비면 그 키를 넣지 않는다. */
+function personClaims(profile: DevProfile): Record<string, unknown> {
+  return {
+    sub: devSubOf(profile.email),
+    email: profile.email,
+    email_verified: profile.emailVerified,
+    ...(profile.name !== null && { name: profile.name }),
+    ...(profile.groups.length > 0 && { 'cognito:groups': [...profile.groups] }),
+  };
 }
 
 function signIdToken(signer: LocalSigner, audience: string, person: Record<string, unknown>, iat: number): string {
