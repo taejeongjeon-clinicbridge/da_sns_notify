@@ -76,25 +76,33 @@
     return sw.auth.refreshOnce();
   }
 
+  // 처음 읽은 사람의 토큰으로만 보낸다. 기다리는 사이 다른 사람이 로그인했으면 보내지 않는다.
   async function sendWithLogin(req) {
     const sendAs = function (auth) { return raw(Object.assign({}, req, { token: auth.idToken })); };
 
     let auth = await readLogin();
-    if (auth && root.needsRefresh(auth, Date.now())) {
+    if (!auth) return failure('LOGIN_REQUIRED', 0);
+    const who = root.loginKey(auth);
+    const readSameLogin = async function () {
+      const latest = await readLogin();
+      return latest && root.loginKey(latest) === who ? latest : null;
+    };
+
+    if (root.needsRefresh(auth, Date.now())) {
       const early = await refresh();
       if (!early.ok) return failure(early.code, 0);
-      auth = await readLogin();
+      auth = await readSameLogin();
+      if (!auth) return failure('LOGIN_REQUIRED', 0);
     }
-    if (!auth) return failure('LOGIN_REQUIRED', 0);
     const first = await sendAs(auth);
     if (first.status !== 401) return first;
 
     const sent = auth.idToken;
-    auth = await readLogin();
+    auth = await readSameLogin();
     if (auth && auth.idToken === sent) { // 다르면 기다리는 사이 다른 호출이 이미 갱신한 것이다
       const renewed = await refresh();
       if (!renewed.ok) return failure(renewed.code, 401);
-      auth = await readLogin();
+      auth = await readSameLogin();
     }
     if (!auth) return failure('LOGIN_REQUIRED', 401);
     const second = await sendAs(auth);

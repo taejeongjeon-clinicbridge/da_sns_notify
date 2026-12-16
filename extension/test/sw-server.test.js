@@ -369,3 +369,66 @@ test('a second 401 or a failed refresh ends the call, and neither function ever 
   assert.deepEqual(await sv.raw(), down(0));
   assert.deepEqual(require('../sw/server.js'), {}, 'does nothing without MBX.sw');
 });
+
+// ---- 기다리는 사이 다른 사람이 로그인하면 보내지 않는다 ----
+const { fakeJwt } = require('./swenv.js');
+const A1 = { idToken: fakeJwt({ sub: 'A', n: 1 }), email: 'a@clinicbridge.co.kr' };
+const A2 = { idToken: fakeJwt({ sub: 'A', n: 2 }), email: 'a@clinicbridge.co.kr', refreshToken: 'R2' };
+const B = { idToken: fakeJwt({ sub: 'B' }), email: 'b@clinicbridge.co.kr', refreshToken: 'RB' };
+const post = { method: 'POST', path: '/api/x', body: { k: 1 } };
+const bearers = (env) => env.calls.map((c) => c.headers.Authorization);
+// 곧 만료되는 로그인 from 으로 시작하고, 갱신하는 동안 저장된 로그인이 to 로 바뀐다.
+async function refreshedInto(from, to) {
+  const { env, sv } = await start({ auth: IN(Object.assign({ expiresAt: Date.now() + 60000 }, from)) }, {
+    routes: { [P + '/api/x']: () => ({ status: 200, json: { a: 1 } }) }
+  });
+  return { env, sv, refreshed: refreshTo(env, to) };
+}
+
+test('nothing is sent when another person logged in during the refresh before sending', async () => {
+  const other = await refreshedInto(A1, B);
+  assert.deepEqual(await other.sv.request(post), loginRequired(0));
+  assert.deepEqual(bearers(other.env), []);
+  assert.equal(other.refreshed(), 1);
+  assert.equal(other.env.store().auth.email, 'b@clinicbridge.co.kr');
+
+  // 이메일이 같아도 sub 가 다르면 다른 사람이다
+  const sameEmail = await refreshedInto(A1, Object.assign({}, B, { email: A1.email }));
+  assert.deepEqual(await sameEmail.sv.request(post), loginRequired(0));
+  assert.deepEqual(bearers(sameEmail.env), []);
+
+  const same = await refreshedInto(A1, A2);
+  assert.deepEqual(await same.sv.request(post), { ok: true, status: 200, json: { a: 1 } });
+  assert.deepEqual(bearers(same.env), ['Bearer ' + A2.idToken]);
+  assert.equal(same.refreshed(), 1);
+});
+
+test('the request is not sent again after a 401 when another person has logged in', async () => {
+  // 401 을 기다리는 사이에 바뀌었다
+  const { env, sv } = await start({ auth: IN(A1) });
+  let n = 0;
+  let answer;
+  env.ctx.MBX.sw.auth = { refreshOnce: async () => { n++; return { ok: true }; } };
+  env.routes[P + '/api/x'] = (url, init) => (init.headers.Authorization === 'Bearer ' + A1.idToken ? new Promise((r) => { answer = r; }) : { status: 200, json: { a: 1 } });
+  const p = sv.request(post);
+  await env.settle();
+  await env.setLocal({ auth: IN(B) });
+  answer({ status: 401, json: { error: { code: 'TOKEN_EXPIRED' } } });
+  assert.deepEqual(await p, loginRequired(401));
+  assert.deepEqual(bearers(env), ['Bearer ' + A1.idToken]);
+  assert.equal(n, 0, 'no refresh');
+
+  // 401 뒤에 갱신하는 동안 바뀌었다
+  const later = await start({ auth: IN(A1) }, { routes: { [P + '/api/x']: () => ({ status: 401, json: { error: { code: 'TOKEN_EXPIRED' } } }) } });
+  const refreshed = refreshTo(later.env, B);
+  assert.deepEqual(await later.sv.request(post), loginRequired(401));
+  assert.deepEqual(bearers(later.env), ['Bearer ' + A1.idToken]);
+  assert.equal(refreshed(), 1);
+});
+
+test('people are told apart by email when the tokens cannot be read', async () => {
+  const { env, sv, refreshed } = await refreshedInto({ idToken: 'ID1' }, { idToken: 'ID2', email: 'b@clinicbridge.co.kr' });
+  assert.deepEqual(await sv.request(post), loginRequired(0));
+  assert.deepEqual(bearers(env), []);
+  assert.equal(refreshed(), 1);
+});

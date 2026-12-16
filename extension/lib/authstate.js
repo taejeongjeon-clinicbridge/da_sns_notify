@@ -39,6 +39,15 @@
     };
   }
 
+  // 같은 사람의 로그인인지 견주는 값이다. 던지지 않는다. 저장하거나 응답·로그에 넣지 않는다.
+  function loginKey(auth) {
+    try {
+      const { sub } = decodePayload(auth.idToken);
+      if (filled(sub)) return 'sub:' + sub;
+    } catch (e) { /* 읽을 수 없는 토큰은 이메일로 견준다 */ }
+    return 'email:' + (auth && filled(auth.email) ? auth.email : '');
+  }
+
   // 로그인과 갱신의 응답을 저장할 auth로 바꾼다. 갱신 토큰이 새로 오지 않으면 쓰던 것을 이어 쓴다.
   function applyTokens(auth, res, now) {
     if (!res || typeof res !== 'object' || !filled(res.idToken)) return null;
@@ -65,4 +74,5 @@
   root.needsRefresh = needsRefresh;
   root.applyTokens = applyTokens;
   root.claimsForDisplay = claimsForDisplay;
+  root.loginKey = loginKey;
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

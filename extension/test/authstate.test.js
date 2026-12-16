@@ -91,3 +91,13 @@ test('claimsForDisplay falls back to an empty counselor when the token cannot be
     assert.deepStrictEqual(A.claimsForDisplay(bad), { email: '', name: null, role: 'counselor' }, String(bad));
   }
 });
+
+test('loginKey is the sub of the token, or the email when the sub cannot be read', () => {
+  assert.equal(A.loginKey({ idToken: jwt({ sub: 'u-1', email: 'a@x' }), email: 'b@x' }), 'sub:u-1');
+  for (const idToken of ['ID1', jwt({ sub: '' }), jwt({ sub: 7 }), jwt(null), undefined]) {
+    assert.equal(A.loginKey({ idToken, email: 'a@x' }), 'email:a@x', String(idToken));
+  }
+  for (const auth of [{ idToken: 'ID1' }, { idToken: 'ID1', email: 7 }, {}, null, undefined]) {
+    assert.equal(A.loginKey(auth), 'email:', JSON.stringify(auth));
+  }
+});
