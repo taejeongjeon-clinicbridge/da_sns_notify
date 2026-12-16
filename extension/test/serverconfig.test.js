@@ -32,6 +32,8 @@ test('timeouts, the redirect path and the server paths', () => {
     authLogout: '/api/auth/extension/logout',
     me: '/api/me',
     health: '/api/health',
+    inboundBatch: '/api/inbound/batch',
+    inboundHeartbeat: '/api/inbound/heartbeat',
   });
 });
 

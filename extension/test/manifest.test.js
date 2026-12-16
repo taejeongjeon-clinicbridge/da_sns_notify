@@ -46,6 +46,6 @@ test('no key, oauth2 or extra permission; login files stay out of content script
   const found = /const SW_EXTRA_FILES = (\[[^\]]*\]);/.exec(fs.readFileSync(path.join(ext, 'background.js'), 'utf8'));
   assert.ok(found, 'SW_EXTRA_FILES line missing');
   const files = JSON.parse(found[1].replace(/'/g, '"'));
-  assert.deepEqual(files, ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js']);
+  assert.deepEqual(files, ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js', 'lib/inboundq.js', 'lib/unnamed.js', 'sw/inbound.js']);
   for (const f of files) assert.ok(fs.existsSync(path.join(ext, f)), f);
 });

@@ -22,5 +22,7 @@
     authLogout: '/api/auth/extension/logout',
     me: '/api/me',
     health: '/api/health',
+    inboundBatch: '/api/inbound/batch',
+    inboundHeartbeat: '/api/inbound/heartbeat',
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

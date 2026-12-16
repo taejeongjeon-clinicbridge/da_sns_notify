@@ -468,7 +468,11 @@ async function compareBadges(report) {
   const r = MBX.handleBadgeState(ws, report, Date.now(), targetOf(full));
   if (r.state === ws) return false;
   await saveState({ watcherState: r.state });
-  for (const ev of r.events) await onBadgeEvent(ev);
+  for (const ev of r.events) {
+    // 인입 기록이 실패해도 Slack 알림은 그대로 간다.
+    try { if (MBX.sw && MBX.sw.inbound) await MBX.sw.inbound.onBadge(ev, targetOf(full)); } catch (e) { console.debug('inbound badge failed'); }
+    await onBadgeEvent(ev);
+  }
   return true;
 }
 
@@ -500,6 +504,9 @@ handlers.LIST_CANDIDATE = async function (msg) {
   const full = await readFullSettings();
   if (!MBX.assetMatches(full, msg) || !MBX.validCandidateMsg(msg)) return { ok: false, code: 'REJECTED' };
   const at = (typeof msg.at === 'number' && Number.isFinite(msg.at)) ? msg.at : Date.now();
+  const seen = { assetId: targetOf(full), channel: msg.channel, sender: msg.sender, at: at };
+  // 인입 기록이 실패해도 Slack 알림은 그대로 간다.
+  try { if (MBX.sw && MBX.sw.inbound) await MBX.sw.inbound.onCandidate(seen); } catch (e) { console.debug('inbound candidate failed'); }
   await onListCandidate({ channel: msg.channel, sender: msg.sender, preview: msg.preview, time: msg.time, at: at });
   return { ok: true };
 };
@@ -950,7 +957,7 @@ releaseAndFlush();
 // ---- 서버 기능이 끼어드는 자리(구조 문서 7-5) ----
 // 아래 파일은 하나씩 따로 읽는다. 없거나 던지는 파일이 있어도 나머지 파일과 위의 Slack 경로는 그대로 돈다.
 MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] };
-const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js'];
+const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js', 'lib/inboundq.js', 'lib/unnamed.js', 'sw/inbound.js'];
 SW_EXTRA_FILES.forEach(function (f) {
   try { importScripts(f); } catch (e) { console.debug('extra script failed', f); }
 });

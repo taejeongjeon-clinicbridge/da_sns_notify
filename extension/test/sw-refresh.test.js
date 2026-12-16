@@ -308,7 +308,7 @@ test('the one-minute alarm refreshes only a login that is about to expire', asyn
   assert.equal(restarted.env.store().auth.idToken, TOK2);
 
   const noAuthState = await start({ auth: soon() }, routes(), { overrideFiles: { 'lib/authstate.js': null } });
-  assert.equal(noAuthState.sw.onTick.length, 1);
+  assert.equal(typeof noAuthState.sw.onTick[0], 'function');
   assert.equal(await within(noAuthState.sw.onTick[0](Date.now())), undefined, 'the hook swallows its own errors');
 });
 
