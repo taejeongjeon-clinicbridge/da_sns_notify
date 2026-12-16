@@ -310,6 +310,14 @@ describe('user cache', () => {
     expect((await users())[0]!.role).toBe('counselor');
   });
 
+  it('rejects a cached user as soon as the token says the email is not verified', async () => {
+    await identityFrom(bearer(idToken()), deps);
+    expect(deps.cache.get('sub-a', T0)).toBeDefined();
+
+    const unverified = identityFrom(bearer(idToken({ email_verified: false })), { ...deps, now: () => minutesAfter(1) });
+    await expectAppError(unverified, 'FORBIDDEN', 403);
+  });
+
   it.each([
     ['email', { email: 'new@clinicbridge.co.kr' }],
     ['name', { name: '박직원' }],

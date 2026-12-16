@@ -5,29 +5,29 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { identityFromToken } from '@/lib/auth/identity';
 import { challengeOf } from '@/lib/auth/oauth';
 import { EMPTY_SEGMENT, type RouteFn } from '@/server/http';
-import { useLocalAuthEnv } from '@/test/local-auth';
+import { setupLocalAuthEnv } from '@/test/local-auth';
 import { getTestDb } from '@/test/setup-db';
 
 // 구현은 그대로 두고 부른 인자만 엿본다.
 vi.mock('@/lib/auth/identity', { spy: true });
 
-const ORIGIN = 'http://localhost:3000'; // useLocalAuthEnv 의 APP_ORIGIN
-const R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'; // useLocalAuthEnv 의 EXT_REDIRECT_URIS
+const ORIGIN = 'http://localhost:3000'; // setupLocalAuthEnv 의 APP_ORIGIN
+const R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'; // setupLocalAuthEnv 의 EXT_REDIRECT_URIS
 const EMAIL = 'dev@clinicbridge.co.kr';
 const VERIFIER = 'v'.repeat(43);
 const STATE = 'st-0123456789_ABCDEF';
 
-// 이름만 use 로 시작하는 vitest 도우미다. React hook 이 아니다.
-// eslint-disable-next-line react-hooks/rules-of-hooks
-useLocalAuthEnv();
+setupLocalAuthEnv();
 let start: RouteFn;
 let token: RouteFn;
 let refresh: RouteFn;
+let logout: RouteFn;
 let me: RouteFn;
 beforeAll(async () => {
   ({ POST: start } = await import('./start/route'));
   ({ POST: token } = await import('./token/route'));
   ({ POST: refresh } = await import('./refresh/route'));
+  ({ POST: logout } = await import('./logout/route'));
   ({ GET: me } = await import('../../me/route'));
 });
 
@@ -127,5 +127,17 @@ describe('익스텐션 로그인 (로컬)', () => {
     expect(meRes.status).toBe(200);
     expect(await meRes.json()).toMatchObject({ user: { email: EMAIL } });
     expect(await userEmails()).toEqual([EMAIL]);
+  });
+
+  it('16. logout → 204, 빈 본문', async () => {
+    const { refreshToken } = (await (await logIn(EMAIL)).res.json()) as Tokens;
+    lines.length = 0;
+
+    const res = await postJson(logout, 'logout', { refreshToken });
+
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain(refreshToken);
   });
 });

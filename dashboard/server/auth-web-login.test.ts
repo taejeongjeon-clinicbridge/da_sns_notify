@@ -1,56 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { challengeOf, type FetchLike } from '@/lib/auth/oauth';
-import { LOCAL_EXT_CLIENT_ID, LOCAL_WEB_CLIENT_ID, type AppConfig, type AuthConfig } from '@/lib/config';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET as callbackRoute } from '@/app/api/auth/callback/route';
+import { GET as loginRoute } from '@/app/api/auth/login/route';
+import { challengeOf } from '@/lib/auth/oauth';
+import type { AuthConfig } from '@/lib/config';
 import { createLogger } from '@/lib/log';
+import { appConfig, C, COGNITO_DOMAIN, cookiesOf, fakeFetch, L, type FakeReply } from '@/test/web-auth-fakes';
 import { createWebAuth, DEFAULT_AFTER_LOGIN, safeNextPath, type WebAuthDeps } from './auth-web';
 import { appError } from './errors';
 import { createRouteKit, EMPTY_SEGMENT } from './http';
 
 const APP_ORIGIN = 'https://app.example.com';
-const COGNITO_DOMAIN = 'x.auth.ap-northeast-2.amazoncognito.com';
 const CALLBACK_URL = `${APP_ORIGIN}/api/auth/callback`;
-
-const L: AuthConfig = {
-  mode: 'local',
-  issuer: 'http://localhost:3000/local-issuer',
-  jwksUri: 'http://localhost:3000/local-issuer/.well-known/jwks.json',
-  webClientId: LOCAL_WEB_CLIENT_ID,
-  extClientId: LOCAL_EXT_CLIENT_ID,
-  cognito: null,
-  local: { jwksFile: '.dev/jwks.json', privateKeyFile: '.dev/private.pem' },
-};
-
-const C: AuthConfig = {
-  mode: 'cognito',
-  issuer: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345',
-  jwksUri: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345/.well-known/jwks.json',
-  webClientId: 'web123',
-  extClientId: 'ext456',
-  cognito: { region: 'ap-northeast-2', userPoolId: 'ap-northeast-2_AbCd12345', domain: COGNITO_DOMAIN },
-  local: null,
-};
-
-const appConfigOf = (appOrigin: string): AppConfig => ({
-  appOrigin,
-  allowedEmailDomain: 'clinicbridge.co.kr',
-  extRedirectUris: [],
-  extAuthRelay: false,
-});
-
-const TOKENS = { id_token: 'new.id.token', access_token: 'a', expires_in: 1800, refresh_token: 'new.refresh.token' };
-
-type Reply = { status: number; body: unknown } | { reject: unknown };
-
-/** 받은 주소와 폼 본문을 기록하고 정해 준 응답을 돌려준다. */
-function fakeFetch(reply: Reply = { status: 200, body: TOKENS }) {
-  const calls: { url: string; form: Record<string, string> }[] = [];
-  const impl: FetchLike = async (url, init) => {
-    calls.push({ url, form: Object.fromEntries(new URLSearchParams(init.body)) });
-    if ('reject' in reply) throw reply.reject;
-    return { status: reply.status, json: async () => reply.body };
-  };
-  return { impl, calls };
-}
 
 /** publicRoute 로 감싼 두 핸들러. 핸들러와 감싸개의 로그는 같은 lines 에 모인다. */
 function setup(cfg: AuthConfig, over: Partial<WebAuthDeps> = {}) {
@@ -59,7 +19,7 @@ function setup(cfg: AuthConfig, over: Partial<WebAuthDeps> = {}) {
   const checkIdentity = vi.fn<WebAuthDeps['checkIdentity']>(async () => {});
   const auth = createWebAuth({
     authConfig: () => cfg,
-    appConfig: () => appConfigOf(cfg.mode === 'local' ? 'http://localhost:3000' : APP_ORIGIN),
+    appConfig: () => appConfig(cfg.mode === 'local' ? 'http://localhost:3000' : APP_ORIGIN),
     checkIdentity,
     logger,
     ...over,
@@ -72,17 +32,6 @@ function setup(cfg: AuthConfig, over: Partial<WebAuthDeps> = {}) {
       EMPTY_SEGMENT,
     );
   return { login: call('login'), callback: call('callback'), checkIdentity, lines };
-}
-
-/** 응답의 Set-Cookie: 이름 → 값과 속성. */
-function cookiesOf(res: Response): Record<string, { value: string; attrs: string[] }> {
-  return Object.fromEntries(
-    res.headers.getSetCookie().map((line) => {
-      const [pair = '', ...attrs] = line.split('; ');
-      const eq = pair.indexOf('=');
-      return [pair.slice(0, eq), { value: pair.slice(eq + 1), attrs }];
-    }),
-  );
 }
 
 interface Flow {
@@ -405,7 +354,7 @@ describe('callback (Cognito)', () => {
     await expectFailure(await callback('?error=access_denied'), lines, 'denied');
   });
 
-  it.each<[string, Reply]>([
+  it.each<[string, FakeReply]>([
     ['400 invalid_grant', { status: 400, body: { error: 'invalid_grant' } }],
     ['500', { status: 500, body: {} }],
     ['id_token 이 없는 200', { status: 200, body: { expires_in: 1800 } }],
@@ -474,5 +423,52 @@ describe('callback (Cognito)', () => {
 
     expect(await redirectOf(res)).toBe(expected);
     expect(cookiesOf(res)).toHaveProperty('mbx_id');
+  });
+});
+
+// 경로 파일을 그대로 부른다: 설정은 환경 값에서, 로그는 console 로.
+describe('경로 파일 (기본 deps)', () => {
+  const lines: string[] = [];
+  beforeEach(() => {
+    lines.length = 0;
+    for (const method of ['log', 'warn', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation((line: string) => void lines.push(line));
+    }
+    vi.stubEnv('APP_ORIGIN', APP_ORIGIN);
+    vi.stubEnv('ALLOWED_EMAIL_DOMAIN', 'clinicbridge.co.kr');
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['login', loginRoute, '?next=/reservations'],
+    ['callback', callbackRoute, '?code=abc&state=s'],
+  ])('운영에서 AUTH_MODE=local 이면 %s 은 500, 쿠키 없음', async (name, GET, query) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('AUTH_MODE', 'local');
+    const cookie = `mbx_oauth=${encode({ state: 's', verifier: 'v', next: '/' })}`;
+
+    const res = await GET(new Request(`${APP_ORIGIN}/api/auth/${name}${query}`, { headers: { cookie } }), EMPTY_SEGMENT);
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: { code: 'INTERNAL', message: expect.any(String) } });
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(lines).toHaveLength(1);
+  });
+
+  it('callback 이 실패하면 기본 logger 로 이유 code 가 찍히고 쿼리의 값은 찍히지 않는다', async () => {
+    vi.stubEnv('AUTH_MODE', 'cognito');
+    vi.stubEnv('COGNITO_REGION', C.cognito!.region);
+    vi.stubEnv('COGNITO_USER_POOL_ID', C.cognito!.userPoolId);
+    vi.stubEnv('COGNITO_DOMAIN', C.cognito!.domain);
+    vi.stubEnv('COGNITO_WEB_CLIENT_ID', C.webClientId);
+    vi.stubEnv('COGNITO_EXT_CLIENT_ID', C.extClientId);
+    const query = '?error=access_denied&error_description=secret-text&code=the-code&state=the-state';
+
+    const res = await callbackRoute(new Request(`${APP_ORIGIN}/api/auth/callback${query}`), EMPTY_SEGMENT);
+
+    await expectFailure(res, lines, 'denied', ['access_denied', 'secret-text', 'the-code', 'the-state']);
   });
 });

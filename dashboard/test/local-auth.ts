@@ -1,5 +1,4 @@
-// 경로 시험의 로컬 인증. 시험 파일의 최상위에서 const env = useLocalAuthEnv() 로 부른다
-// (React hook 이 아니지만 lint 는 hook 으로 본다: 그 줄에 eslint-disable-next-line react-hooks/rules-of-hooks).
+// 경로 시험의 로컬 인증. 시험 파일의 최상위에서 const env = setupLocalAuthEnv() 로 부른다.
 // 환경 값은 beforeAll 에서 들어간다. 경로 모듈은 그 아래에 건 beforeAll 이나 시험 안에서 동적 import 한다.
 // 키는 파일마다 임시 폴더에 새로 만든다(.dev/ 를 쓰지 않는다). 토큰은 운영과 같은 검증기를 지난다.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,7 +23,7 @@ export interface LocalAuthEnv {
   tokensFor(p?: Partial<DevProfile> & { audience?: string; now?: Date }): LocalTokens;
 }
 
-export function useLocalAuthEnv(): LocalAuthEnv {
+export function setupLocalAuthEnv(): LocalAuthEnv {
   let dir: string | null = null;
   let signer: LocalSigner | null = null;
 
@@ -57,7 +56,7 @@ export function useLocalAuthEnv(): LocalAuthEnv {
 
   const env: LocalAuthEnv = {
     get signer() {
-      if (signer === null) throw new Error('useLocalAuthEnv: signer 는 beforeAll 이 돈 뒤에만 읽을 수 있습니다.');
+      if (signer === null) throw new Error('setupLocalAuthEnv: signer 는 beforeAll 이 돈 뒤에만 읽을 수 있습니다.');
       return signer;
     },
     tokensFor({ audience = LOCAL_WEB_CLIENT_ID, now = new Date(), ...profile } = {}) {

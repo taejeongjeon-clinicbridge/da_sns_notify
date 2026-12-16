@@ -1,14 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_SEGMENT, route, type RouteFn } from '@/server/http';
-import { useLocalAuthEnv } from '@/test/local-auth';
+import { setupLocalAuthEnv } from '@/test/local-auth';
 import { getTestDb } from '@/test/setup-db';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const API_URL = 'http://localhost:3000/api/me';
 
-// 이름만 use 로 시작하는 vitest 도우미다. React hook 이 아니다.
-// eslint-disable-next-line react-hooks/rules-of-hooks
-const env = useLocalAuthEnv();
+const env = setupLocalAuthEnv();
 let GET: RouteFn;
 beforeAll(async () => {
   ({ GET } = await import('./route'));
@@ -93,7 +91,7 @@ describe('GET /api/me', () => {
   });
 
   // 같은 사람을 시험마다 새로 만든다: users 는 시험마다 비워지므로 캐시가 남으면 행이 생기지 않는다.
-  it.each([1, 2])('useLocalAuthEnv 는 시험마다 신원 캐시를 비운다 (%i)', async () => {
+  it.each([1, 2])('setupLocalAuthEnv 는 시험마다 신원 캐시를 비운다 (%i)', async () => {
     const res = await bearer(env.tokensFor().idToken);
 
     const { user } = (await res.json()) as Me;

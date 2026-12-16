@@ -306,12 +306,15 @@ describe('token (Cognito)', () => {
 describe('token 의 checkIdentity', () => {
   const SECRET = { id_token: 'secret.id.token', expires_in: 3600, refresh_token: 'secret.refresh.token' };
 
-  it.each<[string, AuthConfig]>([
-    ['로컬', L],
-    ['Cognito', C],
-  ])('9. FORBIDDEN 이면 403 이고 토큰이 새지 않는다 (%s)', async (_mode, cfg) => {
+  it.each<[string, string, AuthConfig, unknown, number, string]>([
+    ['FORBIDDEN', '로컬', L, appError('FORBIDDEN'), 403, 'FORBIDDEN'],
+    ['FORBIDDEN', 'Cognito', C, appError('FORBIDDEN'), 403, 'FORBIDDEN'],
+    ['DB 오류', '로컬', L, new Error('connect ECONNREFUSED'), 500, 'INTERNAL'],
+    ['DB 오류', 'Cognito', C, new Error('connect ECONNREFUSED'), 500, 'INTERNAL'],
+    ['UNAUTHENTICATED', 'Cognito', C, appError('UNAUTHENTICATED'), 401, 'UNAUTHENTICATED'],
+  ])('9. %s 를 던지면 그 오류로 끝나고 토큰이 새지 않는다 (%s)', async (_what, _mode, cfg, thrown, status, code) => {
     const checkIdentity = vi.fn<ExtAuthDeps['checkIdentity']>(async () => {
-      throw appError('FORBIDDEN');
+      throw thrown;
     });
     const { fetchImpl } = fakeFetch({ status: 200, body: SECRET });
     const { token, lines } = setup(cfg, { deps: { checkIdentity, fetchImpl } });
@@ -319,7 +322,7 @@ describe('token 의 checkIdentity', () => {
     const res = await token(request('token', { ...CODE_BODY, code: await localCode() }));
 
     const text = await res.clone().text();
-    await expectError(res, 403, 'FORBIDDEN');
+    await expectError(res, status, code);
     const idToken = checkIdentity.mock.calls[0]![0];
     expect(idToken).not.toBe('');
     for (const secret of [idToken, SECRET.refresh_token]) expect(text).not.toContain(secret);

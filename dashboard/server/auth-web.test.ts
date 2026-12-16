@@ -2,49 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateDevKeyPair, type LocalSigner } from '@/lib/auth/dev-token';
 import type { FetchLike } from '@/lib/auth/oauth';
 import { createVerifier } from '@/lib/auth/verifier';
-import {
-  ConfigError,
-  LOCAL_EXT_CLIENT_ID,
-  LOCAL_WEB_CLIENT_ID,
-  type AppConfig,
-  type AuthConfig,
-} from '@/lib/config';
+import { ConfigError, type AuthConfig } from '@/lib/config';
 import { createLogger } from '@/lib/log';
+import { appConfig, C, COGNITO_DOMAIN, cookiesOf, fakeFetch, L, type FakeReply } from '@/test/web-auth-fakes';
 import { createWebAuth, webAuth, type WebAuth, type WebAuthDeps } from './auth-web';
 import { createRouteKit, EMPTY_SEGMENT } from './http';
 
 const ORIGIN = 'http://localhost:3000';
 const EMAIL = 'dev@clinicbridge.co.kr';
-const COGNITO_DOMAIN = 'x.auth.ap-northeast-2.amazoncognito.com';
-
-/** 로컬 설정. 키 파일은 읽지 않는다(서명자와 JWKS 를 시험이 넣는다). */
-const L: AuthConfig = {
-  mode: 'local',
-  issuer: 'http://localhost:3000/local-issuer',
-  jwksUri: 'http://localhost:3000/local-issuer/.well-known/jwks.json',
-  webClientId: LOCAL_WEB_CLIENT_ID,
-  extClientId: LOCAL_EXT_CLIENT_ID,
-  cognito: null,
-  local: { jwksFile: '.dev/jwks.json', privateKeyFile: '.dev/private.pem' },
-};
-
-/** 운영 설정. */
-const C: AuthConfig = {
-  mode: 'cognito',
-  issuer: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345',
-  jwksUri: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345/.well-known/jwks.json',
-  webClientId: 'web123',
-  extClientId: 'ext456',
-  cognito: { region: 'ap-northeast-2', userPoolId: 'ap-northeast-2_AbCd12345', domain: COGNITO_DOMAIN },
-  local: null,
-};
-
-const APP: AppConfig = {
-  appOrigin: ORIGIN,
-  allowedEmailDomain: 'clinicbridge.co.kr',
-  extRedirectUris: [],
-  extAuthRelay: false,
-};
 
 const signer: LocalSigner = { ...generateDevKeyPair(), issuer: L.issuer };
 const verify = createVerifier(L, { jwks: signer.jwks });
@@ -53,24 +18,11 @@ const verify = createVerifier(L, { jwks: signer.jwks });
 const NOW = new Date(Date.now() - 60_000);
 const NOW_SEC = Math.floor(NOW.getTime() / 1000);
 
-type Reply = { status: number; body?: unknown } | { reject: unknown };
-
-/** 받은 주소와 폼 본문을 기록하고 정해 준 응답을 돌려준다. */
-function fakeFetch(reply: Reply) {
-  const calls: { url: string; form: Record<string, string> }[] = [];
-  const impl: FetchLike = async (url, init) => {
-    calls.push({ url, form: Object.fromEntries(new URLSearchParams(init.body)) });
-    if ('reject' in reply) throw reply.reject;
-    return { status: reply.status, json: async () => reply.body };
-  };
-  return { impl, calls };
-}
-
 /** 경로 파일처럼 publicRoute 로 감싼 세 핸들러, 엿볼 수 있는 deps, 모은 로그 줄. */
 function setup(cfg: AuthConfig, over: Partial<WebAuthDeps> = {}) {
   const deps = {
     authConfig: vi.fn(() => cfg),
-    appConfig: vi.fn(() => APP),
+    appConfig: vi.fn(() => appConfig(ORIGIN)),
     localEnabled: vi.fn(() => true),
     localSigner: vi.fn(() => signer),
     now: () => NOW,
@@ -102,17 +54,6 @@ function post(path: string, { body, cookie, origin = ORIGIN }: PostInit = {}): R
 const loginRequest = (body: unknown): Request => post('/api/dev/login', { body: JSON.stringify(body) });
 const refreshRequest = (init?: PostInit): Request => post('/api/auth/refresh', init);
 const logoutRequest = (init?: PostInit): Request => post('/api/auth/logout', init);
-
-/** 응답의 Set-Cookie: 이름 → 값과 속성. */
-function cookiesOf(res: Response): Record<string, { value: string; attrs: string[] }> {
-  return Object.fromEntries(
-    res.headers.getSetCookie().map((line) => {
-      const [pair = '', ...attrs] = line.split('; ');
-      const eq = pair.indexOf('=');
-      return [pair.slice(0, eq), { value: pair.slice(eq + 1), attrs }];
-    }),
-  );
-}
 
 const CLEARED = {
   mbx_id: { value: '', attrs: expect.arrayContaining(['Path=/', 'Max-Age=0']) },
@@ -350,7 +291,7 @@ describe('refresh (Cognito)', () => {
     expect(cookiesOf(res)).toEqual(CLEARED);
   });
 
-  it.each<[string, Reply]>([
+  it.each<[string, FakeReply]>([
     ['500', { status: 500, body: {} }],
     ['네트워크 오류', { reject: new TypeError('fetch failed') }],
   ])('12. Cognito 가 %s → 500 INTERNAL, 쿠키를 지우지 않는다', async (_name, reply) => {
@@ -372,7 +313,7 @@ describe('refresh (Cognito)', () => {
 });
 
 describe('logout (Cognito)', () => {
-  it.each<[string, Reply]>([
+  it.each<[string, FakeReply]>([
     ['200', { status: 200 }],
     ['400', { status: 400, body: { error: 'invalid_request' } }],
     ['reject', { reject: new TypeError('fetch failed') }],

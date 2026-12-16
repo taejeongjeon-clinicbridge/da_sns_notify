@@ -1,33 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { devSubOf } from '@/lib/auth/dev-token';
 import type { FetchLike } from '@/lib/auth/oauth';
-import type { AuthConfig } from '@/lib/config';
 import { createLogger } from '@/lib/log';
-import { useLocalAuthEnv } from '@/test/local-auth';
+import { setupLocalAuthEnv } from '@/test/local-auth';
 import { getTestDb } from '@/test/setup-db';
+import { C } from '@/test/web-auth-fakes';
 import { createWebAuth } from './auth-web';
 import { createRouteKit, EMPTY_SEGMENT } from './http';
 
-const ORIGIN = 'http://localhost:3000'; // useLocalAuthEnv 의 APP_ORIGIN
+const ORIGIN = 'http://localhost:3000'; // setupLocalAuthEnv 의 APP_ORIGIN
 
-/** 로그인 흐름만 이 설정으로 돈다. 받은 토큰의 검증은 환경의 로컬 발급자로 한다. */
-const COGNITO: AuthConfig = {
-  mode: 'cognito',
-  issuer: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345',
-  jwksUri: 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_AbCd12345/.well-known/jwks.json',
-  webClientId: 'web123',
-  extClientId: 'ext456',
-  cognito: {
-    region: 'ap-northeast-2',
-    userPoolId: 'ap-northeast-2_AbCd12345',
-    domain: 'x.auth.ap-northeast-2.amazoncognito.com',
-  },
-  local: null,
-};
-
-// 이름만 use 로 시작하는 vitest 도우미다. React hook 이 아니다.
-// eslint-disable-next-line react-hooks/rules-of-hooks
-const env = useLocalAuthEnv();
+const env = setupLocalAuthEnv();
 
 /** login 부터 callback 까지 돈다. 코드 교환은 idToken 을 돌려준다. checkIdentity 는 넣지 않는다(기본값을 본다). */
 async function logIn(idToken: string) {
@@ -37,7 +20,8 @@ async function logIn(idToken: string) {
     status: 200,
     json: async () => ({ id_token: idToken, expires_in: 3600, refresh_token: 'cognito.refresh.token' }),
   });
-  const { login, callback } = createWebAuth({ authConfig: () => COGNITO, fetchImpl, logger });
+  // 로그인 흐름만 Cognito 설정으로 돈다. 받은 토큰의 검증은 환경의 로컬 발급자로 한다.
+  const { login, callback } = createWebAuth({ authConfig: () => C, fetchImpl, logger });
   const { publicRoute } = createRouteKit({ logger });
 
   const started = await publicRoute(login)(new Request(`${ORIGIN}/api/auth/login?next=/reservations`), EMPTY_SEGMENT);
