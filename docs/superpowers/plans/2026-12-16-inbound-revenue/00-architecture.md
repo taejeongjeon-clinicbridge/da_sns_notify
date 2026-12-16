@@ -13,13 +13,14 @@
 | 절 | 고친 것 |
 | --- | --- |
 | 1 | 1-2의 zod 4·Tailwind 3과 아직 없는 패키지, 1-3의 DB 띄우는 법·`lint`·`typecheck`·완료 기준 |
-| 2 | 배치에 `server/reply.ts`, `auth-web.ts`, `auth-ext.ts`, `lib/auth/dev-token.ts`, `lib/client/session.ts`, 시험 도우미. `ctx`에서 `parser`를 뺌(4.7이 더한다). `route.ts`가 가져오는 것 |
+| 2 | 배치에 `server/reply.ts`, `auth-web.ts`, `auth-ext.ts`, `lib/auth/dev-token.ts`, `lib/client/session.ts`, 시험 도우미. `ctx`에서 `parser`를 뺌. `route.ts`가 가져오는 것 |
 | 3 | `sum(bigint)`·`avg`·`extract`는 글자로 오므로 SQL에서 형을 바꿈, `jsonb`에 넣는 배열은 `JSON.stringify`, 접속 제한 5초 |
 | 4 | 4-1: 서명 키를 못 받으면 500, 도메인은 정확히 같아야 함, `prompt=select_account`와 로그아웃의 뜻, `refreshOnce()`의 10초 막기, page는 데이터를 그리지 않음, 경계 시험 ①~⑦, 갱신 토큰 회전은 끈 채로. 4-2: 실제 함수 이름과 버리는 토큰의 폐기. 4-3: 운영 빌드면 닫힘, 로컬 토큰 경로 다섯의 404·500, `check:prod`의 C0~C3 |
 | 5 | 공통에 `route()`의 입력 규칙, `created()`·`noContent()`·`rateLimited()`, `fields`의 글과 키, "일을 한 뒤 401을 던지지 않는다". 5-1 표에 `/api/dev/login`과 로컬용 extension/start, 콜백의 네 가지 이유. 5-2에 DB 접속 장애 때의 `retry` |
 | 6 | `namedCells`의 시를 `::int`로 바꾼다는 것 하나 |
 | 7 | 이미 만든 파일의 실제 이름·서명(7-1 `swenv.js`, 7-2, 7-3 기본값). 7-2에 "서버 호출" 계약. 7-4에 `LOGIN_FAILED`·`BAD_PATH`와 `lastFailCode`의 조건. 7-5의 다섯 곳은 `siteOrigins()`, 배지는 `background.js`가 그림, 끝난 이음매와 남은 이음매(③④는 계정을 함께 넘김), 서버 칩의 다섯 상태. 7-6은 `sw.slackReady`·`sw.liveInboxPaths`를 쓰고, 날짜를 못 읽은 이름과 401의 처리를 더함 |
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
+| 4단계 서버 계획(`04-1`) | 2장의 `lib/ai/index.ts`·가짜 폼·시험 도우미와 `Ctx`(`parser`를 더하지 않는다), 3장의 트랜잭션 규칙, 5장의 503·500, 5-3의 만들기·상태·상세·`parse`, 6장의 `amount`·`booking`·`reservation-patch`·`reservation-status`·`parse-post`, 7-4의 `RESV_CREATE`, 8장 4.1·4.2·4.4·4.6~4.8·6.2 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
 | 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 구현 전 점검에서: 5-2의 23 계열은 `retry`, 7-3의 기록은 이름 수가 아니라 `names`, 7-6의 `seen`과 시계 차이·비우기·500건 넘는 건수, Q21의 느린 PC, 배포 순서, 7.5의 도움말. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
 | 2단계 전체 검토와 실제 Chrome 확인(2026-12-17)에 맞춰 | 4-1: 토큰의 유효 시간. 4-2: 로그인 창을 열기 전의 `/api/health` 확인, 창이 뜬 뒤의 한계, Chrome에서 확인된 것. 7-2: `health` 경로, `redirect: 'error'`. 7-4: `AUTH_LOGIN`의 `SERVER_DOWN`. 7-5: 만료 화면의 [로그아웃], 만료와 Slack 오류가 겹친 풍선말, 못 읽었을 때의 6단계 글. 8장 2.7의 확인 목록 |
@@ -103,9 +104,9 @@ dashboard/
     types.ts          # 표의 TypeScript 타입(손으로 적는다, 3장과 같아야 함)
     repos/            # 표별 쿼리 함수(inbound.ts, reservations.ts, price-items.ts, analytics.ts, users.ts)
   domain/             # 순수 함수. import 는 zod 와 domain/ 안쪽만. Date.now() 금지(now 는 인자)
-    schemas/          # 5장 요청·응답의 zod 스키마(inbound.ts, reservation.ts, price.ts, analytics.ts). 타입은 z.infer 로 낸다
+    schemas/          # 5장 요청·응답의 zod 스키마(inbound.ts, reservation.ts, price.ts, analytics.ts, 함께 쓰는 날짜·시각은 date.ts). 타입은 z.infer 로 낸다
   server/
-    handlers/         # (ctx, input) => output. ctx = { identity, db, now }(parser 는 4.7 이 더한다). HTTP 를 모른다
+    handlers/         # (ctx, input) => output. ctx = { identity, db, now }. HTTP 를 모른다
     http.ts           # route(minRole, schema, handler): 인증·검증·오류 변환·로그. publicRoute(fn): 신원 확인 없이 오류 변환·로그만(5장의 예외 경로. ctx 를 주지 않는다)
     reply.ts          # 200 이 아닌 성공: created(body) 201, noContent() 204
     errors.ts         # AppError, appError(code, message?, fields?), rateLimited(초)
@@ -115,7 +116,7 @@ dashboard/
   lib/
     config.ts         # 환경 값 읽기와 닫힌 실패(4-3)
     auth/             # verifier.ts, identity.ts, cookies.ts(쿠키 이름·속성 한 곳), oauth.ts(Cognito 주소·토큰 교환), dev-token.ts(로컬 토큰을 만드는 유일한 모듈)
-    ai/               # form-parser.ts(인터페이스), fake.ts, anthropic.ts, prompt.ts
+    ai/               # form-parser.ts(인터페이스와 시간 한도), fake.ts, anthropic.ts(요청·대체 모델), prompt.ts, index.ts(설정에 맞는 파서)
     client/session.ts # 브라우저의 갱신(refreshOnce)과 /api/auth/** 요청
     client/api.ts     # 브라우저 쪽 API 호출 한 곳(401 뒤 갱신·재시도, 4-1). 3.7 이 만든다
     log.ts            # 허용 목록 방식 로그(키 이름이나 값의 모양이 목록에 없으면 버린다, 4-3)
@@ -127,7 +128,7 @@ dashboard/
   components/ui/      # shadcn
   components/         # 화면 조각
   scripts/            # migrate.ts, dev-keys.ts, check-prod.mjs, ai-fixtures.ts
-  test/               # setup-db.ts(getTestDb), db-guard.ts, local-auth.ts(로컬 키로 로그인한 요청), web-auth-fakes.ts, 가짜 폼 묶음(fixtures/forms/*.txt, 4.7)
+  test/               # setup-db.ts(getTestDb), db-guard.ts, local-auth.ts(로컬 키로 로그인한 요청), web-auth-fakes.ts, db-race.ts(겹침·끊김을 만든다, 4.3), reservation-sample.ts, fixtures/forms.ts(가짜 폼 열 가지와 바른 답, 4.6)
 ```
 
 - `route.ts` 한 줄의 모양: `export const GET = route('counselor', null, meHandler);`(`app/api/me/route.ts`). 감싸개는 `@/server/http`에서, 핸들러는 `@/server/handlers/…`에서 가져온다.
@@ -266,6 +267,7 @@ create unique index price_items_name_month on price_items (name, coalesce(event_
 
 - 인입과 예약은 잇지 않는다(기획서 §9-1).
 - 예약 삭제(관리자)는 행을 실제로 지운다. 같은 트랜잭션에서 그 예약의 변경 기록을 지우고 `deleted` 기록 한 줄(값 없음)만 남긴다 **[잠정, 9장 Q6]**.
+- **트랜잭션**(예약의 만들기·고치기·지우기, AI 호출 자리 적기): 핸들러가 열고 저장소 함수는 받은 `trx`로만 질의한다. 첫 문이 잠금이고(`for update`, 만들기는 `insert … on conflict`), 안에서는 DB 호출과 `domain/`의 순수 함수만 부른다(AI·`fetch`·`ctx.db` 금지). 가운데서 끊기면 모두 되돌려지지만 처음 오류의 `code`가 가려지므로 안에서 난 SQLSTATE로 원인을 가르지 않는다. 커밋의 답만 잃으면 저장되고도 실패로 보인다: 만들기는 같은 `id`, 고치기는 "바뀐 것이 없으면 쓰지 않는다"로 다시 보내도 같다.
 - `visit_date`는 상태가 `reviewing`·`confirmed`인 동안 `kstDateOf(confirmed_at)`를 따라간다(기획서 §7-3).
 - **희망 일시**(순위마다 `date`, `at`, `raw` 세 값): 날짜와 시각을 다 읽었으면 `at` = 그 KST 시각, `date = kstDateOf(at)`. 날짜만 읽었으면 `date`만 넣고 `at`은 null. 못 읽었으면 둘 다 null이고 `raw`만 남는다. 저장할 때(만들기·`PATCH`) 서버는 `at`이 있으면 `date`를 `kstDateOf(at)`로 덮어쓴다. 예약일·응대 지연·이벤트 달은 `preferred1_date`만 본다. 시각은 `at`이 있을 때만 보이고 쓴다(자정으로 채워 넣지 않는다). 기획서 §6-2의 "못 읽으면 원문"을 날짜만 읽힌 경우에 한해 넓힌 것이다(9장 Q17).
 
@@ -361,8 +363,8 @@ interface Identity { userId: string; sub: string; email: string; name: string | 
 | 409 | `DUPLICATE` | 가격표의 같은 이름·적용 월 |
 | 422 | `CONFIRM_NEEDS_DATETIME`, `CONFIRM_NEEDS_NEW_DATETIME`, `VISIT_NEEDS_DATE`, `ITEMS_LOCKED_CANCELLED`, `CHANNEL_REQUIRED` | 규칙 위반 |
 | 429 | `RATE_LIMITED` | `Retry-After` 초 |
-| 503 | `AI_UNAVAILABLE` | AI 호출 실패 |
-| 500 | `INTERNAL` | 예상 못 한 오류, 설정 오류, 서명 키(JWKS)를 받지 못함(4-1) |
+| 503 | `AI_UNAVAILABLE` | AI 호출 실패, AI 설정이 없거나 틀림(까닭은 로그의 code로만) |
+| 500 | `INTERNAL` | 예상 못 한 오류, 설정 오류(AI 설정은 503), 서명 키(JWKS)를 받지 못함(4-1) |
 
 권한: **C** = 상담사 이상(로그인한 직원 전부), **A** = 관리자.
 
@@ -453,14 +455,14 @@ type ReservationAdminSummary = {                                 // 기간·기�
 
 | 경로 | 권한 | 요청 → 응답 · 규칙 |
 | --- | --- | --- |
-| `POST /api/reservations/parse` | C | `{ text(1~20000자), source }` → `{ fields: ReservationFields, flags: { [field]: string }, formLike: boolean, freeText: boolean, itemsDraft: Item[] }`. `flags`의 키는 `name, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred1~3, referral`. `itemsDraft`는 5단계 전에는 `[]`. 제한: 사용자당 60초에 20회, 24시간에 300회(`ai_parse_calls`로 센다) → 429. 글은 저장도 기록도 하지 않는다. 시간: 서버의 AI 호출은 대체 모델까지 합쳐 20초(`AI_TOTAL_TIMEOUT_MS = 20000`) 안에 끝내고 넘으면 503 `AI_UNAVAILABLE`. 익스텐션은 이 경로만 25초를 기다린다(7-2). 서버 값이 항상 더 짧아야 한다 |
+| `POST /api/reservations/parse` | C | `{ text(1~20000자), source }` → `{ fields: ReservationFields, flags: { [field]: string }, formLike: boolean, freeText: boolean, itemsDraft: Item[] }`. `flags`의 키는 `name, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred1~3, referral`. `itemsDraft`는 5단계 전에는 `[]`. 제한: 사용자당 60초에 20회, 24시간에 300회(`ai_parse_calls`로 센다. 그 사람의 `users` 행을 잠그고 AI를 부르기 **전에** 한 줄을 적으며, 실패한 호출도 센다) → 429. 글은 저장도 기록도 하지 않는다. 시간: 서버의 AI 호출은 대체 모델까지 합쳐 20초(`AI_TOTAL_TIMEOUT_MS = 20000`) 안에 끝내고 넘으면 503 `AI_UNAVAILABLE`. 익스텐션은 이 경로만 25초를 기다린다(7-2). 서버 값이 항상 더 짧아야 한다 |
 | `GET /api/reservations/by-thread?assetId&threadId` | C | → `{ reservations: Reservation[] }`(등록 최신순). 조회는 `repos/reservations.ts`의 `findByThread(assetId, threadId)` **한 함수**만 한다(0단계 결과로 바뀔 수 있음. 이름·전화번호로 찾게 되면 그 경로는 POST 본문으로 받는다) |
-| `POST /api/reservations` | C | `ReservationFields & { id, source, channel, assetId?, threadId?, threadCustomerName?, rawText, items, confirmedAt?, memo? }` → 201 `{ reservation }`. `id`는 클라이언트가 만든 uuid이고, 같은 `id`의 예약이 이미 있으면 새로 만들지 않고 그 예약을 200으로 돌려준다(시간 초과 뒤 [저장]을 다시 눌러도 한 건). 항상 `reviewing`. `source !== 'web'`이면 `assetId`·`threadId` 필수. 채널이 없으면 422 `CHANNEL_REQUIRED`. `confirmedAt`을 주면 `visitDate`도 채운다 |
+| `POST /api/reservations` | C | `ReservationFields & { id, source, channel, assetId?, threadId?, threadCustomerName?, rawText, items, confirmedAt?, memo? }` → 201 `{ reservation }`. `id`는 클라이언트가 만든 uuid이고, 같은 `id`의 예약이 이미 있으면 새로 만들지 않고 처음 저장된 그 예약을 200으로 돌려준다(시간 초과 뒤 [저장]을 다시 눌러도 한 건. 이번에 보낸 값은 쓰지 않으므로 화면은 200과 201을 갈라 알린다, 7-4). 항상 `reviewing`. `source !== 'web'`이면 `assetId`·`threadId` 필수, `web`이면 둘 다 없어야 한다. 등록 경로와 로그인한 길이 다르거나(`web`인데 bearer, `inbox_*`인데 쿠키) 생년월일이 오늘보다 뒤면 400(생년월일은 `PATCH`도). 채널이 없으면 422 `CHANNEL_REQUIRED`. `confirmedAt`을 주면 `visitDate`도 채운다 |
 | `POST /api/reservations/list` | C | 본문 `{ from, to, basis: 'booking' \| 'registered', channel: 'all' \| …, tab: 'all' \| 'reviewing' \| 'confirmed' \| 'visited' \| 'cancelled' \| 'no_amount' \| 'late', q?, page?, focusId? }` → `{ rows: Reservation[], total, page, pageSize: 20, tabCounts: { [tab]: number }, focus: { found: boolean, registeredDate: string \| null } \| null }`. 검색어 `q`(이름·전화번호)가 있어 GET이 아니다. `q`가 있으면 기간·기준을 무시한다. `late`는 기간을 무시한다(기획서 §7-3). **순서**: 기준 날짜(`basis`가 `booking`이면 `bookingDate`, 아니면 `registeredDate`) 내림차순, 날짜가 없는 것은 맨 뒤, 같으면 `registeredAt` 내림차순, 그래도 같으면 `id` 내림차순. `late` 탭은 `registeredAt` 오름차순, 같으면 `id` 오름차순. **`focusId`**: 그 예약이 지금 조건의 결과에 있으면 그 예약이 든 쪽을 돌려주고 `focus.found = true`. 없으면 1쪽과 `focus = { found: false, registeredDate: 그 예약의 등록일(예약 자체가 없으면 null) }`을 돌려주고, 화면이 기준을 등록일로, 기간을 그 등록일~오늘로 바꿔 다시 부른다. `focusId`를 안 주면 `focus`는 null |
 | `GET /api/reservations/summary?from&to&basis&channel` | C | → `ReservationAdminSummary`(6장) |
-| `GET /api/reservations/:id` | C | → `{ reservation, audit: { at, actorName, actorKind, origin, action, changes }[] }` |
-| `PATCH /api/reservations/:id` | C | `Partial<ReservationFields & { channel, confirmedAt, visitDate, cancelReason, memo }>` → `{ reservation }`. `status`는 받지 않는다. `confirmedAt` 변경은 `confirmed_at_changed`로 기록한다. **상태별 규칙**(DB의 check에 걸려 500이 나지 않게 핸들러가 먼저 막는다): `confirmed`에서 `confirmedAt: null` → 422 `CONFIRM_NEEDS_DATETIME`. `visited`에서 `visitDate: null` → 422 `VISIT_NEEDS_DATE`. `cancelled`가 아닌데 null이 아닌 `cancelReason` → 400 `VALIDATION`. `reviewing`·`confirmed`에서는 본문의 `visitDate`를 무시하고 `visitDate = confirmedAt ? kstDateOf(confirmedAt) : null`로 맞춘다. `visited`·`cancelled`에서는 `confirmedAt`을 바꿔도 `visitDate`가 따라가지 않고, 본문의 `visitDate`를 그대로 쓴다. 바꾼 뒤 `shouldAutoVisit`가 참이면(확정 예약의 일시를 지난 날짜로 고침) 같은 요청에서 방문완료(자동)가 된다 |
-| `POST /api/reservations/:id/status` | C | `{ to, confirmedAt?, visitDate?, cancelReason? }` → `{ reservation }`. 규칙은 6장 `applyStatusChange` |
+| `GET /api/reservations/:id` | C | → `{ reservation, audit: { at, actorName, actorKind, origin, action, changes }[] }`. `audit`은 쓴 순서(`id`)대로, 오래된 것부터 |
+| `PATCH /api/reservations/:id` | C | `Partial<ReservationFields & { channel, confirmedAt, visitDate, cancelReason, memo }>` → `{ reservation }`. `status`는 받지 않는다. `confirmedAt` 변경은 `confirmed_at_changed`로 기록한다. **상태별 규칙**(DB의 check에 걸려 500이 나지 않게 핸들러가 먼저 막는다): `confirmed`에서 `confirmedAt: null` → 422 `CONFIRM_NEEDS_DATETIME`. `visited`에서 `visitDate: null` → 422 `VISIT_NEEDS_DATE`. `cancelled`가 아닌데 null이 아닌 `cancelReason` → 400 `VALIDATION`. `reviewing`·`confirmed`에서는 본문의 `visitDate`를 무시하고 `visitDate = confirmedAt ? kstDateOf(confirmedAt) : null`로 맞춘다. `visited`·`cancelled`에서는 `confirmedAt`을 바꿔도 `visitDate`가 따라가지 않고, 본문의 `visitDate`를 그대로 쓴다. 바꾼 뒤 `shouldAutoVisit`가 참이면(확정 예약의 일시를 지난 날짜로 고침) 같은 요청에서 방문완료(자동)가 된다. 고치는 세 경로(`PATCH`, `status`, `items`) 모두 행을 잠그고 읽은 뒤 규칙을 계산하고, 바뀐 것이 없으면 행도 기록도 쓰지 않는다 |
+| `POST /api/reservations/:id/status` | C | `{ to, confirmedAt?, visitDate?, cancelReason? }` → `{ reservation }`. 그 상태에 쓰지 않는 열쇠는 400(`confirmedAt`은 `confirmed`, `visitDate`는 `visited`, `cancelReason`은 `cancelled`에서만). 규칙은 6장 `applyStatusChange` |
 | `PUT /api/reservations/:id/items` | C | `{ items: Item[] }` → `{ reservation }`. 서버가 `amount`를 다시 계산한다. 취소 상태면 422 `ITEMS_LOCKED_CANCELLED` |
 | `DELETE /api/reservations/:id` | A | → 204. 상담사는 403. 삭제 기록은 3장 |
 | `POST /api/jobs/auto-visit` | 헤더 `x-job-secret` | → `{ changed: number }`. `JOB_SECRET`이 비었거나 다르면 401(비교는 `crypto.timingSafeEqual`). 여러 번 불러도 같다 |
@@ -505,15 +507,16 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `period.ts` | `resolvePeriod(preset, today, opts): { from, to }` · `monthWeekOf(date): { year, month, week, start, end }` · `monthWeeksAround(today, n): MonthWeek[]` · `previousPeriod(preset, range): { from, to }` · `bucketsOf(range, unit): { key, from, to, partial }[]` | 주는 월~일, 목요일이 든 달의 주(§8-1). 예: 2026-11-30~12-06 = 12월 1주, 2026-12-28~2027-01-03 = 12월 5주. 앞 기간: 주차는 7일 전, 이번 달은 지난달 같은 날짜, 그 밖은 바로 앞 같은 길이 |
 | `inbound.ts` | `normalizeName(s): string` · `resolveDetectedAt(detectedAt: Date, now: Date): { at: Date } \| { reject: 'TOO_OLD' }` · `namedKey(item): { kstDate, assetId, channel, name }` · `inboundDays(cells: InboundCell[], unnamed: UnnamedDay[], minutesByDay, range): InboundDay[]` | 하루·계정·채널·이름으로 1건(§5-1). 이름은 trim만. 시각은 5-2의 시각 규칙. `InboundCell = { date, hour, channel, count }`, `UnnamedDay = { date, channel, count }` |
 | `detection.ts` | `coveredMinutesByDay(beats: Date[], range, gapMin = 15): Map<string, number>` · `lowDetectionDays(map, thresholdMin = 240): string[]` | 신호가 15분 넘게 비면 중단, 4시간 미만인 날 표시(§5-4). 채널별 감지 시간은 이번에 내지 않는다(`ig_open`·`wa_open`은 저장만 한다) |
-| `amount.ts` | `validateItems(items): Item[]`(수량 ≥ 1 정수, 단가 음수 허용) · `amountOf(items): number \| null` · `addItem(items, item): Item[]`(같은 시술이면 수량 +1) | §7-2, §7-4 |
-| `reservation-status.ts` | `applyStatusChange(r, req: { to, confirmedAt?, visitDate?, cancelReason?, origin }, today): { patch, audit: AuditEntry[] } \| { error }` · `shouldAutoVisit(r, today): boolean` · `autoVisitPatch(r): { patch, audit: AuditEntry[] }` | 아래. `origin`은 핸들러가 `identity.via`로 정해 넘긴다(5-3) |
-| `booking.ts` | `bookingDateOf(r): string \| null` · `isLate(r, today): boolean` · `hasNoAmount(r): boolean` | 예약일: 방문완료는 방문일, 확정 일시가 있으면 그 날짜, 없으면 희망 1순위의 `date`, 둘 다 없으면 null. 응대 지연: 검토중이고 등록 3일 이상이거나 희망 1순위의 `date`가 오늘보다 앞(§7-3). 시각 없이 날짜만 읽힌 희망 일시도 여기에 든다. 6단계 계획에서 웹 목업의 같은 함수와 대조한다 |
+| `amount.ts` | `amountOf(items): number \| null` · `addItem(items, item): Item[]`(같은 시술이면 수량 +1. 쓰는 화면이 생기는 5단계가 더한다) | §7-2, §7-4. 줄의 검사(수량 1 이상의 정수, 음수 단가 허용)는 `schemas/reservation.ts`의 `itemSchema`가 한다 |
+| `reservation-status.ts` | `applyStatusChange(r, req: { to, confirmedAt?, visitDate?, cancelReason?, origin }, today): { patch, audit: AuditEntry[] } \| { error }` · `shouldAutoVisit(r, today): boolean` · `autoVisitPatch(r): { patch, audit: AuditEntry[] }` · `withAutoVisit(after, audit, today)`(바꾼 뒤 지난 날의 확정이면 방문완료를 이어 붙인다) · `dateOfInstant(iso \| null): string \| null` | 아래. `origin`은 핸들러가 `identity.via`로 정해 넘긴다(5-3) |
+| `reservation-patch.ts` | `applyPatch(r, input, origin, today): { patch, audit: AuditEntry[] } \| { error }` | 5-3의 `PATCH` 상태별 규칙. 바뀐 항목만 남긴다 |
+| `booking.ts` | `bookingDateOf(r): string \| null` · `isLate(r, today): boolean` · `hasNoAmount(r): boolean` | `bookingDateOf`는 4.1, 나머지 둘은 6.2가 만든다. 예약일: 방문완료는 방문일, 확정 일시가 있으면 그 날짜, 없으면 희망 1순위의 `date`, 둘 다 없으면 null. 응대 지연: 검토중이고 등록 3일 이상이거나 희망 1순위의 `date`가 오늘보다 앞(§7-3). 시각 없이 날짜만 읽힌 희망 일시도 여기에 든다. 6단계 계획에서 웹 목업의 같은 함수와 대조한다 |
 | `reservation-admin.ts` | `summarize(rows: AdminRow[], filter: { from, to, basis, channel }, today): ReservationAdminSummary` · `listPage(rows: AdminRow[], query, today, size = 20): { ids: string[], total, page, tabCounts, focus }`(`query`는 5-3 `list`의 본문) | 매출 = 확정 + 방문완료 금액 합, 객단가 = 매출 ÷ 금액 있는 확정·방문완료, 금액 미입력, 검토중 건수·금액, 기간 밖 검토중, 예약일 없는 예약, 현황 막대(방문완료·확정·검토중·취소·노쇼), 노쇼율 = 노쇼 ÷ (방문완료 + 노쇼), 취소율(§7-3, §8-2). 거르기·순서·쪽·`focus`는 5-3의 `list` 규칙 그대로이고 탭 판정은 `booking.ts`의 함수를 쓴다 |
 | `price-match.ts` | `matchItems(concerns, prices: PriceItem[], bookingMonth): Item[]` · `bookingMonthOf(r, today): string`(= `(bookingDateOf(r) ?? today)`의 달) | 시술명이나 찾는 말이 글에 들어 있으면 넣는다(대소문자 무시). 같은 이름에 그 달 이벤트 행이 있으면 이벤트 가격만, 없으면 공통, 공통도 없으면 넣지 않는다. 이벤트 행의 찾는 말이 비면 공통 행의 것으로 찾는다(§7-4) |
 | `price-import.ts` | `parsePriceLines(text): { rows: PriceRow[], invalid: { line, reason }[] }` · `dedupeAgainst(rows, existing): { fresh, skipped }` | 탭 또는 쉼표, 마지막 칸이 `YYYY-MM`이면 적용 월, 이름 + 적용 월이 같으면 건너뜀(§7-4) |
 | `metrics.ts` | `cards(input: AnalyticsInput, filter): Cards` · `deltas(cur, prev, filter): Deltas` · `funnel(input, filter, mode): Funnel` · `basisDateOf(r, basis): string \| null` · `hasPaidAmount(r): boolean` · `ratio(n, d): number \| null`. `AnalyticsInput = { reservations: AnalyticsRow[], cells: InboundCell[], unnamed: UnnamedDay[], beats: Date[] }` | 인입, 예약 등록, 방문완료·매출·객단가(위쪽 기준), 매출 발생 = 기간에 등록되고 지금 확정·방문완료이며 금액 ≥ 1(등록일 고정), 단계별 인원과 도달 기준, 나누는 수 0이면 null(§8-1, §8-2). 실적 전기 대비는 방문일 기준에서만. 객단가의 나누는 수는 금액이 1원 이상인 방문완료 수다. 인입당 매출 = 기간에 등록된 예약 중 방문완료의 금액 합 ÷ 인입. 도달 기준에서도 매출 발생은 지금 상태로 센다. 인입 대비 매출 발생률에는 전기 대비를 붙이지 않는다 |
 | `breakdowns.ts` | `byNationality` · `byProcedure` · `byChannel` · `byDemographic` | §8-1 "나눠 보기". 상위 8개국 + 그 외, 직접 항목 묶음, 만 나이 |
-| `parse-post.ts` | `postProcess(raw: unknown, today): { fields, flags, formLike, freeText }` · `resolveBirthDate(s)` · `resolvePreferred(s, today): { date: string \| null, at: string \| null }` · `classifyReferral(s)` | 없는 값은 지어내지 않고 빈 값 + 표시, 생년월일이 두 가지로 읽히면 표시, 연도 없는 희망 일시는 오늘 이후 가장 가까운 날짜, 읽힌 항목이 2개 이하면 `formLike = false`(§6-2). 희망 일시에서 날짜만 읽히면 `date`만 채우고 `at`은 null, `flags.preferredN = '시각 확인 필요'`(3장 "희망 일시") |
+| `parse-post.ts` | `postProcess(raw: unknown, text, today): { fields, flags, formLike, freeText }` · `resolveBirthDate(s, today): { date, flag }` · `resolvePreferred(s, today): { date, at, flag }`(모두 `string \| null`) · `classifyReferral(s)` | AI는 글의 대목을 옮겨 적기만 하고(`raw`) 날짜와 분류는 여기서 정한다. 옮겨 적은 낱말이 `text`에 없으면 표시, 없는 값은 지어내지 않고 빈 값 + 표시, 생년월일이 두 가지로 읽히면 표시, 연도 없는 희망 일시는 오늘 이후 가장 가까운 날짜, 읽힌 항목이 2개 이하면(희망 2·3순위는 세지 않는다) `formLike = false`(§6-2). 희망 일시에서 날짜만 읽히면 `date`만 채우고 `at`은 null, `flags.preferredN = '시각 확인 필요'`(3장 "희망 일시") |
 
 `applyStatusChange` 규칙(§7-1과 확정된 결정)
 - 어느 상태에서든 어느 상태로 간다. 같은 상태로는 아무것도 하지 않는다.
@@ -590,7 +593,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `GET_UI_PREFS` / `SET_UI_PREFS` | content | `{}` → `{ sidebarOpen }` / `{ sidebarOpen }` |
 | `RESV_LIST` | content | `{ assetId, threadId }` → `{ reservations }` |
 | `RESV_PARSE` | content | `{ text, source: 'inbox_bubble' \| 'inbox_paste' }` → `{ fields, flags, formLike, freeText, itemsDraft }` |
-| `RESV_CREATE` | content | `{ input }`(5-3의 POST 본문. `input.id`는 등록 폼을 열 때 content가 `crypto.randomUUID()`로 만들어 `form.id`에 두고, 다시 저장해도 같은 값을 보낸다) → `{ reservation }` |
+| `RESV_CREATE` | content | `{ input }`(5-3의 POST 본문. `input.id`는 등록 폼을 열 때 content가 `crypto.randomUUID()`로 만들어 `form.id`에 두고, 다시 저장해도 같은 값을 보낸다) → `{ reservation, existing }`. `existing`은 서버가 200으로 답했을 때 true다: 이미 저장된 예약이고 이번 값은 쓰이지 않았다 |
 | `RESV_STATUS` | content | `{ id, to, confirmedAt? }` → `{ reservation }` |
 | `RESV_SET_CONFIRMED_AT` | content | `{ id, confirmedAt }` → `{ reservation }` |
 | `RESV_SET_ITEMS` | content | `{ id, items }` → `{ reservation }` |
@@ -741,14 +744,14 @@ thread = {
 
 **4단계 예약 등록 (16)**
 함께 고칠 것(번호 없음. 4.11과 같은 커밋) [local] 설정 화면 "서버로 보내는 것" 카드(3.6, `options/options.html`)의 "아래 셋뿐입니다"에는 예약 조회(대화를 열 때 나가는 대화 번호·계정, 기획서 §10)가 없다. 조회가 생길 때 글과 `test/options-page.test.js`를 고친다 — 3.6
-4.1 [local] `0003_reservations.sql`, `db/types.ts`, `domain/amount.ts`, `domain/schemas/reservation.ts` — 1.7
+4.1 [local] `0003_reservations.sql`, `db/types.ts`, `domain/amount.ts`, `domain/booking.ts`(`bookingDateOf`만), `domain/schemas/date.ts`, `domain/schemas/reservation.ts` — 1.7
 4.2 [local] `domain/reservation-status.ts`와 시험(자동 방문완료 경계, 지난 날짜 확정, 다시 확정. 검토중 → 방문완료 직행·지난 날짜 확정·예약 작업 세 경우의 `ever_confirmed`·`ever_visited`) — 4.1
 4.3 [local] `repos/reservations.ts`(`findByThread`, 변경 기록 쓰기), 만들기(같은 `id`를 두 번 보내도 한 건. 새로 만들면 `created()`로 201, 이미 있으면 200)·대화 조회·상세 — 4.1
-4.4 [local] 상태 변경과 `PATCH`(상태별 규칙, 5-3), 변경 기록 시험 — 4.2, 4.3
+4.4 [local] 상태 변경과 `PATCH`(`domain/reservation-patch.ts`, 상태별 규칙, 5-3), 변경 기록 시험 — 4.2, 4.3
 4.5 [local] 시술 넣기(`PUT …/items`)와 삭제(`DELETE`: `noContent()`로 204, 삭제 기록 한 줄, 상담사는 403) — 4.3
-4.6 [local] `lib/ai/form-parser.ts`, `fake.ts`, `domain/parse-post.ts`와 시험(생년월일, 연도 없는 날짜, 날짜만 읽힌 희망 일시, 유입 경로) — 4.1
-4.7 [local] `lib/ai/prompt.ts`, 가짜 폼 묶음 10종(기획서 §13), 호출 제한(`rateLimited(초)`), `POST /api/reservations/parse`. `server/http.ts`의 `Ctx`에 `parser`를 더하고(시험의 `Ctx` 도우미도), `lib/config.ts`에 `AI_*`를 읽는 함수를 더한다(`.env.example`의 이름은 이미 있다) — 4.6
-4.8 [needs: AI key] `lib/ai/anthropic.ts`(20초 한도), 약관 확인, `scripts/ai-fixtures.ts`로 실제 읽기 확인 — 4.7
+4.6 [local] `lib/ai/form-parser.ts`, `fake.ts`, `domain/parse-post.ts`, 가짜 폼 묶음 10종(`test/fixtures/forms.ts`, 기획서 §13)과 시험(생년월일, 연도 없는 날짜, 날짜만 읽힌 희망 일시, 유입 경로) — 4.1
+4.7 [local] `lib/ai/prompt.ts`, `anthropic.ts`(요청 모양, 대체 모델, 답 검사. 보내는 함수는 밖에서 받는다), `lib/ai/index.ts`(설정에 맞는 파서), 호출 제한(`repos/ai-calls.ts`, `rateLimited(초)`), `POST /api/reservations/parse`. `lib/config.ts`에 `AI_*`를 읽는 함수를 더한다(`.env.example`의 이름은 이미 있다) — 4.3, 4.6
+4.8 [needs: AI key] SDK로 보내는 함수와 `lib/ai/index.ts`의 `anthropic` 갈래, 약관 확인, `scripts/ai-fixtures.ts`로 실제 읽기 확인 — 4.7
 4.9 [local] `lib/sidebarstate.js`, `lib/resvform.js`와 시험 — 2.1
 4.10 [local] `sw/reservations.js`(`RESV_*`, `OPEN_WEB`, `GET_UI_PREFS`·`SET_UI_PREFS`)와 허용 목록, `SW_EXTRA_FILES`·`SERVER_PATHS`·`UNQUEUED_TYPES`와 그 목록을 견주는 시험, 시험 — 2.4, 4.4, 4.5
 4.11 [local] `content/sidebar.js` 틀, [예약] 버튼(`composer.js`), 가장자리 탭, 대화상자에서 숨김, 조회 규칙·대화를 알 수 없을 때·`'other'` 경로 시험 — 4.9, 4.10
@@ -767,7 +770,7 @@ thread = {
 
 **6단계 예약 관리 화면 (9)**
 6.1 [local] `domain/period.ts`와 시험(주차 예시 두 개 포함) — 1.4
-6.2 [local] `domain/booking.ts`, `domain/reservation-admin.ts`와 시험(순서의 끝 동점, `focus`, 날짜만 있는 희망 일시의 예약일·응대 지연) — 6.1, 4.1
+6.2 [local] `domain/booking.ts`(`isLate`, `hasNoAmount`), `domain/reservation-admin.ts`와 시험(순서의 끝 동점, `focus`, 날짜만 있는 희망 일시의 예약일·응대 지연) — 6.1, 4.1
 6.3 [local] `repos/reservations.ts`의 `adminRows`·`findByIds`, `POST /api/reservations/list`, `GET …/summary` — 6.2, 4.3
 6.4 [local] 웹: 위쪽 필터, 숫자 카드, 예약 현황 막대 — 6.3, 3.7
 6.5 [local] 웹: 목록 표, 상태 탭, 검색, 쪽 나눔 — 6.4
@@ -806,8 +809,8 @@ thread = {
 | Q8 | "로그인 필요" 배지는 갱신에 실패했을 때만 뜬다. 한 번도 로그인하지 않은 브라우저에는 뜨지 않는다 | 이 규칙 |
 | Q9 | 전화번호 검색을 공백만이 아니라 숫자가 아닌 글자를 모두 빼고 견준다 | 숫자만 견준다 |
 | Q10 | AI: Anthropic API 직접 호출. 약관(학습 미사용)과 국외 이전 검토는 하지 않았다 | Anthropic API. 같은 계정의 Bedrock으로 바꿔도 `FormParser` 구현 하나만 바뀐다 |
-| Q11 | 읽힌 항목이 2개 이하면 "예약폼으로 보이지 않습니다" | 2개. 4단계 계획에서 목업과 대조 |
-| Q12 | 여러 곳에서 같은 예약을 동시에 고치면 나중 것이 이긴다(버전 검사 없음) | 그대로 둔다 |
+| Q11 | 읽힌 항목이 2개 이하면 "예약폼으로 보이지 않습니다" | 2개(목업과 같다). 희망 2·3순위는 세지 않는다 |
+| Q12 | 여러 곳에서 같은 예약을 동시에 고치면 나중 것이 이긴다(버전 검사 없음) | 그대로 둔다. 보낸 항목만 쓰므로 서로 다른 항목은 둘 다 남는다 |
 | Q13 | 예약 작업의 cron 시간대(UTC로 보고 `5 15 * * ? *`) | 배포 때 확인 |
 | Q14 | 실적 전기 대비를 데이터 시작 14일 안에는 숨길지(기획서 §8-1) | 숨기지 않는다. 앞 기간 데이터가 없을 때만 뺀다 |
 | Q15 | `GET /api/analytics` 응답의 안쪽 모양은 이 문서가 정하지 않았다(최상위 키만 고정) | 7단계 계획이 `domain/metrics.ts`의 타입으로 정한다. 웹만 쓰므로 익스텐션과 맞출 것이 없다 |
