@@ -5,24 +5,27 @@
   function createServerCard({ els, send, H, onChanged }) {
     let server = null;            // 마지막으로 받은 상태 응답
     let busy = null;              // null | 'login' | 'logout'
-    let message = noMessage();    // from: 어느 동작의 글인지('login' | 'logout')
+    let message = noMessage();    // from: 어느 동작의 글인지('login' | 'logout'), code: 그 실패의 code
 
-    function noMessage() { return { text: '', error: false, from: null }; }
+    function noMessage() { return { text: '', error: false, from: null, code: null }; }
+
+    // 같은 글을 다시 넣으면 글 노드가 새로 생겨 골라 둔 글이 풀린다. 다를 때만 넣는다.
+    function put(el, text) { if (el.textContent !== text) el.textContent = text; }
 
     function paint() {
       const m = H.loginCardModel(server, busy);
       els.expired.hidden = !m.showExpired;
-      els.sub.textContent = m.sub;
+      put(els.sub, m.sub);
       els.boxIn.hidden = m.mode !== 'in';
       els.boxOut.hidden = m.mode === 'in';
-      els.av.textContent = m.avatar;
-      els.email.textContent = m.email;
-      els.role.textContent = m.roleLine;
-      els.logout.textContent = m.logoutLabel;
+      put(els.av, m.avatar);
+      put(els.email, m.email);
+      put(els.role, m.roleLine);
+      put(els.logout, m.logoutLabel);
       els.logout.disabled = m.logoutDisabled;
-      els.loginText.textContent = m.loginLabel;
+      put(els.loginText, m.loginLabel);
       els.login.disabled = m.loginDisabled;
-      els.result.textContent = message.text;
+      put(els.result, message.text);
       els.result.className = message.error ? 'result error' : 'result';
     }
 
@@ -34,10 +37,15 @@
       return false;
     }
 
+    // 권한은 새로 받은 상태로만 본다. 누르기 전에 받아 둔 값으로 보면 방금 뜬 글을 바로 지운다.
+    function permissionIsBack() {
+      return message.from === 'login' && message.code === 'PERMISSION_OFF' && !!server && server.permission === true;
+    }
+
     // busy 는 바꾸지 않는다. 로그인 창이 떠 있는 동안 새로고침이 와도 버튼이 다시 눌리지 않는다.
     function render(sv) {
       server = sv || null;
-      if (messageIsStale()) message = noMessage();
+      if (messageIsStale() || permissionIsBack()) message = noMessage();
       paint();
     }
 
@@ -49,7 +57,8 @@
       let r = null;
       try { r = await send({ type: type }); } catch (e) { r = null; }
       busy = null;
-      if (!(r && r.ok === true)) message = { text: failText(r && r.code), error: true, from: action };
+      if (!(r && r.ok === true)) message = { text: failText(r && r.code), error: true, from: action, code: (r && r.code) || null };
+      if (messageIsStale()) message = noMessage(); // 응답보다 먼저 온 상태가 이미 그 동작이 끝났다고 알렸다
       paint();
       try { await onChanged(); } catch (e) { /* 상태를 다시 읽지 못해도 카드는 그대로 쓴다 */ }
     }

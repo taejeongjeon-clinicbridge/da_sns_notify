@@ -11,8 +11,11 @@ const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
 const LOGOUT_FAILED = '로그아웃하지 못했습니다. 다시 시도하세요.';
 const FORBIDDEN_TEXT = '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
 
+// _writes: textContent 에 값을 넣은 횟수. 실제 화면에서는 같은 글을 넣어도 글 노드가 새로 생긴다.
 const fe = () => ({
-  hidden: false, textContent: '', disabled: false, className: '', _h: {},
+  hidden: false, disabled: false, className: '', _h: {}, _text: '', _writes: 0,
+  get textContent() { return this._text; },
+  set textContent(v) { this._text = v; this._writes++; },
   addEventListener(t, f) { this._h[t] = f; },
   click() { return this._h.click ? this._h.click() : undefined; }
 });
@@ -24,6 +27,8 @@ function mk(send) {
   const card = createServerCard({ els, send, H, onChanged: () => { changed.n++; } });
   return { els, changed, card };
 }
+
+const writes = (els) => KEYS.reduce((n, k) => n + els[k]._writes, 0);
 
 function gate() {
   let open, fail;
@@ -60,6 +65,11 @@ test('signed in: shows the account row with email, role, avatar and an enabled l
   assert.equal(els.logout.textContent, '로그아웃');
   assert.equal(els.logout.disabled, false);
   assert.equal(els.sub.textContent, '로그인한 동안 인입 기록과 예약 등록을 씁니다.');
+  // 같은 상태가 다시 와도 글을 다시 넣지 않는다(골라 둔 글이 풀리지 않고 스크린리더가 다시 읽지 않는다).
+  const before = writes(els);
+  card.render(Object.assign({}, IN));
+  card.render(Object.assign({}, IN));
+  assert.equal(writes(els), before);
   // 로그아웃되면 앞 사람의 이메일·역할이 요소에 남지 않는다.
   card.render({ auth: 'out' });
   assert.equal(els.email.textContent, '');
@@ -135,6 +145,28 @@ test('login failure: shows the text for the code and lets the user press again',
   assert.equal(c.els.result.textContent, '');
   assert.equal(c.els.result.className, 'result');
   await tick();
+
+  // PERMISSION_OFF 글은 권한이 켜진 상태가 오면 지운다. 누르기 전에 받아 둔 permission: true 는 낡은 값이라 글을 지우지 않는다.
+  const d = mk(async () => ({ ok: false, code: 'PERMISSION_OFF' }));
+  const permissionText = H.loginErrorText('PERMISSION_OFF');
+  d.card.render({ auth: 'out', permission: true });
+  d.els.login.click();
+  await tick();
+  assert.equal(d.els.result.textContent, permissionText);
+  assert.equal(d.els.result.className, 'result error');
+  d.card.render({ auth: 'out', permission: false });
+  assert.equal(d.els.result.textContent, permissionText);
+  d.card.render(null);
+  d.card.render({ auth: 'out' }); // permission 을 모르면 남긴다
+  assert.equal(d.els.result.textContent, permissionText);
+  d.card.render({ auth: 'out', permission: true });
+  assert.equal(d.els.result.textContent, '');
+  assert.equal(d.els.result.className, 'result');
+
+  // 다른 code 의 글은 권한과 상관없이 남는다.
+  b.card.render({ auth: 'out', permission: true });
+  assert.equal(b.els.result.textContent, H.loginErrorText('LOGIN_FAILED'));
+  assert.equal(b.els.result.className, 'result error');
 });
 
 test('logout click: sends AUTH_LOGOUT once while busy, then reports the change', async () => {
@@ -185,8 +217,25 @@ test('logout failure: the text survives status refreshes until the account is re
   failed(b.els);
   assert.equal(b.els.logout.disabled, false);
   assert.equal(b.changed.n, 1);
+  const before = writes(b.els);
   b.card.render(IN);
   failed(b.els);
+  assert.equal(writes(b.els), before);
+  b.card.render({ auth: 'expired' }); // 이미 로그인이 풀렸으므로 로그아웃 실패 글이 맞지 않는다
+  assert.equal(b.els.result.textContent, '');
+  assert.equal(b.els.result.className, 'result');
+
+  // 응답보다 먼저 로그아웃된 상태가 왔으면 실패 글을 아예 보이지 않는다.
+  const g = gate();
+  const c = mk(() => g.promise);
+  c.card.render(IN);
+  c.els.logout.click();
+  c.card.render({ auth: 'out' });
+  g.fail(new Error('worker stopped'));
+  await tick();
+  assert.equal(c.changed.n, 1);
+  assert.equal(c.els.result.textContent, '');
+  assert.equal(c.els.result.className, 'result');
 });
 
 test('refreshes do not end a pending login or hide its failure; onChanged errors are swallowed; no network or token words', async () => {
@@ -205,6 +254,15 @@ test('refreshes do not end a pending login or hide its failure; onChanged errors
   card.render(IN);
   assert.equal(els.result.textContent, '');
   assert.equal(els.result.className, 'result');
+
+  // 만료된 뒤 다시 로그인하다 실패한 글도 새로고침에 남는다.
+  const x = mk(async () => ({ ok: false, code: 'FORBIDDEN' }));
+  x.card.render({ auth: 'expired' });
+  x.els.login.click();
+  await tick();
+  x.card.render({ auth: 'expired' });
+  assert.equal(x.els.result.textContent, FORBIDDEN_TEXT);
+  assert.equal(x.els.result.className, 'result error');
 
   const unhandled = [];
   const onUnhandled = (e) => { unhandled.push(e); };
