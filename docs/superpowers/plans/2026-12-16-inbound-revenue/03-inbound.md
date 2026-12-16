@@ -172,10 +172,10 @@ git commit -m "Do not send a request as another person who logged in meanwhile" 
 - `scripts/check-prod.mjs`, `server/errors.ts`, `server/errors.test.ts`, `db/client.ts`, `lib/auth/verifier.ts`, `server/boundaries.test.ts`
 
 **지킬 것**
-1. `FAKE_COGNITO.COGNITO_DOMAIN`을 `'check.invalid'`로 바꾼다. 지금 값은 실재할 수 있는 AWS 주소이고, 검사 중에 가짜 토큰이 그리로 나간다. 302의 `locationPrefix`는 이 상수로 만들어지므로 따로 고치지 않는다. 다른 시험 파일의 `x.auth.…amazoncognito.com`은 요청이 나가지 않는 가짜라 그대로 둔다.
+1. `FAKE_COGNITO.COGNITO_DOMAIN`을 `'check.invalid'`로 바꾼다. 지금 값은 실재할 수 있는 AWS 주소다. 검사는 밖으로 요청하지 않지만, 같은 값으로 로그인 흐름을 돌려 보면 가짜 토큰이 그리로 나간다. 302의 `locationPrefix`는 이 상수로 만들어지므로 따로 고치지 않는다. 다른 시험 파일의 `x.auth.…amazoncognito.com`은 요청이 나가지 않는 가짜라 그대로 둔다.
 2. `rateLimited(retryAfterSec)`: 유한한 수면 지금처럼 `Math.max(1, Math.ceil(…))`, 아니면 60초(`DEFAULT_RETRY_AFTER_SEC`). 주석에 그렇게 적는다.
 3. `db/client.ts`는 값(5000)을 바꾸지 않고 주석만 한 줄 더한다: `5초는 새 접속뿐 아니라 다섯이 모두 쓰이는 동안 빈자리를 기다리는 시간에도 걸린다. 한 요청은 접속을 한 번에 하나만 쓴다.`(판단의 근거는 "이 계획이 정한 것" 표)
-4. `lib/auth/verifier.ts` 4줄의 주석을 두 줄로 바꾼다: `설정된 JWKS 를 받지 못하거나 그 겉모양이 틀리면 토큰 탓이 아니므로 INTERNAL 이다(다시 로그인해도 풀리지 않는다).` / `풀 ID 나 리전을 잘못 적은 배포는 여기까지 오지 않는다: 진짜 토큰의 iss 가 설정과 달라 모두 401 이다.` 코드는 그대로다.
+4. `lib/auth/verifier.ts` 4줄의 주석을 두 줄로 바꾼다: `설정된 JWKS 를 받지 못하거나 그 겉모양이 틀리면 토큰 탓이 아니므로 INTERNAL 이다(다시 로그인해도 풀리지 않는다).` / `풀 ID 를 잘못 적은 배포는 여기까지 오지 않는다: 진짜 토큰의 iss 가 설정과 달라 모두 401 이다(리전만 틀리면 풀 ID 앞부분과 어긋나 ConfigError 다).` 코드는 그대로다.
 5. `SCREEN_FILE`에 더한다: 최상위 `middleware`, 그리고 `app/` 아래 어디든 `forbidden`, `unauthorized`, `sitemap`, `robots`, `manifest`, 숫자가 붙을 수 있는 `icon`·`apple-icon`·`opengraph-image`·`twitter-image`(`icon2.tsx`). 주석에 까닭을 적는다(metadata 파일은 `route()` 없이 주소가 되고, middleware는 모든 요청 앞에서 돈다). 비슷한 이름(`app/…/icons.tsx`, `lib/middleware.ts`)은 시작점이 아니다.
 
 **먼저 쓸 시험**
@@ -719,7 +719,7 @@ async function update(fn) {
 6. `SW_EXTRA_FILES`는 지금처럼 `const SW_EXTRA_FILES = [ … ];` 하나다(시험이 정규식으로 꺼낸다. 안에 주석이나 `]`를 넣지 않는다).
 
 **고칠 기존 시험**
-- `test/serverconfig.test.js`의 `timeouts, the redirect path and the server paths`: `SERVER_PATHS` 기대값에 두 줄을 더한다.
+- `test/serverconfig.test.js`의 `timeouts, the redirect path and the server paths`: `SERVER_PATHS` 기대값에 두 줄을 더한다(`health`는 2단계가 이미 넣어 지금 다섯 줄이다).
 - `test/manifest.test.js`의 `no key, oauth2 or extra permission; …`: `SW_EXTRA_FILES` 기대값 끝에 `'lib/inboundq.js', 'lib/unnamed.js', 'sw/inbound.js'`를 더한다.
 - `test/sw-refresh.test.js`의 `the one-minute alarm refreshes only a login that is about to expire`: `assert.equal(noAuthState.sw.onTick.length, 1);`을 `assert.equal(typeof noAuthState.sw.onTick[0], 'function');`로 바꾼다(거는 함수가 늘었다. 그 시험은 첫 함수만 본다).
 
