@@ -21,6 +21,7 @@
 | 7 | 이미 만든 파일의 실제 이름·서명(7-1 `swenv.js`, 7-2, 7-3 기본값). 7-2에 "서버 호출" 계약. 7-4에 `LOGIN_FAILED`·`BAD_PATH`와 `lastFailCode`의 조건. 7-5의 다섯 곳은 `siteOrigins()`, 배지는 `background.js`가 그림, 끝난 이음매와 남은 이음매(③④는 계정을 함께 넘김), 서버 칩의 다섯 상태. 7-6은 `sw.slackReady`·`sw.liveInboxPaths`를 쓰고, 날짜를 못 읽은 이름과 401의 처리를 더함 |
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
+| 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
 
 ## 1. 스택과 이유
 
@@ -405,10 +406,10 @@ refresh·logout·dev login은 쿠키를 다루므로 `Origin === APP_ORIGIN`이�
 | --- | --- | --- |
 | `accepted` | 저장했다 | 지운다 |
 | `duplicate` | 이미 있다(named: 같은 열쇠의 행, `first_detected_at`은 더 이른 값으로 고친다. unnamed: 같은 `client_id`) | 지운다 |
-| `rejected` | 다시 보내도 결과가 같다. `INVALID` = 형식 오류, 또는 저장하다 값 때문에 난 DB 오류(SQLSTATE 22·23 계열). `TOO_OLD` = 아래 | 지우고 `inboundState.rejected`를 올린다 |
+| `rejected` | 다시 보내도 결과가 같다. `INVALID` = 형식 오류, 또는 저장하다 값 때문에 난 DB 오류(SQLSTATE 22·23 계열. 23503은 아니다). `TOO_OLD` = 아래 | 지우고 `inboundState.rejected`를 올린다 |
 | `retry` | 그 항목을 저장하다 난 그 밖의 모든 오류(DB 접속·시간 초과·알 수 없는 예외). 다른 항목은 계속 처리한다. 다만 DB에 접속하지 못한 것이면 남은 항목은 시도하지 않고 모두 `retry`로 답한다 | 그대로 둔다 |
 
-- 접속하지 못한 것을 따로 다루는 까닭: 접속 시도 하나가 5초까지 걸려(3장) 항목마다 시도하면 익스텐션의 10초를 넘고, 그러면 이미 저장한 항목의 결과도 전하지 못한다. 어떤 오류를 접속 실패로 볼지(SQLSTATE가 없는 오류와 08 계열을 권한다)는 3.1이 정하고 시험한다.
+- 접속하지 못한 것을 따로 다루는 까닭: 접속 시도 하나가 5초까지 걸려(3장) 항목마다 시도하면 익스텐션의 10초를 넘고, 그러면 이미 저장한 항목의 결과도 전하지 못한다. 접속 실패로 보는 오류: SQLSTATE가 없는 것(접속 거절·시간 초과·끊긴 연결), 08 계열, 57P 계열(서버가 내려가거나 뜨는 중), 53300(접속이 가득 참). 23503은 `reported_by`가 가리키는 `users` 행이 없는 것이라 그 항목의 값 탓이 아니므로 `retry`다.
 - **시각 규칙**(`domain/inbound.ts`의 `resolveDetectedAt`): `effective = min(detectedAt, 서버 시각)`. 미래의 값은 거절하지 않고 서버 시각으로 당긴다(PC 시계가 빠른 경우). `서버 시각 − detectedAt > 80시간`이면 `rejected`/`TOO_OLD`. `kst_date`, `first_detected_at`, `detected_at`은 모두 `effective`에서 나온다.
 - named: `name`을 trim 하고 `kst_date = kstDateOf(effective)`로 upsert. unnamed: `client_id = id`.
 - `serverTime`은 날짜 계산에 쓰지 않는다. 익스텐션이 `inboundState.clockSkewMs = serverTime − Date.now()`로 적어 두고, 5분 이상 어긋나면 설정 화면에 "PC 시계가 서버와 N분 다릅니다"를 보이는 데만 쓴다.
@@ -558,7 +559,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 - 결과: `{ ok: true, status, json }`(204면 `json`이 `null`) 또는 `{ ok: false, code, status, message?, fields?, retryAfterSec? }`(응답이 없으면 `status`가 0. code는 7-4). `retryAfterSec`는 429의 `Retry-After`다.
 - 시간 제한은 `timeoutMs`, 없으면 `SERVER_TIMEOUT_MS`이고 본문을 다 읽을 때까지 잰다. `POST /api/reservations/parse`만 `PARSE_TIMEOUT_MS`를 준다. `credentials: 'omit'`.
 - `request`의 순서: `auth.state !== 'in'`이면 보내지 않고 `LOGIN_REQUIRED` → 만료 5분 전이면 먼저 `refreshOnce()` → 보낸다 → 401이면 저장된 토큰이 그 사이 바뀌었을 때는 갱신 없이 그 토큰으로, 아니면 `refreshOnce()` 뒤 **한 번만** 다시 보낸다 → 또 401이면 `LOGIN_REQUIRED`. 갱신이 실패하면 그 code를 돌려준다.
-- **로그인한 사람이 바뀌면 보내지 않는다(3단계의 "먼저 할 일"에서 고친다. 지금 코드는 보낸다)**: `request`가 처음 읽은 토큰의 `sub`와 보내려는 토큰의 `sub`가 다르면 보내지 않고 `LOGIN_REQUIRED`를 돌려준다. 갱신을 먼저 한 뒤와 401 뒤, 두 곳 모두에 적용한다. `sub`를 읽는 함수가 아직 없으므로(`claimsForDisplay`는 `sub`를 주지 않는다) `lib/authstate.js`에 더한다. 이름과 `auth`에 `sub`를 저장할지는 3단계 계획이 정한다. 파일: `sw/server.js`, `lib/authstate.js`, 그 둘의 시험.
+- **로그인한 사람이 바뀌면 보내지 않는다(3단계의 "먼저 할 일"에서 고친다. 지금 코드는 보낸다)**: `request`가 처음 읽은 토큰의 `sub`와 보내려는 토큰의 `sub`가 다르면 보내지 않고 `LOGIN_REQUIRED`를 돌려준다. 갱신을 먼저 한 뒤와 401 뒤, 두 곳 모두에 적용한다. `sub`를 읽는 함수가 아직 없으므로(`claimsForDisplay`는 `sub`를 주지 않는다) `lib/authstate.js`에 `loginKey(auth)`를 더한다(`sub`, 읽을 수 없으면 이메일. 견주는 데만 쓰고 `auth`에 저장하지 않는다). 파일: `sw/server.js`, `lib/authstate.js`, 그 둘의 시험.
 - 서버가 멀쩡한 토큰을 계속 401로 거절하면 `request` 한 번에 갱신 한 번과 전송 두 번이 나간다. 되풀이해서 부르는 쪽(7-6의 보내기)은 401에서도 재시도 간격을 늘린다.
 
 **설정 상수가 사는 곳**: `extension/lib/serverconfig.js`의 `SERVER_BASE_URL` 한 줄과 `extension/manifest.json`의 `host_permissions` 한 줄, 두 곳뿐이다(`extension/test/`와 `make-dev-build.mjs`에는 시험과 바꿔 넣기에 쓰는 자리 표시가 있다). 지금 값은 자리 표시 `https://inbound.invalid`이고 사용자가 주소를 주면 2.7에서 바꾼다. `test/manifest.test.js`가 두 값이 같은 주소인지 확인한다. Cognito 도메인과 client id는 익스텐션에 없다(4-2). 서버 주소는 설정 화면에서 바꿀 수 없다.
@@ -573,8 +574,8 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | --- | --- |
 | `auth` | `{ state: 'out' \| 'in' \| 'expired', idToken, refreshToken, expiresAt, email, name, role, updatedAt }` 기본 `{ state: 'out' }`. `expired`면 토큰은 빈 글자, `expiresAt`은 0이고 `email`·`name`·`role`은 남는다 |
 | `inboundQueue` | `[{ id, kind, assetId, channel, name?, count?, detectedAt, createdAt }]`(`detectedAt`·`createdAt`은 밀리초 숫자) 최대 2000건(넘으면 가장 오래된 것부터 버리고 `dropped`를 올린다) |
-| `inboundState` | `{ attempts, nextTryAt, lastOkAt, lastFailAt, lastFailCode, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, seen: { date, keys: [] }, lastBeatAt, lastBeatOkAt }`. `dropped` = 72시간·2000건 한도로 버린 수, `rejected` = 서버가 `rejected`로 돌려줘 지운 수 |
-| `inboundLedger` | `{ entries: [{ id, assetId, channel, count, named, at, closeAt }], pending: [{ channel, at }] }` |
+| `inboundState` | `{ attempts, nextTryAt, lastOkAt, lastFailAt, lastFailCode, sentDate, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, seen: { date, keys: [] }, lastBeatAt, lastBeatOkAt }`. `sentNamed`·`sentUnnamed`는 `sentDate`(KST 날짜. 처음 보내기 전에는 없다) 하루의 수이고 날짜가 바뀌면 0부터 센다. `dropped` = 72시간·2000건 한도로 버린 수, `rejected` = 서버가 `rejected`로 돌려줘 지운 수 |
+| `inboundLedger` | `{ entries: [{ id, assetId, channel, count, named, at, closeAt }], pending: [{ assetId, channel, at }] }` |
 | `priceCache` | `{ items: PriceItem[], fetchedAt }`(10분) |
 | `uiPrefs` | `{ sidebarOpen: boolean }` 기본 `false` |
 
@@ -595,7 +596,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `PRICE_MATCH` | content | `{ concerns, bookingMonth }` → `{ items }` |
 | `OPEN_WEB` | content | `{ path }`(`/reservations` 또는 `/reservations?focus=<id>`만) → 새 탭 |
 | `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 코드 교환이 500 이상이면 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공. 이 기기에 저장하지 못했을 때만 `INTERNAL`) |
-| `GET_SERVER_STATUS` | options, content | `{}` → `{ auth: 'out' \| 'in' \| 'expired', email, role, queued, oldestQueuedAt, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, lastOkAt, lastFailCode, permission: boolean }`. `auth`가 `out`이면 `email`·`role`은 null. `lastFailCode`는 `lastFailAt > lastOkAt`일 때만 그 code이고 아니면 null(7-6은 성공해도 저장된 `lastFailCode`를 지우지 않는다). `permission`은 서버 주소의 사이트 액세스 |
+| `GET_SERVER_STATUS` | options, content | `{}` → `{ auth: 'out' \| 'in' \| 'expired', email, role, queued, oldestQueuedAt, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, lastOkAt, lastFailCode, lastBeatOkAt, channelsOpen: Channel[], permission: boolean }`. `sentNamed`·`sentUnnamed`는 오늘(KST)의 수이고 `sentDate`가 오늘이 아니면 0이다. `lastBeatOkAt`·`channelsOpen`(지금 열린 채널)은 설정 화면의 "감지 신호" 줄이 쓴다(3.6). `auth`가 `out`이면 `email`·`role`은 null. `lastFailCode`는 `lastFailAt > lastOkAt`일 때만 그 code이고 아니면 null(7-6은 묶음이 성공해도 저장된 `lastFailCode`를 지우지 않는다). `permission`은 서버 주소의 사이트 액세스 |
 
 - 서버 경로: `RESV_LIST` → `GET …/by-thread`, `RESV_PARSE` → `POST …/parse`, `RESV_CREATE` → `POST /api/reservations`, `RESV_STATUS` → `POST …/:id/status`, `RESV_SET_CONFIRMED_AT` → `PATCH …/:id`(`{ confirmedAt }`), `RESV_SET_ITEMS` → `PUT …/:id/items`, `PRICE_LIST` → `GET /api/price-items`, `PRICE_MATCH` → `POST …/match`. `origin`은 보내지 않는다(서버가 bearer 요청을 `inbox`로 적는다, 5-3).
 - `lib/settings.js`의 `CONTENT_TYPES`·`OPTIONS_TYPES`·`BOTH_TYPES`에 더한다. 토큰은 어떤 응답에도 넣지 않는다.
@@ -621,7 +622,7 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
   - `MBX.sw.onHandled`(메시지 하나를 처리하고 응답을 보낸 뒤)와 `MBX.sw.onTick`(1분 알람)의 함수들은 직렬 큐 **밖에서**, 기존 `releaseAndFlush`를 부른 다음 기다리지 않고 부른다. `onTick`의 함수는 `(now)`, `onHandled`의 함수는 `(type)`을 받고, 하나가 던지거나 reject 해도 나머지는 불린다. `flushInbound`, 토큰 갱신, 감지 신호, `closeDue`는 여기서만 돈다. 저장소를 만질 때만 스스로 `runSerial`을 짧게 쓴다.
   - 서버 호출의 실패는 이 안에서 삼킨다. 기존 처리 사슬로 예외가 올라가지 않는다.
   - `sw.slackReady(): Promise<boolean>`은 지금 설정이 `slackConfigState(…) === 'ok'`인지, `sw.liveInboxPaths(now): Promise<string[]>`은 알림 대상 계정의 살아 있는 수신함 탭 경로(`/latest/inbox/…`, 중복 없음)다. 둘 다 저장소를 읽기만 하고 `runSerial`을 쓰지 않는다.
-- 고쳐야 하는 기존 시험(같은 작업에서 고친다): `test/background.test.js`(`makeEnv` 정의를 `require` 한 줄로 바꾸는 것만, 2.2. 7-1), `test/manifest.test.js`(권한·host 목록, 2.6. `SW_EXTRA_FILES` 목록, 3.5·4.10), `test/serverconfig.test.js`(`SERVER_PATHS`, 3.5·4.10·5.5), `test/options-page.test.js`(설정 화면의 요소, 3.6), `test/status.test.js`(`startSteps` 5→6, 2.5), `test/options-helpers.test.js`(`SECTIONS`, 2.5), `test/settings.test.js`(허용 목록, 2.4·4.10·5.5), `test/toolbar.test.js`(버튼 추가, 4.11), `test/bubbles.test.js`(버튼 추가, 4.14). 그 밖의 기존 시험은 한 줄도 고치지 않고 통과해야 한다. 로그인한 적 없는 상태(`auth.state === 'out'`)에서는 배지와 Slack 동작이 지금과 완전히 같고, `sw/*.js`는 `fetch`를 한 번도 부르지 않는다.
+- 고쳐야 하는 기존 시험(같은 작업에서 고친다): `test/background.test.js`(`makeEnv` 정의를 `require` 한 줄로 바꾸는 것만, 2.2. 7-1), `test/manifest.test.js`(권한·host 목록, 2.6. `SW_EXTRA_FILES` 목록, 3.5·4.10), `test/serverconfig.test.js`(`SERVER_PATHS`, 3.5·4.10·5.5), `test/options-page.test.js`(설정 화면의 요소, 3.6), `test/sw-refresh.test.js`(`onTick`에 걸린 함수의 수를 보는 한 줄, 3.5), `test/sw-auth.test.js`(72시간이 지난 대기열 항목 한 줄, 3.5. `GET_SERVER_STATUS`의 열쇠 둘, 3.6), `test/status.test.js`(`startSteps` 5→6, 2.5), `test/options-helpers.test.js`(`SECTIONS`, 2.5), `test/settings.test.js`(허용 목록, 2.4·4.10·5.5), `test/toolbar.test.js`(버튼 추가, 4.11), `test/bubbles.test.js`(버튼 추가, 4.14). 그 밖의 기존 시험은 한 줄도 고치지 않고 통과해야 한다. 로그인한 적 없는 상태(`auth.state === 'out'`)에서는 배지와 Slack 동작이 지금과 완전히 같고, `sw/*.js`는 `fetch`를 한 번도 부르지 않는다.
 
 ### 7-6. 인입
 
@@ -629,13 +630,13 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 - **알림 담당 브라우저** = `sw.slackReady()`가 참(`MBX.slackConfigState(settings) === 'ok'`). 이름 미확인과 감지 신호는 이 브라우저만 다룬다. 이름 미확인 기록도 `auth.state`가 `out`이면 만들지 않는다.
 - **이름 미확인 기록**(`lib/unnamed.js`): Slack 대기열을 읽지 않고, 같은 두 신호를 따로 센다. 기록은 알림이 만들어질 때(배지 이벤트가 올 때) 생기고 Slack 전송 성공 여부와 무관하다.
   - 배지 이벤트와 이름 후보에는 계정이 없으므로 부르는 쪽이 `assetId`를 함께 넘긴다(7-5의 ③ ④). 기록(`inboundLedger.entries`)에 그 값을 적는다.
-  - `onBadge(ev)`, `kind !== 'away'`: `{ count, named: 0, closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 만든다. 같은 채널에 `HOLD_MS` 안의 `pending` 이름이 있으면 하나를 가져와 `named = 1`로 시작한다.
+  - `onBadge(ev)`, `kind !== 'away'`: `{ count, named: 0, closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 만든다. 같은 계정·채널에 `HOLD_MS` 안의 `pending` 이름이 있으면 오래된 것부터 `count`까지 모두 가져와 그 수를 `named`로 시작한다(뒤에 오는 이름을 `count`까지 세는 것과 같다).
   - `onBadge(ev)`, `kind === 'away'`: `{ count, named: 0, closeAt: now }`. 이름을 받지 않는다.
   - `onCandidate(c)`: 같은 채널의 열린 기록 중 가장 오래되고 `named < count`인 것에 `named += 1`. 없으면 `pending`에 넣는다(`HOLD_MS` 뒤 버림). 그 이름이 오늘 이미 들어가(`seen`) 대기열에 넣지 않는 경우에도 이 계산은 한다.
   - `closeDue(now)`: `closeAt`이 지난 기록마다 `count - named`가 1 이상이면 `{ kind: 'unnamed', count: 그 값, detectedAt: at }`을 대기열에 넣고 기록을 지운다.
   - 기획서 §5-2의 네 예: 건수 3 + 2분 안 이름 1 → 2 / 건수 3과 이름 1이 처음부터 합쳐짐 → 2 / 자리 비운 사이 N → N / 이름만 → 0.
   - `closeDue`는 메시지를 처리할 때마다, 1분 알람마다, service worker가 뜰 때 부른다(타이머에 기대지 않는다).
-- **보내기**(`sw/inbound.js`): 넣은 직후와 1분 알람마다 `flushInbound()`를 부른다. 자기만의 진행 중 약속 하나로 합치고, `releaseAndFlush`가 기다리지 않는다. `auth.state !== 'in'`이거나 `now < nextTryAt`이면 보내지 않는다(실패로 세지 않는다). 순서: `dropExpired`(`createdAt`에서 72시간, `INBOUND_TTL_MS = 259200000`이 지난 항목을 버리고 `dropped`를 올린다) → `pickBatch`(오래된 순 100건) → `sw.server.request({ method: 'POST', path: SERVER_PATHS의 인입 경로, body: { items } })`(10초).
+- **보내기**(`sw/inbound.js`): 넣은 직후와 1분 알람마다 `flushInbound()`를 부른다. 자기만의 진행 중 약속 하나로 합치고, `releaseAndFlush`가 기다리지 않는다. `auth.state !== 'in'`이거나 `now < nextTryAt`이면 보내지 않는다(실패로 세지 않는다). 다만 지금이 `lastFailAt`보다 앞이면 PC 시계가 뒤로 간 것이므로 `nextTryAt`을 기다리지 않는다. 순서: `dropExpired`(로그인과 상관없이 한다. `createdAt`에서 72시간, `INBOUND_TTL_MS = 259200000`이 지난 항목을 버리고 `dropped`를 올린다) → `pickBatch`(오래된 순 100건) → `sw.server.request({ method: 'POST', path: SERVER_PATHS의 인입 경로, body: { items } })`(10초).
   - **항목이 대기열에서 사라지는 길은 셋뿐이다**: 서버가 `accepted`·`duplicate`로 답함, 서버가 `rejected`로 답함(`rejected`를 올림), 72시간·2000건 한도로 버림(`dropped`를 올림). 뒤의 두 수는 설정 화면의 인입 기록 카드에 보인다. 그 밖의 어떤 실패에도 지우지 않는다.
 
   | 받은 것 | 대기열 | 상태 |
@@ -644,7 +645,9 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
   | 그 밖의 전부: 네트워크 오류, 시간 초과, 5xx, 429, 401(갱신하고 다시 보낸 뒤에도), 403, 400, 그 밖의 상태, `results`가 없거나 길이가 다름 | 하나도 지우지 않는다 | **실패**: `lastFailCode` = 7-4의 code |
 
   - 실패하면 `attempts += 1`, `lastFailAt = now`, `nextTryAt = now + INBOUND_RETRY_DELAYS_MS[attempts − 1]`. `INBOUND_RETRY_DELAYS_MS = [30000, 120000, 600000, 1800000, 3600000]`이고 그 뒤로는 1시간을 되풀이한다. 429면 `retryAfterSec`(7-2)과 이 간격 중 긴 쪽을 쓴다. 401이 이어질 때도 같은 간격을 지킨다(부를 때마다 토큰 갱신이 함께 나가기 때문이다). 400은 익스텐션의 버그일 때만 나오지만(요청 수준에서는 겉모양만 보므로) 그때도 지우지 않고 72시간 한도에 맡긴다.
-- **감지 신호**: 1분 알람에서 `now - lastBeatAt >= 5분`이고, 알림 담당 브라우저이고, `auth.state === 'in'`이고, 감지 담당 탭이 살아 있을 때(`now - watcherState.lastHeartbeat <= OWNER_TIMEOUT_MS`)만 보낸다. `channelsOpen`은 `sw.liveInboxPaths(now)`가 돌려주는 경로의 `/latest/inbox/` 뒤 낱말에서 낸다: `instagram_direct` → 인스타그램, `wec` → 왓츠앱, `all` → 둘 다(`content/watcher.js`의 `LIST_PATHS`와 같다). 실패해도 보관하지 않는다.
+  - 기다림을 일찍 끝내는 것은 둘이다. ① 로그인: `onHandled('AUTH_LOGIN')` 때 `auth.state`가 `'in'`이면 `attempts = 0`, `nextTryAt = 0`으로 되돌리고 보낸다. ② 서버 회복: 감지 신호가 성공했는데 그 전의 `lastFailCode`가 `'SERVER_DOWN'`이면 `nextTryAt = 0`으로 하고 보낸다. `attempts`는 그대로 둔다(묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게). 감지 신호를 보내지 않는 브라우저는 서버가 돌아와도 다음 시도까지 최대 1시간을 기다린다.
+- **감지 신호**: 1분 알람에서 `now - lastBeatAt >= 5분`이고, 알림 담당 브라우저이고, `auth.state === 'in'`이고, 감지 담당 탭이 살아 있을 때(`now - watcherState.lastHeartbeat <= OWNER_TIMEOUT_MS`)만 보낸다. `channelsOpen`은 `sw.liveInboxPaths(now)`가 돌려주는 경로의 `/latest/inbox/` 뒤 낱말에서 낸다: `instagram_direct` → 인스타그램, `wec` → 왓츠앱, `all` → 둘 다(`content/watcher.js`의 `LIST_PATHS`와 같다). 실패해도 보관하지 않는다. 보내기 전에 `lastBeatAt`을 적는다(죽은 서버에도 5분에 한 번만). `lastBeatAt`이 지금보다 뒤면(PC 시계가 뒤로 감) 보낸다.
+  - 신호의 답도 서버에 닿는지를 적는다(보낼 인입이 없는 동안 서버가 꺼져도 서버 칩이 "연결 안 됨"이 되게): 성공이면 `lastBeatOkAt = now`이고 `lastFailCode`가 `'SERVER_DOWN'`이면 `null`로(다른 code는 그대로), 실패 code가 `'SERVER_DOWN'`이면 `lastFailAt`·`lastFailCode`를 적는다. `attempts`와 `lastOkAt`은 바꾸지 않고, `nextTryAt`은 위 ②에서만 바꾼다. 감지 신호를 보내지 않는 브라우저는 대기열이 빈 동안 서버가 꺼진 것을 모른다(칩이 "로그인됨"으로 남는다).
 
 ### 7-7. 사이드바
 
@@ -728,12 +731,13 @@ thread = {
 3.2 [local] `POST /api/inbound/heartbeat`, `domain/detection.ts`, `repos/inbound.ts`의 `namedCells`·`unnamedDays`·`beats`(시와 건수는 SQL에서 형을 바꾼다, 3장), `inboundDays`, `GET /api/analytics/inbound-daily` — 3.1
 3.3 [local] `lib/inboundq.js`와 시험(결과별 처리, `retry`는 남김, 재시도 간격, 72시간, 오늘 본 이름) — 2.1
 3.4 [local] `lib/unnamed.js`와 시험(네 예, 마감, pending 만료) — 2.1
-3.5 [local] `sw/inbound.js`와 `background.js`의 두 줄(③ ④), `SW_EXTRA_FILES`에 `lib/inboundq.js`·`lib/unnamed.js`·`sw/inbound.js`, `SERVER_PATHS`에 인입 경로 둘, `test/manifest.test.js`·`test/serverconfig.test.js`의 그 목록. 배선 시험(Slack 끈 브라우저도 이름 있는 인입을 보냄, 알림 담당만 미확인·감지 신호, 서버가 죽어도 Slack 알림이 그대로, 5xx·400에 대기열이 그대로, 401이 이어져도 재시도 간격이 늘어남, 서버를 끄면 서버 칩이 "연결 안 됨"이 되는 `lastFailCode`·`lastFailAt`) — 먼저 할 일, 3.3, 3.4, 2.4, 2.6
-3.6 [local] 설정 화면: "현재 상태" 카드의 "마지막 서버 전송"·"보내지 못한 인입" 줄, "인입 기록" 카드(보낸 수, 보관 중, 버린 수·거절된 수, 시계 어긋남), "서버로 보내는 것" 카드, Slack·도움말 메뉴에 더해지는 글(목업). 값은 모두 `GET_SERVER_STATUS`(2.4)에서 온다. 파일은 `options/options.html`·`options.js`·`helpers.js`와 `test/options-page.test.js` — 3.5, 2.5
-3.7 [local] `lib/client/api.ts`와 시험(4-1의 갱신·재시도. `lib/client/session.ts`의 `refreshOnce`를 함께 쓰고, 10초 막기로 돌아온 `false`를 실패로 읽지 않는다. 메뉴로 옮기는 사이의 만료도 여기서 잡는다), 웹 확인 화면: 날짜별 인입 표(`(app)/analytics`의 첫 판. `page.tsx`는 서버에서 데이터를 그리지 않는다, 4-1). 첫 `.tsx` 시험이므로 `vitest.config.ts`에 `oxc: { jsx: { runtime: 'automatic' } }`를 넣고 DOM 시험 의존을 정한다. 함께: 한국어 404·500 화면(지금은 Next의 영어 기본 화면), 화면마다의 제목(지금은 모두 같다) — 3.2, 1.11
+3.5 [local] `sw/inbound.js`와 `background.js`의 두 줄(③ ④), `SW_EXTRA_FILES`에 `lib/inboundq.js`·`lib/unnamed.js`·`sw/inbound.js`, `SERVER_PATHS`에 인입 경로 둘, `test/manifest.test.js`·`test/serverconfig.test.js`의 그 목록. 배선 시험(Slack 끈 브라우저도 이름 있는 인입을 보냄, 알림 담당만 미확인·감지 신호, 서버가 죽어도 Slack 알림이 그대로, 5xx·400에 대기열이 그대로, 401이 이어져도 재시도 간격이 늘어남, 서버를 끄면 서버 칩이 "연결 안 됨"이 되는 `lastFailCode`·`lastFailAt`, 로그인과 서버 회복이 기다림을 끝냄). `test/sw-refresh.test.js`·`test/sw-auth.test.js`의 한 줄씩 — 먼저 할 일, 3.3, 3.4, 2.4, 2.6
+3.6 [local] 설정 화면: "현재 상태" 카드의 "마지막 서버 전송"·"보내지 못한 인입" 줄, "인입 기록" 카드(보낸 수, 보관 중, 버린 수·거절된 수, 시계 어긋남), "서버로 보내는 것" 카드, Slack·도움말 메뉴에 더해지는 글(목업). 값은 모두 `GET_SERVER_STATUS`(2.4)에서 온다(여기에 `lastBeatOkAt`·`channelsOpen`을 더한다, 7-4). 파일은 `sw/auth.js`, `options/options.html`·`options.js`·`options.css`·`helpers.js`와 `test/options-page.test.js`·`options-helpers.test.js`·`sw-auth.test.js` — 3.5, 2.5
+3.7 [local] `lib/client/api.ts`와 시험(4-1의 갱신·재시도. `lib/client/session.ts`의 `refreshOnce`를 함께 쓰고, 10초 막기로 돌아온 `false`를 실패로 읽지 않는다. 메뉴로 옮기는 사이의 만료도 여기서 잡는다), 웹 확인 화면: 날짜별 인입 표(`(app)/analytics`의 첫 판. `page.tsx`는 서버에서 데이터를 그리지 않는다, 4-1). 첫 `.tsx` 시험이므로 `vitest.config.ts`에 `oxc: { jsx: { runtime: 'automatic' } }`를 넣는다. 새 의존은 넣지 않는다: `react-dom/server`의 `renderToStaticMarkup`으로 본다. 누르고 입력하는 시험이 많아지는 5단계(5.3)에서 DOM 도구를 정한다. 함께: 한국어 404·500 화면(지금은 Next의 영어 기본 화면), 화면마다의 제목(지금은 모두 같다) — 3.2, 1.11
 3.8 [needs: real Meta screen, hostname] 실제 수신함에서 인입이 쌓이는지, 인스타그램 탭에서 이름이 잡히는지(0단계)
 
 **4단계 예약 등록 (16)**
+함께 고칠 것(번호 없음. 4.11과 같은 커밋) [local] 설정 화면 "서버로 보내는 것" 카드(3.6, `options/options.html`)의 "아래 셋뿐입니다"에는 예약 조회(대화를 열 때 나가는 대화 번호·계정, 기획서 §10)가 없다. 조회가 생길 때 글과 `test/options-page.test.js`를 고친다 — 3.6
 4.1 [local] `0003_reservations.sql`, `db/types.ts`, `domain/amount.ts`, `domain/schemas/reservation.ts` — 1.7
 4.2 [local] `domain/reservation-status.ts`와 시험(자동 방문완료 경계, 지난 날짜 확정, 다시 확정. 검토중 → 방문완료 직행·지난 날짜 확정·예약 작업 세 경우의 `ever_confirmed`·`ever_visited`) — 4.1
 4.3 [local] `repos/reservations.ts`(`findByThread`, 변경 기록 쓰기), 만들기(같은 `id`를 두 번 보내도 한 건. 새로 만들면 `created()`로 201, 이미 있으면 200)·대화 조회·상세 — 4.1
@@ -754,7 +758,7 @@ thread = {
 **5단계 가격표 (5)**
 5.1 [local] `0004_price_items.sql`, `db/types.ts`, `domain/schemas/price.ts`, `domain/price-match.ts`, `domain/price-import.ts`와 시험 — 4.1
 5.2 [local] 가격표 API 전부(201은 `created()`, 204는 `noContent()`)와 `parse` 응답의 `itemsDraft` 연결 — 5.1, 4.7
-5.3 [local] 웹 가격표 화면: 표에서 고치기, 필터, 검색, 한 줄 추가, 여러 줄 붙여넣기 — 5.2, 3.7
+5.3 [local] 웹 가격표 화면(누르고 입력하는 첫 화면이므로 DOM 시험 도구를 여기서 정한다, 3.7): 표에서 고치기, 필터, 검색, 한 줄 추가, 여러 줄 붙여넣기 — 5.2, 3.7
 5.4 [local] 엑셀·CSV 올리기(`parse-file`). `route()`는 지금 multipart를 읽지 못하므로(400 `VALIDATION`) `server/http.ts`의 `readInput`을 넓힌다. 파일 크기 한도도 여기서 건다 — 5.3
 5.5 [local] 익스텐션: `PRICE_LIST`·`PRICE_MATCH`, 등록 폼의 시술·매출 칸, [시술·금액 수정] 화면 — 5.2, 4.13, 4.15
 

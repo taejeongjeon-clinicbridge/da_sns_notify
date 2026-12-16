@@ -1,6 +1,6 @@
 # 03. 3단계 인입 구현 계획
 
-작성일 2026-12-17 · 기준 `00-architecture.md`(이하 "구조 문서", 814줄), 기획서 `docs/superpowers/specs/2026-12-15-inbound-revenue-analytics-design.md` §4·§5·§10·§13, 코드는 커밋 `fa689ca` 상태(1단계와 2단계의 Task 11까지 들어옴)
+작성일 2026-12-17 · 기준 `00-architecture.md`(이하 "구조 문서", 818줄), 기획서 `docs/superpowers/specs/2026-12-15-inbound-revenue-analytics-design.md` §4·§5·§10·§13, 코드는 커밋 `3e02fab` 상태(1단계와 2단계의 Task 11까지 들어옴)
 
 **목표.** 익스텐션이 감지한 새 문의(이름 있는 인입, 이름 미확인 인입, 감지 신호)를 서버로 보내 DB에 쌓고, 날짜별 인입 표를 웹에서 확인한다. 서버나 로그인이 없으면 익스텐션이 72시간까지 보관했다가 보내고, 설정 화면이 무엇을 보냈고 무엇이 남았는지 보인다.
 
@@ -17,14 +17,14 @@
 5. 기존 시험은 작업 글이 적은 곳만 고친다. 그 밖의 기존 시험은 한 줄도 고치지 않고 통과해야 한다.
 6. 익스텐션 모듈은 지금 모양 그대로다: 번들러·`import`·`package.json` 없음, `(function (root) { … })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));`. `lib/*.js`는 순수 함수다(DOM·`chrome`·`fetch`·`Date.now()`·난수 없음. 시각과 번호는 인자로 받는다). `sw/*.js`는 `const sw = root.sw; if (!sw) return;`으로 시작한다.
 7. **직렬 큐 규칙**(구조 문서 7-5). `background.js`의 처리 안에서 불리는 함수(`inbound.onCandidate`, `inbound.onBadge`)는 이미 큐 안이다. `loadState`·`saveState`와 그것만 쓰는 `slackReady`·`liveInboxPaths`·`readFullSettings`만 부른다. `fetch`, `sw.server.*`, `sw.auth.*`, `runSerial`을 부르면 교착되거나 Slack이 10초씩 밀린다. `onHandled`·`onTick`에 건 함수는 큐 밖이다. 저장소를 만질 때만 `runSerial`을 짧게 쓴다.
-8. 배선 시험은 `extension/test/swenv.js`의 `makeEnv`를 쓰고 베끼지 않는다. service worker는 `vm` 안에서 돌므로 거기서 온 객체는 `node:assert`의 `deepEqual`·`equal`로 견준다(`node:assert/strict`는 컨텍스트가 달라 실패한다). 가짜 시계가 없다: 72시간, 5분, 재시도 간격은 지난 시각을 저장소에 심어 시험한다. `crypto.randomUUID`는 uuid가 아닌 `'id-…'`를 주므로 uuid 모양을 단언하지 않는다.
+8. 배선 시험은 `extension/test/swenv.js`의 `makeEnv`를 쓰고 베끼지 않는다. service worker는 `vm` 안에서 돌므로 거기서 온 객체는 `node:assert`의 `deepEqual`·`equal`로 견준다(`node:assert/strict`는 컨텍스트가 달라 실패한다). 그 `deepEqual`은 **배열 안에서 기대값이 `null`이면 무엇이든 통과시킨다**(Node 24.22.1에서 확인: `deepEqual(['S'], [null])`이 통과). `null`을 기대하는 값은 배열에 넣지 말고 `assert.equal(값, null)`로 따로 본다(객체의 속성이면 괜찮다). 가짜 시계가 없다: 72시간, 5분, 재시도 간격은 지난 시각을 저장소에 심어 시험한다. `crypto.randomUUID`는 uuid가 아닌 `'id-…'`를 주므로 uuid 모양을 단언하지 않는다.
 9. 로그에는 고정된 글자와 허용된 열쇠만 쓴다. 익스텐션은 `console.debug('짧은 고정 글자')`, 서버는 `lib/log.ts`(`code`, `count`, `userId` 등). 이름·계정 번호·토큰·요청 본문을 넣지 않는다. DB 오류의 글에는 값이 들 수 있으니 `log.debugError(err)`로만 넘긴다(개발에서만 찍힌다).
 10. **서버 핸들러는 일을 한 뒤 401을 던지지 않는다**(익스텐션과 웹은 401이면 갱신하고 같은 요청을 다시 보낸다). 성공이 200이 아니면 `created()`·`noContent()`(`server/reply.ts`)를 쓴다. 핸들러가 `Response`를 돌려주면 `route()`가 던진다.
 11. 새 의존을 더하지 않는다. `dashboard/package.json`과 `pnpm-lock.yaml`은 이 단계에서 바뀌지 않는다. 설치 명령도 돌리지 않는다.
 12. DB 시험은 `dashboard/`에서 `pnpm test:db`(기본 DB `inbound_test`). DB 시험을 쓰는 다른 세션과 함께 돌면 한쪽은 `DATABASE_URL_TEST`의 DB 이름만 `inbound_b_test`로 바꾼다. `.env*`와 `.dev/`의 내용을 열거나 커밋하지 않는다(`.env.example`은 괜찮다). 프로세스를 이름으로 끄지 않는다.
 13. 커밋은 `feat/meta-inbox-extension`에 로컬로만. 자기 파일만 `git add <경로…>`하고 `git commit -m "…" -- <같은 경로…>`로 남긴다(다른 세션이 같은 index를 쓴다). 커밋 뒤 `git show --stat HEAD`로 자기 파일만 있는지 본다. 커밋 하나, 영어 명령문 한 줄, 끝에 자기 세션의 attribution 줄. 푸시 금지.
-14. 줄 번호는 `fa689ca` 기준이고 앞 작업이 고치면 밀린다. 늘 함께 적힌 함수·시험 이름으로 찾는다. `background.js`(955줄), `options/options.js`(1,118줄), `server/boundaries.test.ts`, 구조 문서는 통째로 읽지 않는다.
-15. 작업 글에 없는 것을 정해야 하면 구조 문서를 따르고, 거기에도 없으면 더 막는 쪽을 골라 보고에 적는다. 작업 글이 구조 문서와 다르면 작업 글을 따른다(아래 "구조 문서와 다르게 정한 것"에 있는 차이다).
+14. 줄 번호는 `3e02fab` 기준이고 앞 작업이 고치면 밀린다. 늘 함께 적힌 함수·시험 이름으로 찾는다. `background.js`(955줄), `options/options.js`(1,119줄), `server/boundaries.test.ts`, 구조 문서는 통째로 읽지 않는다.
+15. 작업 글에 없는 것을 정해야 하면 구조 문서를 따르고, 거기에도 없으면 더 막는 쪽을 골라 보고에 적는다. 두 문서는 같아야 한다(아래 "구조 문서에 함께 넣은 것"). 다른 곳을 찾으면 작업 글을 따르고 보고에 적는다.
 16. context를 절반 가까이 썼으면 통과하는 상태까지만 커밋하고 한 일과 남은 일을 적어 `PARTIAL`로 끝낸다.
 
 ### 이 계획이 정한 것과 근거
@@ -39,31 +39,34 @@
 | `.tsx` 시험은 새 의존 없이 node에서 돈다: `react-dom/server`의 `renderToStaticMarkup`, `next/headers`는 `vi.mock`, 상태를 읽는 일은 순수 함수로 뺀다 | 임시 폴더에서 확인. `vitest.config.ts`에 `oxc: { jsx: { runtime: 'automatic' } }`만 넣으면 된다(없으면 `.tsx` 시험이 import 분석에서 실패한다). 누르고 입력하는 시험이 많아지는 5단계에서 DOM 도구를 정한다. 그때의 후보 `jsdom` 31.3.0은 Node `^22.22.2 \|\| ^24.15`를 요구해 지금의 `engines`(`>=22.12.0`)보다 좁다 |
 | 규약 대조 시험을 하나 둔다(Task 17): 실제 익스텐션 코드가 만든 요청을 실제 경로 함수에 넣는다 | 3단계는 두 쪽을 따로 만든다. 열쇠 하나, 시각 모양 하나가 어긋나면 모든 항목이 `INVALID`가 되어 **버려진다** |
 
-### 구조 문서와 다르게 정한 것
+### 구조 문서에 함께 넣은 것
 
-| 구조 문서 | 이 계획 | 까닭 |
+이 계획을 쓰며 정한 것은 2026-12-17에 구조 문서에도 그대로 넣었다(두 문서가 같다). 무엇을 어디에 넣었는지만 적는다.
+
+| 구조 문서 | 넣은 것 | 까닭 |
 | --- | --- | --- |
-| 7-3 `inboundState`의 열쇠 목록 | `sentDate`(KST 날짜)를 더한다. `sentNamed`·`sentUnnamed`는 그날의 수이고, 날짜가 다르면 `GET_SERVER_STATUS`가 0으로 답한다 | 화면은 "오늘 보낸 인입"인데 날짜가 없으면 설치한 뒤의 합계가 된다 |
-| 7-3 `inboundLedger.pending: [{ channel, at }]` | `[{ assetId, channel, at }]` | 알림 대상 계정을 바꾼 직후 5초 안의 이름이 다른 계정의 배지에 붙는다 |
-| 7-4 `GET_SERVER_STATUS`의 열쇠 14개 | `lastBeatOkAt`, `channelsOpen`을 더해 16개 | 목업의 "감지 신호" 줄("마지막 …", "열린 채널: …")을 그릴 값이 없다 |
-| 7-6 `lastFailCode`는 인입 전송이 적는다 | 감지 신호도 `SERVER_DOWN`이면 `lastFailAt`·`lastFailCode`를 적고, 성공하면 `SERVER_DOWN`을 지운다. `attempts`·`nextTryAt`은 건드리지 않는다 | 보낼 인입이 없는 동안 서버가 꺼지면 칩이 "로그인됨"으로 남는다(기획서 §4는 "연결 안 됨"을 요구) |
-| 7-6의 시각 비교 | 저장된 실패·신호 시각보다 지금이 앞서면(PC 시계를 뒤로 맞춤) 기다리지 않는다 | 그대로면 시계를 하루 되돌린 PC는 하루 동안 보내지 않는다 |
-| 8장 3.1–3.7 | 17개로 나눴다(작업 목록. Task 2는 1단계 재검토의 몫) | 작업 크기(세션 하나가 context 절반) |
-| 8장 3.7 "DOM 시험 의존을 정한다" | 의존 0. 5단계에서 다시 정한다 | 위 표 |
-| 7-5의 "고쳐야 하는 기존 시험" 목록 | `test/sw-refresh.test.js` 한 줄(Task 10), `test/sw-auth.test.js`(Task 11 한 줄, Task 12)를 더한다 | `onTick`에 거는 함수가 하나 늘고, 1970년에 넣은 시험 항목이 72시간 규칙으로 버려지고, 상태 응답의 열쇠가 는다 |
+| 5-2 | DB 접속 실패로 보는 오류(SQLSTATE 없음, 08·57P 계열, 53300), 23503은 `retry` | 위 표 |
+| 7-3 | `inboundState.sentDate`, `pending`의 `assetId` | 화면은 "오늘 보낸 인입"이다 · 알림 대상 계정을 바꾼 직후의 이름이 다른 계정의 배지에 붙는다 |
+| 7-4 | `GET_SERVER_STATUS`에 `lastBeatOkAt`, `channelsOpen`(16개), 오늘이 아닌 `sent…`는 0 | 목업의 "감지 신호" 줄을 그릴 값이 없다 |
+| 7-5 | 고쳐야 하는 기존 시험에 `sw-refresh.test.js`, `sw-auth.test.js` | Task 10, 11, 12 |
+| 7-6 | 먼저 온 이름은 건수까지 모두 뺀다 · 감지 신호가 서버 끊김과 회복을 적고 기다리던 묶음을 깨운다 · 로그인하면 기다림을 버린다 · PC 시계가 뒤로 가면 기다리지 않는다 · 72시간은 로그인과 상관없이 버린다 | 기획서 §5-2의 규칙은 "증가 건수에서 이름 수를 뺀 나머지" · 보낼 인입이 없는 동안 서버가 꺼지면 칩이 "로그인됨"으로 남는다 · 돌아온 뒤 최대 1시간을 기다리지 않게 |
+| 8장 3.7 | 새 DOM 시험 의존 없음(5단계에서 다시 정한다) | 위 표 |
+
+구조 문서의 3.1–3.7과 "먼저 할 일"은 여기서 17개로 나눴다(작업 목록. Task 2는 1단계 재검토의 몫).
 
 ## 사람이 확인할 것
 
 작업의 완료 조건이 아니다. 3단계가 끝난 뒤 사람이 본다.
 
 1. 로컬 서버와 개발용 사본(`node extension/tools/make-dev-build.mjs`)으로 한 바퀴: 설정 화면에서 로그인하고 수신함을 열어 둔 뒤, 새 문의가 오면 `http://localhost:3000/analytics`의 오늘 줄이 1 늘어나는지. 같은 고객이 또 보내도 그대로인지.
-2. 그 상태에서 서버를 끈다. 알림 담당 브라우저는 늦어도 5–6분 안에 서버 칩이 "연결 안 됨"이 되고, 그동안에도 Slack 알림과 번역이 되는지. 서버를 다시 켜면 칩이 돌아오고 보관한 인입이 **감지한 날짜로** 들어가는지(실패가 오래 이어졌으면 다음 시도까지 최대 1시간이 걸린다).
+2. 그 상태에서 서버를 끈다. 알림 담당 브라우저는 늦어도 5–6분 안에 서버 칩이 "연결 안 됨"이 되고, 그동안에도 Slack 알림과 번역이 되는지. 서버를 다시 켜면 5–6분 안에 칩이 돌아오고 보관한 인입이 **감지한 날짜로** 들어가는지(알림 담당이 아닌 브라우저는 감지 신호가 없어 다음 시도까지 최대 1시간이 걸린다). 로그아웃했다가 다시 로그인하면 보관한 인입이 바로 나가는지.
 3. 설정 화면 "로그인·기록" 메뉴의 카드 세 개가 목업과 같아 보이는지, 480px 이하의 좁은 창에서 넘치지 않는지.
 4. 웹의 없는 주소(`/nope`)와 오류 화면. 오류 화면은 브라우저에서 그려지므로 HTML만 받아서는 보이지 않는다. 운영 빌드를 `AUTH_MODE=local`로 띄워 `/analytics`를 열면 볼 수 있다.
 5. **목업에 없어 이 계획이 정한 글**(바꾸려면 글자만 바꾼다)
    - 설정 화면: `아직 보낸 적 없음` · `정상 · 마지막 전송 없음` · `권한 필요 · 시작하기의 1단계에서 허용하세요` · `PC 시계가 서버와 N분 다릅니다.` · `서버가 저장하지 못해 다시 보냅니다(코드).` · `보관 한도를 넘겨 버린 인입 N건.` · `서버가 받지 않은 인입 N건.` · `알림 대상 계정 없음`과 그 설명 · `Slack 주소 없음`과 그 설명 · `열린 채널: 없음` · 도움말의 `먼저 아래 다섯 가지를 확인하세요.`
    - 웹: `이름 미확인은 통합에 넣지 않습니다.` · `2026-11-17 ~ 2026-12-16 · 30일` 모양의 기간 줄 · 감지 시간이 1시간이 안 되면 `N분` · `불러오는 중…` · `다시 읽기` · `다시 시도` · `서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.` · 404·500 화면의 글 전부 · 브라우저 탭 제목 `분석 · 고객 인입·예약·매출`
-6. "서버로 보내는 것" 카드는 목업 글 그대로 "아래 셋뿐"이고 셋째가 예약이다. 예약은 4단계에 생기므로 3단계만 배포하면 아직 없는 기능이 적혀 있는 셈이다. 그리고 4단계의 예약 **조회**(대화를 열 때 나간다, 기획서 §10)는 이 셋에 없다. 4단계에서 글을 고쳐야 한다.
+6. 알림 담당이 아닌 브라우저는 감지 신호를 보내지 않으므로, 보낼 인입이 없는 동안 서버가 꺼져도 칩이 "로그인됨"으로 남는다. 다음 인입을 보내다 실패하면 "연결 안 됨"이 된다(알고 둔 것이다).
+7. "서버로 보내는 것" 카드는 목업 글 그대로 "아래 셋뿐"이고 셋째가 예약이다. 예약은 4단계에 생기므로 3단계만 배포하면 아직 없는 기능이 적혀 있는 셈이다. 그리고 4단계의 예약 **조회**(대화를 열 때 나간다, 기획서 §10)는 이 셋에 없다. 4단계에서 글을 고친다(구조 문서 8장 4단계에 적어 뒀다).
 
 ## 작업 목록
 
@@ -629,7 +632,7 @@ closeDue(ledger, now) → { ledger, items }                     // items = [{ ki
 ```
 
 **지킬 것**
-1. `onBadge`, `kind !== 'away'`: `{ id, …, count, named: 0, at: now, closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 끝에 더한다. 같은 계정·채널의 `pending` 가운데 `HOLD_MS` 안의 것이 있으면 가장 오래된 **하나**를 빼고 `named: 1`로 시작한다. 하나만 가져오는 것은 구조 문서의 규칙이다(이름 둘이 먼저 오고 +2가 오면 미확인이 1 크게 나온다. 보고에 올릴 것에 있다).
+1. `onBadge`, `kind !== 'away'`: `{ id, …, count, named: 0, at: now, closeAt: now + HOLD_MS + SUPPLEMENT_WINDOW_MS }`를 끝에 더한다. 같은 계정·채널의 `pending` 가운데 `HOLD_MS` 안의 것을 오래된 것부터 **`count`까지** 빼고, 뺀 수를 `named`로 시작한다(뒤에 오는 이름과 같은 규칙이다).
 2. `kind === 'away'`: `closeAt: now`, `named: 0`. `pending`을 가져가지 않는다.
 3. `onCandidate`: 같은 계정·채널이고 `closeAt > now`이고 `named < count`인 기록 가운데 가장 앞의 것에 `named + 1`. 없으면 `pending`에 넣는다.
 4. `pending`은 부를 때마다 `now − at > HOLD_MS`인 것을 버린다.
@@ -641,7 +644,7 @@ closeDue(ledger, now) → { ledger, items }                     // items = [{ ki
 3. +1 뒤 이름 하나 → `closeDue(T+125초)`의 `items []`, 기록은 지워진다.
 4. +1(T), +2(T+10초) 뒤 이름 넷(20·21·22·23초) → 두 번 뒤 `named`가 `[1, 1]`, 네 번 뒤 `[1, 2]`이고 `pending` 1개.
 5. 이름을 받지 않는 것: 닫힌 기록(`T+125초`), 다른 채널, 다른 계정 `A2`, `away` 기록 → `named`가 0 그대로.
-6. `pending`: 이름 하나 → `[{ assetId: 'A1', channel: 'wec', at: T }]` · 5초 뒤 +1 → `named 1`, 5초 1ms 뒤 → 0 · 다른 채널·다른 계정의 +1 → 0 · `away` → `named 0`이고 `pending`이 남는다 · 이름 둘 뒤 +3 → `named 1`, `pending` 1개 남음.
+6. `pending`: 이름 하나 → `[{ assetId: 'A1', channel: 'wec', at: T }]` · 5초 뒤 +1 → `named 1`, 5초 1ms 뒤 → 0 · 다른 채널·다른 계정의 +1 → 0 · `away` → `named 0`이고 `pending`이 남는다 · 이름 둘(T, T+1초) 뒤 +3(T+2초) → `named 2`, `pending []` · 같은 이름 둘 뒤 +1 → `named 1`, 오래된 것이 빠져 `pending`이 `[{ assetId: 'A1', channel: 'wec', at: T + 1초 }]`.
 7. `away` 900 → 항목의 `count 500` · `readLedger(undefined)`와 `{ entries: 'x' }` → 빈 것, `{ entries: [1], pending: [2] }`는 그대로.
 
 **돌릴 명령과 기대 결과**: `node --test extension/test/unnamed.test.js` → 7 pass. `node --test extension/test/*.test.js` → 482 pass, 0 fail(Task 8보다 먼저면 470).
@@ -740,12 +743,12 @@ git commit -m "Collect named and unnamed inbound into the queue" -- extension/sw
 
 ### Task 11: 인입 보내기와 감지 신호 (구조 문서 3.5의 뒤쪽)
 
-**목표.** 대기열을 서버로 보내고, 실패하면 늘어나는 간격으로 다시 보내고, 알림 담당 브라우저가 5분마다 감지 신호를 보낸다. 서버가 죽어도 대기열은 그대로이고 Slack은 밀리지 않는다.
+**목표.** 대기열을 서버로 보내고, 실패하면 늘어나는 간격으로 다시 보내고, 로그인이나 서버가 돌아오면 그 간격을 기다리지 않는다. 알림 담당 브라우저가 5분마다 감지 신호를 보낸다. 서버가 죽어도 대기열은 그대로이고 Slack은 밀리지 않는다.
 
 **먼저 읽을 것**
 - 이 파일의 `## Global Constraints` 절(특히 1·7·8번). 구조 문서 7-6의 "보내기"(받은 것 → 대기열·상태 표)와 "감지 신호", 7-2의 "서버 호출".
 - Task 10이 만든 `extension/sw/inbound.js` 전체와 `test/sw-inbound.test.js`의 머리. Task 8의 `lib/inboundq.js`.
-- `extension/background.js`의 `liveInboxPaths`·`slackReady`·`runHooks`, `lib/constants.js`의 `OWNER_TIMEOUT_MS`(90000).
+- `extension/background.js`의 `liveInboxPaths`·`slackReady`·`runHooks`와 메시지 처리 사슬(`runHooks('onHandled', type)`. `AUTH_LOGIN`도 여기를 지난다), `lib/constants.js`의 `OWNER_TIMEOUT_MS`(90000).
 
 **만들거나 고칠 파일** (`extension/` 아래): 고침 `sw/inbound.js`, `test/sw-auth.test.js`(한 줄) · 만듦 `test/sw-inbound-send.test.js`
 
@@ -764,10 +767,12 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
 2. ①: `Q.dropExpired`를 **로그인과 상관없이** 먼저 한다(로그아웃한 채 이름이 72시간을 넘겨 남지 않게). 그다음 `auth`가 `'in'`이고 기다리는 중이 아닐 때만 `Q.pickBatch`. 기다리는 중 = `now < nextTryAt && now >= lastFailAt`(뒤의 조건은 PC 시계가 뒤로 간 경우다). 보낼 때가 아닌 것은 실패로 세지 않는다.
 3. ③: `r.ok`이고 `r.json.results`가 배열이고 길이가 묶음과 같으면 `Q.applyResults`, 그 밖에는 모두 `Q.applyFailure(…, { code: r.ok ? 'SERVER_DOWN' : r.code, retryAfterSec: r.retryAfterSec })`. 성공은 `attempts === 0`으로 본다.
 4. 답에 `serverTime`이 있으면 `clockSkewMs = Date.parse(serverTime) − 지금`(읽을 수 없으면 그대로). 인입과 감지 신호가 함께 쓴다.
-5. `onHandled`에는 마감 → `flushInbound`. `onTick`에는 마감 → `flushInbound`와, 따로 감지 신호 확인을 건다(`onTick(now)`의 함수 하나 안에서 둘을 함께 시작하고 각자의 실패를 삼킨다).
+5. `onHandled(type)`에는 마감 → `flushInbound`. `type`이 `'AUTH_LOGIN'`이면 그 앞에 직렬 큐 안에서, `auth`가 `'in'`일 때만 `attempts = 0`, `nextTryAt = 0`으로 되돌린다(로그인하지 못했으면 그대로다). `onTick`에는 마감 → `flushInbound`와, 따로 감지 신호 확인을 건다(`onTick(now)`의 함수 하나 안에서 둘을 함께 시작하고 각자의 실패를 삼킨다).
 6. 감지 신호를 보내는 조건(모두): `auth`가 `'in'` · `now − watcherState.lastHeartbeat <= OWNER_TIMEOUT_MS` · 마지막 시도(`lastBeatAt`)에서 5분 이상 지남(또는 시계가 뒤로 감) · `sw.slackReady()` · 알림 대상 계정이 있음. 보내기 **전에** 큐 안에서 `lastBeatAt = now`를 적는다(서버가 죽어도 5분에 한 번만 시도한다).
 7. `channelsOpen`: `sw.liveInboxPaths(now)`의 `/latest/inbox/` 뒤 낱말 하나로 정한다. `instagram_direct` → 그것, `wec` → 그것, `all` → 둘 다, 그 밖은 없음. 낱말이 객체의 물려받은 이름(`constructor`)이어도 없음이다(`Object.hasOwn`).
-8. 감지 신호의 답: 성공이면 `lastBeatOkAt = 지금`, `lastFailCode`가 `'SERVER_DOWN'`이면 `null`로(다른 code는 그대로: 저장을 못 한 사실을 지우지 않는다). 실패 code가 `'SERVER_DOWN'`이면 `lastFailAt`·`lastFailCode`만 적는다. 그 밖의 실패는 아무것도 적지 않는다. 어느 쪽도 `attempts`·`nextTryAt`·`lastOkAt`을 건드리지 않고, 신호를 보관하지 않는다.
+8. 감지 신호의 답. 어느 쪽도 `attempts`·`lastOkAt`을 건드리지 않고, 신호를 보관하지 않는다.
+   - 성공: `lastBeatOkAt = 지금`. `lastFailCode`가 `'SERVER_DOWN'`이었으면(끊겼던 서버가 돌아왔다) `lastFailCode = null`, `nextTryAt = 0`으로 하고, 큐를 나온 뒤 곧바로 `flushInbound`를 부른다. `attempts`를 남기는 까닭: 신호는 받는데 묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게 된다. 다른 code면 `lastFailCode`도 `nextTryAt`도 그대로다(저장을 못 한 사실을 지우지 않는다).
+   - 실패 code가 `'SERVER_DOWN'`: `lastFailAt`·`lastFailCode`만 적는다. 그 밖의 실패는 아무것도 적지 않는다.
 
 **고칠 기존 시험**: `test/sw-auth.test.js`의 `a logout forgets the login and the prices, and keeps the waiting reports`에서 `inboundQueue = [{ id: 'q1', createdAt: 7 }]`의 `7`을 `Date.now()`로(1970년에 넣은 항목은 이제 72시간 규칙으로 버려진다).
 
@@ -775,19 +780,24 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
 1. 성공: named와 unnamed(count 2) 두 건, 알람 → 요청 1번 `POST`, `Authorization: 'Bearer ' + 토큰`, 항목의 열쇠가 각각 `assetId,channel,detectedAt,id,kind,name`과 `assetId,channel,count,detectedAt,id,kind`, 대기열 0, `sentNamed 1, sentUnnamed 1, attempts 0, nextTryAt 0`, `lastOkAt`이 지금과 가깝다.
 2. 150건, 아무 메시지 하나 → 요청의 항목 수가 `[100, 50]`, 대기열 0(알람을 기다리지 않는다).
 3. 어떤 실패에도 지우지 않는다. 경우마다 알람 한 번 뒤 대기열 `['a']`, `attempts 1`, `nextTryAt`이 30초 뒤와, `lastFailAt`이 지금과 가깝다. 한 번 더 알람 → 요청 수는 1 그대로. 경우와 `lastFailCode`: 경로 없음(네트워크 오류) `SERVER_DOWN` / 500 `INTERNAL` → `INTERNAL` / 본문에 code 없는 503 → `SERVER_DOWN` / 403 → `FORBIDDEN` / 400 → `VALIDATION` / `results` 없음 → `SERVER_DOWN` / `results: []` → `SERVER_DOWN` / 항목이 `retry` → `ITEM_RETRY`.
-4. 401이 이어져도 간격이 는다: batch는 늘 401, 갱신 경로(`/api/auth/extension/refresh`)는 매번 새 토큰(같은 `sub`). 알람 → `nextTryAt`을 지난 시각으로 바꿈을 세 번 → `nextTryAt − lastFailAt`이 30, 120, 600초, `lastFailCode 'LOGIN_REQUIRED'`, 대기열 `['a']`, `auth.state 'in'` · 429와 `Retry-After: 90` → `nextTryAt`이 90초 뒤와 가깝다.
-5. `out`·`expired`: 요청 0번, 73시간 전에 넣은 `old`는 버려져 대기열 `['a']`, `attempts 0, dropped 1`.
+4. 401이 이어져도 간격이 는다: batch는 늘 401, 갱신 경로(`/api/auth/extension/refresh`)는 매번 새 토큰(같은 `sub`). 알람 → `nextTryAt`을 지난 시각으로 바꿈을 세 번 → `nextTryAt − lastFailAt`이 30, 120, 600초, `lastFailCode 'LOGIN_REQUIRED'`, 대기열 `['a']`, `auth.state 'in'` · 429와 `Retry-After: 90` → `nextTryAt`이 90초 뒤와 가깝다. 이어서 다른 메시지(`GET_QUICK_REPLIES`) → 요청 수는 1 그대로(로그인이 아닌 메시지는 기다림을 줄이지 않는다).
+5. `out`·`expired` 각각: 알람 → 요청 0번, 73시간 전에 넣은 `old`는 버려져 대기열 `['a']`, `attempts 0, dropped 1` · `attempts 5, nextTryAt 1시간 뒤, lastFailAt 1분 전`을 심고 `AUTH_LOGIN`(`OPTIONS_SENDER`. 로그인 창의 기본값은 실패) → `LOGIN_FAILED`, 두 값 그대로 · `env.setAuthFlow`로 `redirect_uri + '?code=C1&state=' + state`를 돌려주게 하고(`/api/auth/extension/token`은 200 `{ idToken, refreshToken: 'R1', expiresIn: 3600 }`) 다시 `AUTH_LOGIN` → `ok true`, batch 요청 1번, 대기열 0.
 6. 겹침: 첫 답을 붙잡아 두고 알람을 한 번 더 → 요청 1번 · 그동안 `sw.runSerial(() => 'free')`가 1초 안에 끝난다 · 그동안 온 후보 `Late`가 붙잡은 답 뒤에 따로 나간다(요청의 이름 `[['Kim a'], ['Late']]`), 대기열 0.
 7. 시계가 뒤로 감: `attempts 5, nextTryAt 3시간 뒤, lastFailAt 2시간 뒤` → 알람에 바로 나간다.
 8. `serverTime`이 7분 앞서면 `clockSkewMs`가 420000과 가깝다.
 9. 감지 신호(Slack 켬, `heartbeat({ ok: true, path: '/latest/inbox/wec' })`를 `tabSender(5)`로 먼저): 알람 두 번 → 신호 1번 `{ assetId: 'A1', channelsOpen: ['wec'] }`, `lastBeatAt`·`lastBeatOkAt`이 지금과 가깝다 · `lastBeatAt`을 5분 전으로 바꾸고 알람 → 2번.
 10. `channelsOpen`(탭을 5, 6번으로): `wec` + `instagram_direct` → `['instagram_direct', 'wec']` · `/latest/inbox/all` → 둘 다 · `/latest/inbox/instagram_direct/` → `['instagram_direct']` · `/latest/inbox/messenger`와 `/latest/inbox/constructor` → `[]`.
 11. 보내지 않는 때: Slack 끔 / 주소 없음 / 로그아웃 / 감지 담당의 마지막 신호가 91초 전(탭 없이) / 마지막 시도가 4분 전 → 신호 0번.
-12. 신호의 답: 서버에 닿지 않음 → `lastFailCode 'SERVER_DOWN'`, `lastFailAt`이 지금과 가깝고 `attempts 2, nextTryAt 777`은 그대로, `lastBeatOkAt` 없음 · 이어서 성공 → `lastFailCode null`, `lastOkAt 5` 그대로 · `ITEM_RETRY`·`INTERNAL`은 신호가 성공해도 남는다 · 500 `INTERNAL` → `lastFailCode`·`lastFailAt`이 그대로.
+12. 신호의 답(대기열 `a` 하나, `attempts 2, nextTryAt 1시간 뒤(= later), lastOkAt 5`. 단계마다 `lastBeatAt 0`, `nextTryAt later`와 아래 값을 심고 알람)
+    - 서버에 닿지 않음 → `lastFailCode 'SERVER_DOWN'`, `lastFailAt`이 지금과 가깝다, `attempts 2`·`nextTryAt later` 그대로, `lastBeatOkAt` 없음, batch 요청 0번.
+    - 이어서 신호는 성공하고 batch는 500 `INTERNAL` → batch 요청 1번, `lastFailCode 'INTERNAL'`, `attempts 3`, `nextTryAt − lastFailAt`이 600000, `lastOkAt 5` 그대로.
+    - `lastFailCode`가 `ITEM_RETRY`·`INTERNAL`이면 신호가 성공해도 그 code와 `nextTryAt later` 그대로, batch 요청 수 1 그대로.
+    - 신호가 500 `INTERNAL`(`lastFailAt 1, lastFailCode 'ITEM_RETRY'`) → 두 값 그대로.
+    - `lastFailCode 'SERVER_DOWN'`, 신호와 batch 모두 성공 → 대기열 0, `attempts 0`, `assert.equal(lastFailCode, null)`.
 
 **돌릴 명령과 기대 결과**: `node --test extension/test/sw-inbound-send.test.js` → 12 pass. `node --test extension/test/*.test.js` → 503 pass, 0 fail. 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`의 `broken hooks (throwing, rejecting, never ending) do not hold back Slack`이 이미 본다(더하지 않는다).
 
-**범위 밖.** 실패 간격을 로그인이나 서버 회복에 맞춰 당기는 것(보고에 올릴 것), 신호를 보관하는 것, 설정 화면.
+**범위 밖.** 알림 담당이 아닌 브라우저가 서버 회복을 일찍 아는 것(최대 1시간을 기다린다), 신호를 보관하는 것, 설정 화면.
 
 **커밋**
 
@@ -871,7 +881,7 @@ git commit -m "Report the beat and the open channels, and word the inbound rows"
 
 **먼저 읽을 것**
 - 이 파일의 `## Global Constraints` 절. 구조 문서 7-4의 DOM 목록. 목업 `extension-update-mockup.html` 829–830줄(Slack·도움말에 더하는 글), 845–856줄(카드 둘), 864줄, 299·309줄(CSS).
-- `extension/options/options.html`의 `h-now`·`card-ops`·`card-login`·`h-faq` 네 카드, `options/options.js`의 `setDd`·`renderNow`·`renderStatus`, `test/options-page.test.js` 전체(파일의 글자를 읽는 시험이다).
+- `extension/options/options.html`의 `h-now`·`card-ops`·`card-login`·`h-faq` 네 카드, `options/options.js`의 `setDd`·`renderNow`·`renderStatus`, `test/options-page.test.js` 전체(대부분 파일의 글자를 읽는 시험이고, `openPage({ status, server })`가 가짜 DOM에서 실제 `options.html`과 스크립트를 돌린다. `byId`, `text(id)`, `reply`, `change(key)`, `refresh()`를 쓴다).
 - Task 12의 `inboundCardModel`.
 
 **만들거나 고칠 파일** (`extension/` 아래): 고침 `options/options.html`, `options/options.js`, `options/options.css`, `test/options-page.test.js`
@@ -911,9 +921,11 @@ git commit -m "Report the beat and the open channels, and word the inbound rows"
 6. `options.css`: `.alert.w { background: var(--warn-bg); color: #6B3F00; }`, `.kv dd small { display: block; color: var(--t2); font-size: 12.5px; }`.
 
 **먼저 쓸 시험** (`test/options-page.test.js`. 첫 시험 `every new id is there exactly once`의 목록에 `st-server-send`, `st-inbound-queue`, `card-inbound`, `h-inbound`, `inbound-down`, `card-sends`, `h-sends`, `sends-host`를 더하고, 새 시험 4건)
-1. HTML의 `id="ib-…"` 순서가 `Object.keys(H.inboundCardModel({ server: null }, 0).rows)`와 같고, 카드 안의 줄 이름이 `서버 연결, 보내지 못한 인입, 오늘 보낸 인입, 이 브라우저의 역할, 감지 신호` 순서로 그 id와 짝이다 · `options.js`에 `setDd('ib-' + k, m.rows[k].tone, m.rows[k].text, m.rows[k].note)`와 `$('inbound-down').hidden = !m.down`이 있다 · `inbound-down`은 처음에 `hidden`.
-2. 순서 `sec-server` < `card-login` < `card-inbound` < `card-sends` < `sec-help` · 경고 글 전체가 있다 · `h-now` 카드 안에서 `st-login` < `st-server-send` < `st-inbound-queue`(줄 이름과 함께) · `options.js`에 `H.serverSendRow(st.server, now)`, `H.queuedRow(st.server)`, `renderInbound(st, now);`.
-3. `card-sends`의 굵은 낱말이 `['인입', '감지 신호', '예약']`, `나가는 것은 아래 셋뿐입니다.`와 마지막 줄이 있다 · `$('sends-host').textContent = H.hostOf(MBX.SERVER_BASE_URL`이 있다 · `options.html`·`options.js`·`helpers.js`에 `inbound.invalid`가 없다.
+1. HTML의 `id="ib-…"` 순서가 `Object.keys(H.inboundCardModel({ server: null }, 0).rows)`와 같고, 카드 안의 줄 이름이 `서버 연결, 보내지 못한 인입, 오늘 보낸 인입, 이 브라우저의 역할, 감지 신호` 순서로 그 id와 짝이다 · `inbound-down`은 처음에 `hidden`.
+   그리고 `openPage`로 그린다. `server`: `in`, `permission true`, `queued 2, oldestQueuedAt null, sentNamed 3, sentUnnamed 1, dropped·rejected·clockSkewMs·lastOkAt·lastBeatOkAt 0, lastFailCode 'SERVER_DOWN', channelsOpen ['wec']`. `status`: `assetId '1', permissions {}, slackEnabled·webhookSet true, slackTestOkAt 1, deepl {}, detect {}`. → `inbound-down`이 보인다. `textContent`(note가 이어 붙는다): `ib-conn` `연결 안 됨 · 마지막 성공 없음` · `ib-queue` `2건 보관 중`+72시간 글(그 글은 `small` 안) · `ib-sent` `이름 있는 인입 3건 · 이름 미확인 1건`+`같은 고객은 …` · `ib-role` `알림 담당`+그 note · `ib-beat` `아직 보낸 적 없음`+`열린 채널: 왓츠앱` · `st-server-send` `아직 보낸 적 없음 · 지금 연결 안 됨` · `st-inbound-queue` `2건 보관 중` · `sends-host` `inbound.invalid`.
+   이어서 응답을 `queued 0, lastFailCode null`로 바꾸고 `change('inboundState')`, `refresh()` → `inbound-down` 숨음, `ib-conn` `정상 · 마지막 전송 없음`, `ib-queue` `없음`.
+2. 순서 `sec-server` < `card-login` < `card-inbound` < `card-sends` < `sec-help` · 경고 글 전체가 있다 · `h-now` 카드 안에서 `st-login` < `st-server-send` < `st-inbound-queue`(줄 이름과 함께).
+3. `card-sends`의 굵은 낱말이 `['인입', '감지 신호', '예약']`, `나가는 것은 아래 셋뿐입니다.`와 마지막 줄이 있다 · `options.html`·`options.js`·`helpers.js`에 `inbound.invalid`가 없다.
 4. `card-ops`에 `알림 담당 브라우저는 한 대만 둡니다.`와 `한쪽만 열면 다른 채널 문의는 이름 없이 건수로만 잡힙니다.` · `h-faq` 카드의 `<details>`가 5개, `먼저 아래 다섯 가지를 확인하세요.`와 새 항목 둘의 제목.
 
 **돌릴 명령과 기대 결과**: `node --test extension/test/options-page.test.js` → 모두 pass. `node --test extension/test/*.test.js` → 512 pass, 0 fail. 실제 모양은 사람이 본다("사람이 확인할 것" 3번).
