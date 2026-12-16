@@ -1,0 +1,141 @@
+// 모든 API 경로의 감싸개(구조 문서 4-1, 5장).
+// route(): 신원 → Origin → 권한 → 입력 검증 → 핸들러. publicRoute(): 신원 확인 없이 fn 만 부른다.
+// 둘 다 던져진 것을 오류 형식으로 바꾸고 로그를 한 줄 남긴다. CORS 헤더는 어디에도 달지 않는다.
+
+import type { z } from 'zod';
+import { getDb, type Db } from '@/db/client';
+import { identityFrom, type Identity, type Role } from '@/lib/auth/identity';
+import { loadAppConfig } from '@/lib/config';
+import { log, type Logger } from '@/lib/log';
+import { AppError, appError, toErrorBody, type ErrorCode } from './errors';
+
+export interface Ctx {
+  identity: Identity;
+  db: Db;
+  now: Date;
+}
+export type Handler<I, O> = (ctx: Ctx, input: I) => Promise<O> | O;
+
+export type Segment = { params: Promise<Record<string, string>> };
+/** 시험에서 RouteFn 을 직접 부를 때의 둘째 인자. */
+export const EMPTY_SEGMENT: Segment = { params: Promise.resolve({}) };
+/** seg 를 `?` 로 적으면 next build 가 실패한다(Next 15 의 경로 함수 타입 검사). */
+export type RouteFn = (req: Request, seg: Segment) => Promise<Response>;
+
+export interface RouteDeps {
+  identityFrom: (req: Request) => Promise<Identity>;
+  getDb: () => Db;
+  now: () => Date;
+  appOrigin: () => string;
+  logger: Logger;
+}
+
+const defaultDeps: RouteDeps = {
+  identityFrom: (req) => identityFrom(req),
+  getDb,
+  now: () => new Date(),
+  appOrigin: () => loadAppConfig().appOrigin,
+  logger: log,
+};
+
+/** 입력을 본문이 아니라 쿼리에서 읽는 메서드. */
+const QUERY_METHODS = new Set(['GET', 'HEAD', 'DELETE']);
+
+export function assertSameOrigin(req: Request, appOrigin: string): void {
+  if (req.headers.get('origin') !== appOrigin) throw appError('FORBIDDEN');
+}
+
+export function createRouteKit(deps: Partial<RouteDeps> = {}): {
+  route<I, O>(minRole: Role, schema: z.ZodType<I> | null, handler: Handler<I, O>): RouteFn;
+  publicRoute(fn: RouteFn): RouteFn;
+} {
+  const d: RouteDeps = { ...defaultDeps, ...deps };
+
+  /** work 를 부르고, 던져진 것을 응답으로 바꾸고, no-store 를 채우고, 로그 한 줄을 남긴다. */
+  async function respond(req: Request, work: (onIdentity: (identity: Identity) => void) => Promise<Response>) {
+    const startedAt = performance.now();
+    let userId: string | undefined;
+    let code: ErrorCode | undefined;
+    let res: Response;
+    try {
+      res = withNoStore(
+        await work((identity) => {
+          userId = identity.userId;
+        }),
+      );
+    } catch (err) {
+      // 오류 글에는 이름·이메일이 들 수 있다. 응답과 로그 줄에는 code 만 나간다.
+      if (!(err instanceof AppError)) d.logger.debugError(err);
+      const { status, body } = toErrorBody(err);
+      code = body.error.code;
+      res = withNoStore(Response.json(body, { status }));
+    }
+
+    d.logger[res.status >= 500 ? 'error' : 'info']({
+      route: new URL(req.url).pathname,
+      method: req.method,
+      status: res.status,
+      ms: Math.round(performance.now() - startedAt),
+      ...(userId !== undefined && { userId }),
+      ...(code !== undefined && { code }),
+    });
+    return res;
+  }
+
+  return {
+    route: (minRole, schema, handler) => (req, seg) =>
+      respond(req, async (onIdentity) => {
+        const identity = await d.identityFrom(req);
+        onIdentity(identity);
+        if (identity.via === 'cookie' && req.method !== 'GET') assertSameOrigin(req, d.appOrigin());
+        if (minRole === 'admin' && identity.role !== 'admin') throw appError('FORBIDDEN');
+
+        const input = await readInput(req, seg, schema);
+        return Response.json(await handler({ identity, db: d.getDb(), now: d.now() }, input));
+      }),
+    publicRoute: (fn) => (req, seg) => respond(req, () => fn(req, seg)),
+  };
+}
+
+export const { route, publicRoute } = createRouteKit();
+
+/** 쿼리나 본문에 경로의 값을 덮어 합쳐 검증한다. schema 가 null 이면 아무것도 읽지 않는다. */
+async function readInput<I>(req: Request, seg: Segment, schema: z.ZodType<I> | null): Promise<I> {
+  if (schema === null) return undefined as I;
+  const raw = QUERY_METHODS.has(req.method)
+    ? Object.fromEntries(new URL(req.url).searchParams)
+    : parseJsonObject(await req.text());
+  const parsed = schema.safeParse({ ...raw, ...(await seg.params) });
+  if (parsed.success) return parsed.data;
+
+  const fields = new Map<string, string>();
+  for (const issue of parsed.error.issues) {
+    const key = issue.path.join('.') || '_';
+    if (!fields.has(key)) fields.set(key, issue.message);
+  }
+  throw appError('VALIDATION', undefined, Object.fromEntries(fields));
+}
+
+function parseJsonObject(text: string): object {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw appError('VALIDATION');
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw appError('VALIDATION');
+  return value;
+}
+
+/** Cache-Control 이 없으면 no-store 를 단다. Response.redirect 처럼 헤더가 잠긴 응답은 새로 만든다. */
+function withNoStore(res: Response): Response {
+  if (res.headers.has('cache-control')) return res;
+  try {
+    res.headers.set('cache-control', 'no-store');
+    return res;
+  } catch {
+    const headers = new Headers(res.headers);
+    headers.set('cache-control', 'no-store');
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+}
