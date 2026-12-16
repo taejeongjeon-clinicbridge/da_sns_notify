@@ -67,7 +67,7 @@
    - 설정 화면: `아직 보낸 적 없음` · `정상 · 마지막 전송 없음` · `권한 필요 · 시작하기의 1단계에서 허용하세요` · `PC 시계가 서버와 N분 다릅니다.` · `서버가 저장하지 못해 다시 보냅니다(코드).` · `지금까지 보관 한도를 넘겨 버린 인입 N건.` · `지금까지 서버가 받지 않은 인입 N건.` · `알림 대상 계정 없음`과 그 설명 · `Slack 주소 없음`과 그 설명 · `열린 채널: 없음` · 도움말의 `먼저 아래 다섯 가지를 확인하세요.`
    - 웹: `이름 미확인은 통합에 넣지 않습니다.` · `2026-11-17 ~ 2026-12-16 · 30일` 모양의 기간 줄 · 감지 시간이 1시간이 안 되면 `N분` · `불러오는 중…` · `다시 읽기` · `다시 시도` · `서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.` · 404·500 화면의 글 전부 · 브라우저 탭 제목 `분석 · 고객 인입·예약·매출`
 6. 알림 담당이 아닌 브라우저는 감지 신호를 보내지 않으므로, 보낼 인입이 없는 동안 서버가 꺼져도 칩이 "로그인됨"으로 남는다. 다음 인입을 보내다 실패하면 "연결 안 됨"이 된다(알고 둔 것이다).
-7. "서버로 보내는 것" 카드는 목업 글 그대로 "아래 셋뿐"이고 셋째가 예약이다. 예약은 4단계에 생기므로 3단계만 배포하면 아직 없는 기능이 적혀 있는 셈이다. 그리고 4단계의 예약 **조회**(대화를 열 때 나간다, 기획서 §10)는 이 셋에 없다. 4단계에서 글을 고친다(구조 문서 8장 4단계에 적어 뒀다).
+7. "서버로 보내는 것" 카드는 목업 글 그대로 "아래 셋뿐"이고 셋째가 예약이다. 서버가 보낸 사람(`reported_by`)을 저장하므로 목업에 없는 한 문장(`로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.`)을 더했다. 예약은 4단계에 생기므로 3단계만 배포하면 아직 없는 기능이 적혀 있는 셈이다. 그리고 4단계의 예약 **조회**(대화를 열 때 나간다, 기획서 §10)는 이 셋에 없다. 4단계에서 글을 고친다(구조 문서 8장 4단계에 적어 뒀다).
 8. 배포할 때의 순서: migration → 서버 → 익스텐션. 인입 항목에 열쇠를 더하는 나중의 변경도 같다(옛 서버는 모르는 열쇠를 `INVALID`로 답하고, 그러면 익스텐션이 그 인입을 지운다).
 
 ## 작업 목록
@@ -775,7 +775,7 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
 6. 감지 신호를 보내는 조건(모두): `auth`가 `'in'` · `now − watcherState.lastHeartbeat <= OWNER_TIMEOUT_MS` · 마지막 시도(`lastBeatAt`)에서 5분 이상 지남(또는 시계가 뒤로 감) · `sw.slackReady()` · 알림 대상 계정이 있음. 보내기 **전에** 큐 안에서 `lastBeatAt = now`를 적는다(서버가 죽어도 5분에 한 번만 시도한다).
 7. `channelsOpen`: `sw.liveInboxPaths(now)`의 `/latest/inbox/` 뒤 낱말 하나로 정한다. `instagram_direct` → 그것, `wec` → 그것, `all` → 둘 다, 그 밖은 없음. 낱말이 객체의 물려받은 이름(`constructor`)이어도 없음이다(`Object.hasOwn`).
 8. 감지 신호의 답. 어느 쪽도 `attempts`·`lastOkAt`을 건드리지 않고, 신호를 보관하지 않는다.
-   - 성공: `lastBeatOkAt = 지금`. `lastFailCode`가 `'SERVER_DOWN'`이었으면(끊겼던 서버가 돌아왔다) `lastFailCode = null`, `nextTryAt = 0`으로 하고, 큐를 나온 뒤 곧바로 `flushInbound`를 부른다. `attempts`를 남기는 까닭: 신호는 받는데 묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게 된다. 다른 code면 `lastFailCode`도 `nextTryAt`도 그대로다(저장을 못 한 사실을 지우지 않는다).
+   - 성공: `lastBeatOkAt = 지금`. `lastFailCode`가 `'SERVER_DOWN'`·`'PERMISSION_OFF'`였으면(닿지 못하던 서버에 다시 닿았다. `PERMISSION_OFF`는 마지막 묶음에서 더한다) `lastFailCode = null`, `nextTryAt = 0`으로 하고, 큐를 나온 뒤 곧바로 `flushInbound`를 부른다. `attempts`를 남기는 까닭: 신호는 받는데 묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게 된다. 다른 code면 `lastFailCode`도 `nextTryAt`도 그대로다(저장을 못 한 사실을 지우지 않는다).
    - 실패 code가 `'SERVER_DOWN'`: `lastFailAt`·`lastFailCode`만 적는다. 그 밖의 실패는 아무것도 적지 않는다.
 
 **고칠 기존 시험**: `test/sw-auth.test.js`의 `a logout forgets the login and the prices, and keeps the waiting reports`에서 `inboundQueue = [{ id: 'q1', createdAt: 7 }]`의 `7`을 `Date.now()`로(1970년에 넣은 항목은 이제 72시간 규칙으로 버려진다). `test/sw-inbound.test.js`의 5번에서 `start({})`를 `start({ inboundState: { nextTryAt: Date.now() + 3600000 } })`로(쌓은 직후 보내기가 실패해 저장을 한 번 더 한다. 그 시험은 모으기의 저장만 본다).
@@ -797,7 +797,7 @@ sw.inbound = { onCandidate, onBadge, flushInbound(): Promise<void>, channelsOpen
     - 이어서 신호는 성공하고 batch는 500 `INTERNAL` → batch 요청 1번, `lastFailCode 'INTERNAL'`, `attempts 3`, `nextTryAt − lastFailAt`이 600000, `lastOkAt 5` 그대로.
     - `lastFailCode`가 `ITEM_RETRY`·`INTERNAL`이면 신호가 성공해도 그 code와 `nextTryAt later` 그대로, batch 요청 수 1 그대로.
     - 신호가 500 `INTERNAL`(`lastFailAt 1, lastFailCode 'ITEM_RETRY'`) → 두 값 그대로.
-    - `lastFailCode 'SERVER_DOWN'`, 신호와 batch 모두 성공 → 대기열 0, `attempts 0`, `assert.equal(lastFailCode, null)`.
+    - `lastFailCode`가 `'SERVER_DOWN'`일 때와 `'PERMISSION_OFF'`일 때 저마다, 신호와 batch 모두 성공 → 대기열 0, `attempts 0`, `assert.equal(lastFailCode, null)`.
 
 **돌릴 명령과 기대 결과**: `node --test --test-timeout=60000 extension/test/sw-inbound-send.test.js` → 12 pass. `node --test extension/test/*.test.js` → 503 pass, 0 fail. 앞 hook이 던져도 뒤 hook이 불리는 것은 `test/sw-seams.test.js`의 `broken hooks (throwing, rejecting, never ending) do not hold back Slack`이 이미 본다(더하지 않는다).
 
@@ -910,7 +910,7 @@ git commit -m "Report the beat and the open channels, and word the inbound rows"
 
    <section class="card" id="card-sends" aria-labelledby="h-sends">
      <h2 id="h-sends">서버로 보내는 것</h2>
-     <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다.</p>
+     <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>
      <ul class="lim">
        <li><b>인입</b>: 계정, 채널, 목록에 보이는 이름, 감지 시각, 건수</li>
        <li><b>감지 신호</b>: 계정, 시각, 열려 있는 채널</li>

@@ -652,9 +652,9 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
   | 그 밖의 전부: 네트워크 오류, 시간 초과, 5xx, 429, 401(갱신하고 다시 보낸 뒤에도), 403, 400, 그 밖의 상태, `results`가 없거나 길이가 다름 | 하나도 지우지 않는다 | **실패**: `lastFailCode` = 7-4의 code |
 
   - 실패하면 `attempts += 1`, `lastFailAt = now`, `nextTryAt = now + INBOUND_RETRY_DELAYS_MS[attempts − 1]`. `INBOUND_RETRY_DELAYS_MS = [30000, 120000, 600000, 1800000, 3600000]`이고 그 뒤로는 1시간을 되풀이한다. 429면 `retryAfterSec`(7-2)과 이 간격 중 긴 쪽을 쓴다. 401이 이어질 때도 같은 간격을 지킨다(부를 때마다 토큰 갱신이 함께 나가기 때문이다). 400은 익스텐션의 버그일 때만 나오지만(요청 수준에서는 겉모양만 보므로) 그때도 지우지 않고 72시간 한도에 맡긴다.
-  - 기다림을 일찍 끝내는 것은 둘이다. ① 로그인: `onHandled('AUTH_LOGIN')` 때 `auth.state`가 `'in'`이면 `attempts = 0`, `nextTryAt = 0`으로 되돌리고 보낸다. ② 서버 회복: 감지 신호가 성공했는데 그 전의 `lastFailCode`가 `'SERVER_DOWN'`이면 `nextTryAt = 0`으로 하고 보낸다. `attempts`는 그대로 둔다(묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게). 감지 신호를 보내지 않는 브라우저는 서버가 돌아와도 다음 시도까지 최대 1시간을 기다린다.
+  - 기다림을 일찍 끝내는 것은 둘이다. ① 로그인: `onHandled('AUTH_LOGIN')` 때 `auth.state`가 `'in'`이면 `attempts = 0`, `nextTryAt = 0`으로 되돌리고 보낸다. ② 서버 회복: 감지 신호가 성공했는데 그 전의 `lastFailCode`가 `'SERVER_DOWN'`이나 `'PERMISSION_OFF'`이면 `nextTryAt = 0`으로 하고 보낸다. `attempts`는 그대로 둔다(묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게). 감지 신호를 보내지 않는 브라우저는 서버가 돌아와도 다음 시도까지 최대 1시간을 기다린다.
 - **감지 신호**: 1분 알람에서 `now - lastBeatAt >= 5분`이고, 알림 담당 브라우저이고, `auth.state === 'in'`이고, 감지 담당 탭이 살아 있을 때(`now - watcherState.lastHeartbeat <= OWNER_TIMEOUT_MS`)만 보낸다. `channelsOpen`은 `sw.liveInboxPaths(now)`가 돌려주는 경로의 `/latest/inbox/` 뒤 낱말에서 낸다: `instagram_direct` → 인스타그램, `wec` → 왓츠앱, `all` → 둘 다(`content/watcher.js`의 `LIST_PATHS`와 같다). 실패해도 보관하지 않는다. 보내기 전에 `lastBeatAt`을 적는다(죽은 서버에도 5분에 한 번만). `lastBeatAt`이 지금보다 뒤면(PC 시계가 뒤로 감) 보낸다.
-  - 신호의 답도 서버에 닿는지를 적는다(보낼 인입이 없는 동안 서버가 꺼져도 서버 칩이 "연결 안 됨"이 되게): 성공이면 `lastBeatOkAt = now`이고 `lastFailCode`가 `'SERVER_DOWN'`이면 `null`로(다른 code는 그대로), 실패 code가 `'SERVER_DOWN'`이면 `lastFailAt`·`lastFailCode`를 적는다. `attempts`와 `lastOkAt`은 바꾸지 않고, `nextTryAt`은 위 ②에서만 바꾼다. 감지 신호를 보내지 않는 브라우저는 대기열이 빈 동안 서버가 꺼진 것을 모른다(칩이 "로그인됨"으로 남는다).
+  - 신호의 답도 서버에 닿는지를 적는다(보낼 인입이 없는 동안 서버가 꺼져도 서버 칩이 "연결 안 됨"이 되게): 성공이면 `lastBeatOkAt = now`이고 `lastFailCode`가 `'SERVER_DOWN'`·`'PERMISSION_OFF'`이면 `null`로(다른 code는 그대로), 실패 code가 `'SERVER_DOWN'`이면 `lastFailAt`·`lastFailCode`를 적는다. `attempts`와 `lastOkAt`은 바꾸지 않고, `nextTryAt`은 위 ②에서만 바꾼다. 감지 신호를 보내지 않는 브라우저는 대기열이 빈 동안 서버가 꺼진 것을 모른다(칩이 "로그인됨"으로 남는다).
 
 ### 7-7. 사이드바
 
