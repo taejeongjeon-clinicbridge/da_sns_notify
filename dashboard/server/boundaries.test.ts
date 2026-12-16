@@ -30,8 +30,10 @@ const DB_ALLOWED = 'lib/auth/identity.ts';
 const ROUTE_FILE = /^app\/(?:.+\/)?route\.[jt]sx?$/;
 const PUBLIC_ROUTES = [/^app\/api\/auth\//, /^app\/api\/dev\/login\/route\.ts$/, /^app\/api\/jobs\/auto-visit\/route\.ts$/];
 const UNWRAPPED_ROUTE = 'app/api/health/route.ts';
-// Next 가 화면으로 그리는 파일. page·layout 이 아닌 것도 서버에서 돌 수 있다.
-const SCREEN_FILE = /^app\/(?:.+\/)?(?:page|layout|template|default|loading|error|global-error|not-found)\.[jt]sx?$/;
+// Next 가 이름으로 알아보고 돌리는 파일. page·layout 이 아닌 화면도 서버에서 돌 수 있다.
+// metadata 파일(sitemap, icon2 등)은 route() 없이 주소가 되고, 최상위 middleware 는 모든 요청 앞에서 돈다.
+const SCREEN_FILE =
+  /^(?:middleware|app\/(?:.+\/)?(?:page|layout|template|default|loading|error|global-error|not-found|forbidden|unauthorized|sitemap|robots|manifest|(?:icon|apple-icon|opengraph-image|twitter-image)\d*))\.[jt]sx?$/;
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
 const REACH_BLOCKED_PACKAGE = /^(?:pg|kysely)(?:\/|$)/;
 /** 따라가지 않는 import. 화면을 그릴지 정하거나 순수 함수만 가져오고, 데이터는 화면에 넘기지 않는다. */
@@ -460,6 +462,24 @@ describe('파일 경계', () => {
     expect(reached(files)).toEqual([expected]);
   });
 
+  it.each([
+    'middleware.ts',
+    'app/sitemap.ts',
+    'app/robots.ts',
+    'app/manifest.ts',
+    'app/icon.tsx',
+    'app/icon2.tsx',
+    'app/(app)/z/apple-icon.tsx',
+    'app/(app)/z/opengraph-image.tsx',
+    'app/twitter-image.tsx',
+    'app/forbidden.tsx',
+    'app/unauthorized.tsx',
+  ])('14. Next 가 이름으로 알아보는 파일에서 따라가 잡는다: %s', (file) => {
+    expect(reached({ [file]: `import '@/server/a';`, 'server/a.ts': `import '@/db/client';`, ...DB })).toEqual([
+      `${file}: ④ ${file} → server/a.ts → db/client`,
+    ]);
+  });
+
   it.each<[string, Record<string, string>]>([
     [
       '타입만 가져온다',
@@ -487,6 +507,8 @@ describe('파일 경계', () => {
         'app/layout.tsx': `import './globals.css';\nimport x from 'pg-like';`,
         'app/api/me/route.ts': `import { meHandler } from '@/server/handlers/me';`,
         'server/handlers/me.ts': `import '@/db/client';`,
+        'app/(app)/z/icons.tsx': `import '@/db/client';`,
+        'lib/middleware.ts': `import '@/db/client';`,
         ...DB,
       },
     ],

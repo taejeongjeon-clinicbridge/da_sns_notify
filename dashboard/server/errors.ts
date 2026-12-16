@@ -84,9 +84,11 @@ export function appError(code: ErrorCode, message?: string, fields?: Record<stri
   return new AppError(code, ERROR_STATUS[code], message ?? DEFAULT_MESSAGES[code], fields);
 }
 
-/** 429 와 Retry-After. 초는 올림하고 1 이상이다(0 이면 바로 다시 부른다). */
+const DEFAULT_RETRY_AFTER_SEC = 60;
+
+/** 429 와 Retry-After. 초는 올림하고 1 이상이다(0 이면 바로 다시 부른다). 유한한 수가 아니면 60초다. */
 export function rateLimited(retryAfterSec: number): AppError {
-  const seconds = Math.max(1, Math.ceil(retryAfterSec));
+  const seconds = Number.isFinite(retryAfterSec) ? Math.max(1, Math.ceil(retryAfterSec)) : DEFAULT_RETRY_AFTER_SEC;
   return new AppError('RATE_LIMITED', ERROR_STATUS.RATE_LIMITED, DEFAULT_MESSAGES.RATE_LIMITED, undefined, seconds);
 }
 

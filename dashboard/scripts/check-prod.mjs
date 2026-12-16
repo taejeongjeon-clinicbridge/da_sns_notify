@@ -49,7 +49,7 @@ const LOCAL_AUTH = {
 const FAKE_COGNITO = {
   COGNITO_REGION: 'ap-northeast-2',
   COGNITO_USER_POOL_ID: 'ap-northeast-2_CheckProd1',
-  COGNITO_DOMAIN: 'check.auth.ap-northeast-2.amazoncognito.com',
+  COGNITO_DOMAIN: 'check.invalid',
   COGNITO_WEB_CLIENT_ID: 'webcheck',
   COGNITO_EXT_CLIENT_ID: 'extcheck',
 };

@@ -1,7 +1,8 @@
 // ID 토큰 검증기는 이것 하나다(구조 문서 4-1, 4-3). 로컬과 운영은 같은 코드를 지나고 발급자만 다르다.
 // 서명(JWKS)·iss·aud ∈ {웹, 익스텐션 client id}·token_use === 'id'·만료를 aws-jwt-verify 가 본다.
 // 만료된 진짜 토큰만 TOKEN_EXPIRED 이고, 토큰이 틀린 그 밖의 실패는 UNAUTHENTICATED 다.
-// 설정된 JWKS 를 받지 못하거나 읽지 못하면 토큰 탓이 아니므로 INTERNAL 이다(다시 로그인해도 풀리지 않는다).
+// 설정된 JWKS 를 받지 못하거나 그 겉모양이 틀리면 토큰 탓이 아니므로 INTERNAL 이다(다시 로그인해도 풀리지 않는다).
+// 풀 ID 나 리전을 잘못 적은 배포는 여기까지 오지 않는다: 진짜 토큰의 iss 가 설정과 달라 모두 401 이다.
 // 설정 문제(loadAuthConfig 실패, 로컬 JWKS 파일 없음)는 ConfigError 로 그대로 던진다(요청은 500, 열리지 않는다).
 
 import { readFileSync } from 'node:fs';

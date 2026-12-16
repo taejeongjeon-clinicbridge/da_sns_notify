@@ -68,6 +68,9 @@ describe('rateLimited', () => {
     [30, 30],
     [0, 1],
     [-5, 1],
+    [NaN, 60],
+    [Infinity, 60],
+    [-Infinity, 60],
   ])('%s초 → retryAfterSec %i', (sec, expected) => {
     expect(rateLimited(sec)).toMatchObject({ code: 'RATE_LIMITED', status: 429, retryAfterSec: expected });
   });
