@@ -1,10 +1,10 @@
 // 인입 묶음을 저장한다(구조 문서 5-2). 항목마다 따로 저장하고 결과도 항목마다 돌려준다.
 // 익스텐션은 retry 가 아닌 항목을 대기열에서 지운다. 다시 보내면 저장될 수 있는 항목에 다른 답을 하면 그 인입을 잃는다.
 
-import { saveNamed, saveUnnamed } from '@/db/repos/inbound';
+import { saveBeat, saveNamed, saveUnnamed } from '@/db/repos/inbound';
 import { namedKey, resolveDetectedAt } from '@/domain/inbound';
 import { kstDateOf } from '@/domain/kst';
-import { inboundItemSchema } from '@/domain/schemas/inbound';
+import { inboundItemSchema, type Heartbeat } from '@/domain/schemas/inbound';
 import { log } from '@/lib/log';
 import type { Ctx } from '@/server/http';
 
@@ -88,4 +88,16 @@ function faultOf(err: unknown): 'value' | 'down' | 'other' {
   if (/^08|^57P|^53300$/.test(code)) return 'down';
   // 23 계열(빈 값·제약·외래 열쇠)은 값 탓으로 보지 않는다. 표의 제약은 스키마가 먼저 보므로 여기까지 왔으면 서버나 migration 의 잘못이고, 버리면 잃는다
   return /^22/.test(code) ? 'value' : 'other';
+}
+
+/** 감지 신호를 저장한다. 시각은 서버가 받은 시각이다: PC 시계가 틀려도 감지 시간이 어긋나지 않는다. */
+export async function heartbeatHandler(ctx: Ctx, input: Heartbeat): Promise<{ ok: true; serverTime: string }> {
+  await saveBeat(ctx.db, {
+    assetId: input.assetId,
+    receivedAt: ctx.now,
+    igOpen: input.channelsOpen.includes('instagram_direct'),
+    waOpen: input.channelsOpen.includes('wec'),
+    reportedBy: ctx.identity.userId,
+  });
+  return { ok: true, serverTime: ctx.now.toISOString() };
 }

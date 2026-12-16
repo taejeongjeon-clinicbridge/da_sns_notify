@@ -64,3 +64,25 @@ export async function saveUnnamed(db: Db, input: SaveUnnamedInput): Promise<Save
     .executeTakeFirst();
   return row ? 'accepted' : 'duplicate';
 }
+
+export interface SaveBeatInput {
+  assetId: string;
+  receivedAt: Date;
+  igOpen: boolean;
+  waOpen: boolean;
+  reportedBy: string;
+}
+
+/** 감지 신호. 멱등 열쇠가 없다. 같은 신호가 두 번 저장돼도 감지 시간은 같다. */
+export async function saveBeat(db: Db, input: SaveBeatInput): Promise<void> {
+  await db
+    .insertInto('detection_heartbeats')
+    .values({
+      asset_id: input.assetId,
+      received_at: input.receivedAt,
+      ig_open: input.igOpen,
+      wa_open: input.waOpen,
+      reported_by: input.reportedBy,
+    })
+    .execute();
+}
