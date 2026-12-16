@@ -6,13 +6,15 @@
   "permissions": [
     "storage",
     "alarms",
-    "clipboardWrite"
+    "clipboardWrite",
+    "identity"
   ],
   "host_permissions": [
     "https://business.facebook.com/*",
     "https://hooks.slack.com/*",
     "https://api.deepl.com/*",
-    "https://api-free.deepl.com/*"
+    "https://api-free.deepl.com/*",
+    "https://inbound.invalid/*"
   ],
   "background": {
     "service_worker": "background.js"
