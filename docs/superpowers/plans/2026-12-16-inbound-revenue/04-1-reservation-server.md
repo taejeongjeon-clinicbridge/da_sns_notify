@@ -12,7 +12,7 @@
 
 모든 작업의 구현 세션과 검토 세션이 지킨다.
 
-1. **로그인 검사는 닫힌 쪽으로 실패한다. 데이터는 `/api/**`의 `route()`로만 나간다. 이름·전화번호·생년월일·여권 이름·피부 고민·폼 원문은 로그, 오류 응답의 `message`·`fields`, `ai_parse_calls`에 남지 않는다. AI로 글을 보내는 것은 서버의 `POST /api/reservations/parse`뿐이다. 로컬 커밋만 하고 푸시하지 않는다.**
+1. **로그인 검사는 닫힌 쪽으로 실패한다. 데이터는 `/api/**`의 `route()`로만 나간다(하나뿐인 예외는 Task 9의 `auto-visit`: `publicRoute`이고 비밀값을 스스로 확인하며 바꾼 건수만 답한다. 구조 문서 4-1). 이름·전화번호·생년월일·여권 이름·피부 고민·폼 원문은 로그, 오류 응답의 `message`·`fields`, `ai_parse_calls`에 남지 않는다. AI로 글을 보내는 것은 서버의 `POST /api/reservations/parse`뿐이다. 로컬 커밋만 하고 푸시하지 않는다.**
 2. 답과 보고는 한국어. 화면에 그대로 보이는 글(오류 글, `flags`의 글)은 작업 글에 적힌 것을 그대로 쓴다. 식별자·경로·명령·커밋 글은 영어.
 3. `dashboard/`만 고친다. `extension/`의 변경은 다른 세션의 것이니 올리거나 되돌리지 않고, `git status`·`git diff`에는 늘 경로를 붙인다. `app/`, `web/`, `chrome-extension/`, `mac/`(저장소 최상위)은 동결된 옛 코드다.
 4. **시험을 먼저 쓰고 실패하는 것을 본다.** 시험 번호는 파일마다 1부터이고, 번호 하나가 `it()` 하나다(`it.each`는 줄 수만큼 센다). 시험 이름은 한국어로, 번호 뒤에 무엇을 보는지 적는다. 더 필요한 확인은 같은 시험 안에 넣는다.
@@ -113,7 +113,7 @@
 | `domain/parse-post.ts`, `test/fixtures/forms.ts` | AI가 옮겨 적은 값을 예약 항목으로, 가짜 폼 열 가지 | 6 |
 | `lib/ai/form-parser.ts`, `fake.ts`, `prompt.ts`, `anthropic.ts` | 파서의 자리와 시간 한도, 가짜 파서, 요청 모양, 대체 모델 | 7 |
 | `lib/config.ts`, `lib/ai/index.ts`, `db/repos/ai-calls.ts`, `server/handlers/reservation-parse.ts` | AI 설정, 파서 고르기, 호출 제한, 폼 읽기 | 8 |
-| `server/auto-visit.ts` | 비밀값 확인, 매일의 자동 방문완료 | 9 |
+| `server/auto-visit.ts`, `lib/config.ts`(`loadJobSecret`), `db/repos/reservations.ts`(`lockDueVisits`, `ChangedBy`) | 비밀값 확인, 매일의 자동 방문완료, 바꿀 예약을 잠그며 읽기 | 9 |
 | `app/api/reservations/**/route.ts`, `app/api/jobs/auto-visit/route.ts` | 경로 여섯과 하나(로직 없음) | 4, 5, 8, 9 |
 
 ## 작업 목록
@@ -1535,5 +1535,5 @@ git commit -m "Add the daily auto-visit job endpoint" -- dashboard/lib/config.ts
 | 7-4 | `RESV_CREATE`의 응답에 `existing` | 위 표 3번 |
 | 8장 | 4.4와 4.5를 한 작업으로(Task 5), 4.8의 앞쪽(대체 모델, 답 검사)을 4.7과 함께(Task 7) | 한 파일을 함께 고친다 · 키 없이 시험할 수 있다 |
 | 3장 | `reservation_audit`에 `check ((actor_kind = 'auto') = (actor_id is null))` | 위 표 23번 |
-| 5-3, 4-3의 환경 값 | `auto-visit`: 50건씩 저장, 잠긴 행은 기다림, 운영의 `JOB_SECRET`은 32자 이상 | 위 표 20–22번 |
+| 5-3, 4-1의 환경 값 | `auto-visit`: 50건씩 저장, 잠긴 행은 기다림, 운영의 `JOB_SECRET`은 32자 이상 | 위 표 20–22번 |
 | 8장 6.8 | 4단계로 당겨 Task 9에서 한다. 번호는 그대로 두고 의존은 4.4 하나 | 지휘 세션 결정(2026-12-17) |
