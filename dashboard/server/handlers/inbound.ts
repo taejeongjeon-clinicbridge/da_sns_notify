@@ -34,7 +34,7 @@ export async function inboundBatchHandler(
     } catch (err) {
       log.debugError(err);
       const fault = faultOf(err);
-      // 접속 시도 하나가 5초까지 걸린다. 계속하면 익스텐션의 10초를 넘어 이미 저장한 결과도 전하지 못한다.
+      // 접속 시도 하나가 5초, 질의 하나가 4초까지 걸린다(db/client.ts). 계속하면 익스텐션의 10초를 넘어 이미 저장한 결과도 전하지 못한다.
       down = fault === 'down';
       results.push({ id, ...(fault === 'value' ? INVALID : RETRY) });
     }
@@ -82,10 +82,13 @@ async function saveItem(ctx: Ctx, raw: unknown): Promise<Outcome> {
 }
 
 function faultOf(err: unknown): 'value' | 'down' | 'other' {
+  // 코드의 버그다. 접속 실패로 보면 한 항목이 뒤의 모든 항목을 막는다. localhost 의 접속 거절인 AggregateError 는 여기에 들지 않는다
+  if ([TypeError, RangeError, ReferenceError, SyntaxError].some((type) => err instanceof type)) return 'other';
   const code = (err as { code?: unknown } | null)?.code;
   // SQLSTATE 가 없으면 DB 가 답한 것이 아니다(접속 거절·시간 초과·끊긴 연결). 숫자가 하나는 든다: 'EPIPE' 와 가른다
   if (typeof code !== 'string' || !/^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return 'down';
-  if (/^08|^57P|^53300$/.test(code)) return 'down';
+  // 08·57P 끊긴 연결, 28 로그인 거절, 3D000 DB 없음, 53300 접속이 가득 참, 57014 질의 시간 초과
+  if (/^(?:08|28|57P)|^(?:3D000|53300|57014)$/.test(code)) return 'down';
   // 23 계열(빈 값·제약·외래 열쇠)은 값 탓으로 보지 않는다. 표의 제약은 스키마가 먼저 보므로 여기까지 왔으면 서버나 migration 의 잘못이고, 버리면 잃는다
   return /^22/.test(code) ? 'value' : 'other';
 }

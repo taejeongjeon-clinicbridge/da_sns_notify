@@ -12,15 +12,59 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 
 export type Db = Kysely<Database>;
 
-export function createDb(connectionString: string): Db {
-  // 기본값은 끝없이 기다린다: 답이 없는 DB 앞에서 요청이 실패하지도 끝나지도 않는다. 네트워크가 필요해 시험은 두지 않는다.
+/** 질의 하나의 제한(ms). */
+export interface QueryLimits {
+  /** 서버가 끊는다(statement_timeout, 57014). 잠긴 표 앞에서 기다리는 일까지 서버에서 끝난다. */
+  statementMs: number;
+  /** 이쪽에서 끊는다. 망이 먹통이면 서버의 답도 오지 않는다. 서버가 먼저 답하도록 statementMs 보다 길게 둔다. */
+  queryMs: number;
+}
+
+// 접속을 기다리는 5초 + 질의 4초 = 9초. 익스텐션은 10초를 기다린다(lib/serverconfig.js 의 SERVER_TIMEOUT_MS).
+// 하나가 걸리면 묶음 저장은 거기서 멈추고 답한다. 제한 안에 끝나는 느린 질의가 여럿이면 그 합은 여기서 막지 못한다.
+const QUERY_LIMITS: QueryLimits = { statementMs: 3000, queryMs: 4000 };
+
+export function createDb(connectionString: string, limits: QueryLimits = QUERY_LIMITS): Db {
+  // 기본값은 끝없이 기다린다: 답이 없는 DB 앞에서 요청이 실패하지도 끝나지도 않는다.
   // 5초는 새 접속뿐 아니라 다섯이 모두 쓰이는 동안 빈자리를 기다리는 시간에도 걸린다. 저장은 접속을 한 번에 하나만, 분석 읽기는 셋까지 함께 쓴다.
-  const pool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool({
+    connectionString,
+    max: 5,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: limits.statementMs,
+  });
   // 쉬고 있는 연결이 끊겨도 프로세스를 죽이지 않는다. 오류 글에는 주소가 들 수 있어 code 만 남긴다.
   pool.on('error', () => {
     log.error({ code: 'DB_POOL_ERROR' });
   });
+  pool.on('connect', (client) => {
+    // pool 은 쉬는 접속만 듣는다. 빌려 간 접속이 끊길 때 듣는 것이 없으면 uncaughtException 이 된다.
+    // 그때는 그 접속의 질의가 실패하므로 여기서 따로 적지 않는다.
+    client.on('error', () => {});
+    limitQueries(client, limits.queryMs);
+  });
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+}
+
+/**
+ * 제한을 넘긴 질의를 실패시키고 그 접속을 버린다. 서버가 끊은 질의(57014)의 접속도 버린다.
+ * pg 의 query_timeout 은 쓰지 않는다: 질의만 실패시키고 접속은 그대로 pool 에 돌아가, 다음 질의가 끝나지 않은 질의 뒤에 선다.
+ * end() 는 도는 질의가 있으면 소켓을 바로 끊고(질의는 code 없는 오류로 실패한다), pool 은 end() 를 부른 접속을 다시 쓰지 않는다.
+ */
+function limitQueries(client: pg.PoolClient, queryMs: number): void {
+  const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  const limited = async (...args: unknown[]): Promise<unknown> => {
+    const timer = setTimeout(() => void client.end(), queryMs);
+    try {
+      return await query(...args);
+    } catch (err) {
+      if ((err as { code?: unknown }).code === '57014') void client.end();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  client.query = limited as typeof client.query;
 }
 
 // Next 개발 서버가 모듈을 다시 읽어도 pool 이 늘지 않게 globalThis 에 둔다.

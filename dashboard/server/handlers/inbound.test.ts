@@ -53,15 +53,19 @@ describe('inboundBatchHandler', () => {
   });
 
   it.each([
-    [3, '40001'],
-    [4, '42P01'],
-    [5, '57014'],
-    [6, '53100'],
-    [7, '23503'],
-    [8, '23502'],
-    [9, '23514'],
-  ])('%i. 그 밖의 DB 오류 %s → 그 항목만 retry, 다음 항목은 저장한다', async (_no, code) => {
-    vi.mocked(saveNamed).mockRejectedValueOnce(sqlError(code));
+    [3, '40001', sqlError('40001')],
+    [4, '42P01', sqlError('42P01')],
+    // 코드의 버그는 SQLSTATE 가 없어도 접속 실패가 아니다.
+    [5, 'TypeError', new TypeError('x is not a function')],
+    [5, 'RangeError', new RangeError('Invalid Date')],
+    [5, 'ReferenceError', new ReferenceError('x is not defined')],
+    [5, 'SyntaxError', new SyntaxError('Unexpected token')],
+    [6, '53100', sqlError('53100')],
+    [7, '23503', sqlError('23503')],
+    [8, '23502', sqlError('23502')],
+    [9, '23514', sqlError('23514')],
+  ])('%i. 그 밖의 오류 %s → 그 항목만 retry, 다음 항목은 저장한다', async (_no, _label, err) => {
+    vi.mocked(saveNamed).mockRejectedValueOnce(err);
 
     const { results } = await inboundBatchHandler(ctx, { items: [named(1), named(2)] });
 
@@ -74,12 +78,18 @@ describe('inboundBatchHandler', () => {
 
   it.each([
     [10, 'ECONNREFUSED', sqlError('ECONNREFUSED')],
+    // localhost 는 주소가 둘(::1, 127.0.0.1)이라 거절이 묶여서 온다.
+    [10, 'AggregateError', Object.assign(new AggregateError([sqlError('ECONNREFUSED')]), { code: 'ECONNREFUSED' })],
     [11, 'code 없음', new Error('timeout exceeded when trying to connect')],
     [12, 'EPIPE', sqlError('EPIPE')],
     [13, '08006', sqlError('08006')],
     [14, '57P01', sqlError('57P01')],
     [15, '57P03', sqlError('57P03')],
     [16, '53300', sqlError('53300')],
+    [16, '57014', sqlError('57014')],
+    [16, '28000', sqlError('28000')],
+    [16, '28P01', sqlError('28P01')],
+    [16, '3D000', sqlError('3D000')],
   ])('%i. 접속 실패(%s) → 남은 항목은 보지도 시도하지도 않고 모두 retry', async (_no, _label, err) => {
     vi.mocked(saveNamed).mockResolvedValueOnce('accepted').mockRejectedValueOnce(err);
 

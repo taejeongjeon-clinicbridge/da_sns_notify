@@ -121,18 +121,27 @@ describe('POST /api/inbound/batch', () => {
     expect(await namedRows()).toMatchObject([{ sender_name: 'Emily Carter' }]);
   });
 
-  it('22. 실제로 닿지 않는 DB 에서는 모든 항목이 retry 다', async () => {
+  // localhost 의 거절은 AggregateError 로 온다(주소가 둘이다).
+  it('22. 실제로 닿지 않는 DB 에서는 한 번만 시도하고 모든 항목이 retry 다', async () => {
     const ctx = await makeCtx({ now: TEST_NOW });
-    const unreachable = createDb('postgres://postgres:postgres@127.0.0.1:1/x_test');
-    try {
-      const { results } = await inboundBatchHandler({ ...ctx, db: unreachable }, { items: [named(1), unnamed(2)] });
+    for (const host of ['127.0.0.1', 'localhost']) {
+      lines.length = 0;
+      const unreachable = createDb(`postgres://postgres:postgres@${host}:1/x_test`);
+      try {
+        const { results } = await inboundBatchHandler({ ...ctx, db: unreachable }, { items: [named(1), unnamed(2)] });
 
-      expect(results).toEqual([
-        { id: id(1), status: 'retry' },
-        { id: id(2), status: 'retry' },
-      ]);
-    } finally {
-      await unreachable.destroy();
+        expect(results).toEqual([
+          { id: id(1), status: 'retry' },
+          { id: id(2), status: 'retry' },
+        ]);
+        // JSON 이 아닌 줄은 debugError 의 stack 이다. 시도 한 번에 하나다.
+        expect(lines.filter((line) => !line.startsWith('{'))).toHaveLength(1);
+        expect(lines.filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as unknown)).toEqual([
+          { level: 'error', time: expect.any(String), code: 'INBOUND_DB_DOWN', count: 2 },
+        ]);
+      } finally {
+        await unreachable.destroy();
+      }
     }
   });
 
