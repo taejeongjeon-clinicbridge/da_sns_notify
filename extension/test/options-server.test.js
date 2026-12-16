@@ -1,0 +1,232 @@
+// 설정 화면의 로그인 카드 조작기(options/server.js). 가짜 요소로 확인한다.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const H = require('../options/helpers.js');
+const { createServerCard } = require('../options/server.js');
+
+const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'login', 'loginText', 'result'];
+const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
+const LOGOUT_FAILED = '로그아웃하지 못했습니다. 다시 시도하세요.';
+const FORBIDDEN_TEXT = '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
+
+const fe = () => ({
+  hidden: false, textContent: '', disabled: false, className: '', _h: {},
+  addEventListener(t, f) { this._h[t] = f; },
+  click() { return this._h.click ? this._h.click() : undefined; }
+});
+
+function mk(send) {
+  const els = {};
+  KEYS.forEach((k) => { els[k] = fe(); });
+  const changed = { n: 0 };
+  const card = createServerCard({ els, send, H, onChanged: () => { changed.n++; } });
+  return { els, changed, card };
+}
+
+function gate() {
+  let open, fail;
+  const promise = new Promise((res, rej) => { open = res; fail = rej; });
+  return { promise, open, fail };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+const never = () => { throw new Error('send must not be called'); };
+
+test('signed out: shows the login row only, with an enabled button and no result text', () => {
+  const { els, card, changed } = mk(never);
+  card.render({ auth: 'out' });
+  assert.equal(els.boxIn.hidden, true);
+  assert.equal(els.boxOut.hidden, false);
+  assert.equal(els.expired.hidden, true);
+  assert.equal(els.loginText.textContent, 'Google로 로그인');
+  assert.equal(els.login.disabled, false);
+  assert.ok(els.sub.textContent.startsWith('회사 Google 계정(@clinicbridge.co.kr)으로'));
+  assert.equal(els.result.textContent, '');
+  assert.equal(els.result.className, 'result');
+  assert.equal(changed.n, 0);
+});
+
+test('signed in: shows the account row with email, role, avatar and an enabled logout button', () => {
+  const { els, card } = mk(never);
+  card.render(IN);
+  assert.equal(els.boxIn.hidden, false);
+  assert.equal(els.boxOut.hidden, true);
+  assert.equal(els.expired.hidden, true);
+  assert.equal(els.email.textContent, 'a@clinicbridge.co.kr');
+  assert.equal(els.role.textContent, '상담사 · 예약 등록·수정·상태 변경·매출 입력');
+  assert.equal(els.av.textContent, 'A');
+  assert.equal(els.logout.textContent, '로그아웃');
+  assert.equal(els.logout.disabled, false);
+  assert.equal(els.sub.textContent, '로그인한 동안 인입 기록과 예약 등록을 씁니다.');
+  // 로그아웃되면 앞 사람의 이메일·역할이 요소에 남지 않는다.
+  card.render({ auth: 'out' });
+  assert.equal(els.email.textContent, '');
+  assert.equal(els.role.textContent, '');
+});
+
+test('expired asks to log in again; no status yet or a null status disables login', () => {
+  const { els, card } = mk(never);
+  const unavailable = () => {
+    assert.equal(els.login.disabled, true);
+    assert.ok(els.sub.textContent.startsWith('로그인 기능을 불러오지 못했습니다.'));
+  };
+  unavailable(); // 만든 직후. render 를 부르기 전이다
+  card.render({ auth: 'expired', email: 'a@x' });
+  assert.equal(els.expired.hidden, false);
+  assert.equal(els.loginText.textContent, 'Google로 다시 로그인');
+  assert.equal(els.boxOut.hidden, false);
+  assert.equal(els.login.disabled, false);
+  card.render(null);
+  unavailable();
+  assert.equal(els.expired.hidden, true);
+});
+
+test('login click: sends AUTH_LOGIN once while busy, then reports the change', async () => {
+  const g = gate();
+  const sent = [];
+  const { els, card, changed } = mk((m) => { sent.push(m); return g.promise; });
+  card.render({ auth: 'out' });
+  els.login.click();
+  assert.equal(els.loginText.textContent, '로그인 창을 여는 중…');
+  assert.equal(els.login.disabled, true);
+  assert.deepEqual(sent, [{ type: 'AUTH_LOGIN' }]);
+  els.login.click();
+  els.logout.click(); // 로그인하는 동안에는 로그아웃도 보내지 않는다
+  assert.equal(sent.length, 1);
+  assert.equal(changed.n, 0);
+  g.open({ ok: true, email: 'a@clinicbridge.co.kr', role: 'counselor' });
+  await tick();
+  assert.equal(changed.n, 1);
+  assert.equal(els.login.disabled, false);
+  assert.equal(els.result.textContent, '');
+  assert.equal(els.result.className, 'result');
+});
+
+test('login failure: shows the text for the code and lets the user press again', async () => {
+  const a = mk(async () => ({ ok: false, code: 'FORBIDDEN' }));
+  a.card.render({ auth: 'out' });
+  a.els.login.click();
+  await tick();
+  assert.equal(a.els.result.textContent, FORBIDDEN_TEXT);
+  assert.equal(a.els.result.className, 'result error');
+  assert.equal(a.els.loginText.textContent, 'Google로 로그인');
+  assert.equal(a.changed.n, 1);
+
+  const b = mk(async () => ({ ok: false, code: 'LOGIN_FAILED' }));
+  b.card.render({ auth: 'out' });
+  b.els.login.click();
+  await tick();
+  assert.ok(b.els.result.textContent.startsWith('로그인을 끝내지 못했습니다.'));
+
+  const g = gate();
+  const c = mk(() => g.promise);
+  c.card.render({ auth: 'out' });
+  c.els.login.click();
+  g.fail(new Error('no receiver'));
+  await tick();
+  assert.equal(c.els.result.textContent, '로그인하지 못했습니다. 다시 시도하세요.');
+  assert.equal(c.els.result.className, 'result error');
+  assert.equal(c.els.login.disabled, false);
+  assert.equal(c.changed.n, 1);
+  // 다시 누르면 앞의 실패 글을 바로 지운다.
+  c.els.login.click();
+  assert.equal(c.els.result.textContent, '');
+  assert.equal(c.els.result.className, 'result');
+  await tick();
+});
+
+test('logout click: sends AUTH_LOGOUT once while busy, then reports the change', async () => {
+  const g = gate();
+  const sent = [];
+  const { els, card, changed } = mk((m) => { sent.push(m); return g.promise; });
+  card.render(IN);
+  els.logout.click();
+  assert.equal(els.logout.textContent, '로그아웃하는 중…');
+  assert.equal(els.logout.disabled, true);
+  els.logout.click();
+  els.login.click();
+  assert.deepEqual(sent, [{ type: 'AUTH_LOGOUT' }]);
+  g.open({ ok: true });
+  await tick();
+  assert.equal(changed.n, 1);
+  assert.equal(els.logout.disabled, false);
+  assert.equal(els.result.textContent, '');
+  assert.equal(els.result.className, 'result');
+});
+
+test('logout failure: the text survives status refreshes until the account is really signed out', async () => {
+  const a = mk(async () => ({ ok: false, code: 'REJECTED' }));
+  const failed = (els) => {
+    assert.equal(els.result.textContent, LOGOUT_FAILED);
+    assert.equal(els.result.className, 'result error');
+  };
+  a.card.render(IN);
+  a.els.logout.click();
+  await tick();
+  failed(a.els);
+  assert.equal(a.els.logout.disabled, false);
+  assert.equal(a.changed.n, 1);
+  a.card.render(IN);
+  failed(a.els);
+  a.card.render(IN);
+  failed(a.els);
+  a.card.render(null);
+  failed(a.els);
+  a.card.render({ auth: 'out' });
+  assert.equal(a.els.result.textContent, '');
+  assert.equal(a.els.result.className, 'result');
+
+  const b = mk(() => Promise.reject(new Error('no receiver')));
+  b.card.render(IN);
+  b.els.logout.click();
+  await tick();
+  failed(b.els);
+  assert.equal(b.els.logout.disabled, false);
+  assert.equal(b.changed.n, 1);
+  b.card.render(IN);
+  failed(b.els);
+});
+
+test('refreshes do not end a pending login or hide its failure; onChanged errors are swallowed; no network or token words', async () => {
+  const g = gate();
+  const { els, card } = mk(() => g.promise);
+  card.render({ auth: 'out' });
+  els.login.click();
+  card.render({ auth: 'out' });
+  assert.equal(els.login.disabled, true);
+  assert.equal(els.loginText.textContent, '로그인 창을 여는 중…');
+  g.open({ ok: false, code: 'FORBIDDEN' });
+  await tick();
+  card.render({ auth: 'out' });
+  assert.equal(els.result.textContent, FORBIDDEN_TEXT);
+  assert.equal(els.result.className, 'result error');
+  card.render(IN);
+  assert.equal(els.result.textContent, '');
+  assert.equal(els.result.className, 'result');
+
+  const unhandled = [];
+  const onUnhandled = (e) => { unhandled.push(e); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (const onChanged of [() => { throw new Error('boom'); }, () => Promise.reject(new Error('boom'))]) {
+      const e2 = {};
+      KEYS.forEach((k) => { e2[k] = fe(); });
+      const c2 = createServerCard({ els: e2, send: async () => ({ ok: true }), H, onChanged });
+      c2.render({ auth: 'out' });
+      e2.login.click();
+      await tick();
+      await tick();
+      assert.equal(e2.login.disabled, false);
+    }
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
+
+  const src = fs.readFileSync(path.join(__dirname, '..', 'options', 'server.js'), 'utf8');
+  ['fetch(', 'chrome.', 'document.', 'idToken', 'refreshToken'].forEach((w) => {
+    assert.ok(!src.includes(w), w);
+  });
+});
