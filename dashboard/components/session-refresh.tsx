@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { refreshOnce } from '@/lib/client/session';
+import { goToLogin, refreshOnce } from '@/lib/client/session';
 
 /** 로그인이 만료된 화면 대신 그린다. 갱신되면 화면을 다시 그리고, 아니면 로그인 화면으로 보낸다. */
 export function SessionRefresh() {
@@ -15,8 +15,7 @@ export function SessionRefresh() {
       if (refreshed) {
         router.refresh();
       } else {
-        // 만료된 화면을 기록에 남기지 않는다. 남기면 로그인 화면에서 뒤로 갈 때 다시 튕긴다.
-        window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+        goToLogin();
       }
     });
     return () => {

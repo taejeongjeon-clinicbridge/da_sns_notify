@@ -57,3 +57,8 @@ export const refreshOnce = createRefresher({
   storage: () => sessionStorage,
   now: () => Date.now(),
 });
+
+/** 로그인 화면으로 보낸다. 만료된 화면을 기록에 남기지 않는다. 남기면 로그인 화면에서 뒤로 갈 때 다시 튕긴다. */
+export function goToLogin(location: Pick<Location, 'pathname' | 'search' | 'replace'> = window.location): void {
+  location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+}
