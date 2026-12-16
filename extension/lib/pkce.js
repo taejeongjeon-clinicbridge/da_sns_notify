@@ -9,9 +9,12 @@
   }
 
   // 43자. 서버가 받는 verifier와 state의 모양에 모두 맞으므로 state도 이 함수로 만든다.
+  // 글자나 빈 칸은 0으로 읽혀 늘 같은 verifier가 되므로 칸마다 바이트인지 본다.
   function makeVerifier(rand) {
     const bytes = rand(VERIFIER_BYTES);
-    if (!bytes || bytes.length !== VERIFIER_BYTES) throw new Error('rand must return 32 bytes');
+    let ok = !!bytes && bytes.length === VERIFIER_BYTES;
+    for (let i = 0; ok && i < VERIFIER_BYTES; i++) ok = Number.isInteger(bytes[i]) && bytes[i] >= 0 && bytes[i] <= 255;
+    if (!ok) throw new Error('rand must return 32 bytes');
     return base64url(bytes);
   }
 
@@ -34,7 +37,7 @@
     let query;
     try { query = new URL(url).searchParams; } catch (e) { return { ok: false, reason: 'bad_url' }; }
     const gotState = query.get('state');
-    if (gotState === null || gotState !== state) return { ok: false, reason: 'state' };
+    if (!gotState || gotState !== state) return { ok: false, reason: 'state' };
     if (query.has('error')) return { ok: false, reason: 'error', error: query.get('error') };
     const code = query.get('code');
     if (!code) return { ok: false, reason: 'no_code' };

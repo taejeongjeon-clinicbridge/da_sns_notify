@@ -21,7 +21,7 @@ test('kstWallToMs reads a KST wall time', () => {
 });
 
 test('kstWallToMs returns null for a wrong shape or a time that does not exist', () => {
-  for (const bad of ['2026-12-16T24:00', '2026-12-16T10:60', '2026-12-16 14:00', '2026-12-16T14:00:00', '2026-02-30T10:00', '', undefined]) {
+  for (const bad of ['2026-12-16T24:00', '2026-12-16T10:60', '2026-12-16 14:00', '2026-12-16T14:00:00', '2026-02-30T10:00', '0026-12-16T14:00', '', undefined]) {
     assert.strictEqual(K.kstWallToMs(bad), null, String(bad));
   }
 });

@@ -30,6 +30,16 @@ test('makeVerifier with real random bytes fits the server shape and differs each
 test('makeVerifier throws when the random source does not return 32 bytes', () => {
   assert.throws(() => P.makeVerifier(() => new Uint8Array(31)), /32/);
   assert.throws(() => P.makeVerifier(() => 'x'), /32/);
+  const notBytes = {
+    'a 32-character string': 'x'.repeat(32),
+    'an array of empty slots': new Array(32),
+    'an array of NaN': Array(32).fill(NaN),
+    'an object with only a length': { length: 32 },
+    'one value above 255': Array(32).fill(0).with(31, 256),
+    'one negative value': Array(32).fill(0).with(31, -1),
+    'one fraction': Array(32).fill(0).with(31, 1.5),
+  };
+  for (const [what, value] of Object.entries(notBytes)) assert.throws(() => P.makeVerifier(() => value), /32/, what);
 });
 
 test('challengeOf matches the RFC 7636 appendix B example', async () => {
@@ -65,6 +75,7 @@ test('parseRedirect reports why a redirect is not usable, checking the state fir
   assert.deepEqual(P.parseRedirect(REDIRECT + '?code=abc&state=S2', 'S1'), fail('state'));
   assert.deepEqual(P.parseRedirect(REDIRECT + '?code=abc', 'S1'), fail('state'));
   assert.deepEqual(P.parseRedirect(REDIRECT + '?code=abc', null), fail('state'));
+  assert.deepEqual(P.parseRedirect(REDIRECT + '?code=abc&state=', ''), fail('state'));
   assert.deepEqual(P.parseRedirect(REDIRECT + '?error=access_denied&state=S1', 'S1'), { ok: false, reason: 'error', error: 'access_denied' });
   assert.deepEqual(P.parseRedirect(REDIRECT + '?error=x&state=S2', 'S1'), fail('state'));
   assert.deepEqual(P.parseRedirect(REDIRECT + '?state=S1', 'S1'), fail('no_code'));
