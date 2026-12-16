@@ -128,9 +128,14 @@ test('withServer adds the server reply and its site access to a copy of the stat
   assert.equal(st.server, undefined);
   assert.deepEqual(Object.keys(st.permissions), ['a']);
   assert.equal(H.withServer(st, { auth: 'in', permission: true }, 'P').permissions.P, true);
-  const unread = H.withServer(st, null, 'P');
+  assert.equal(H.withServer(st, { auth: 'in' }, 'P').permissions.P, false); // permission 이 없는 응답은 허용이 아니다
+  const unread = H.withServer(st, null, 'P', false);
   assert.equal(unread.server, null);
-  assert.equal(unread.permissions.P, true);
+  assert.equal(unread.permissions.P, false);
+  assert.equal(H.withServer(st, null, 'P', true).permissions.P, true);
+  assert.equal(H.withServer(st, null, 'P').permissions.P, true);
+  assert.equal(H.withServer(st, sv, 'P', true).permissions.P, false); // 서버 응답이 있으면 allowed 를 보지 않는다
+  assert.equal(H.withServer(st, { auth: 'in', permission: true }, 'P', false).permissions.P, true);
   assert.deepEqual(H.withServer(st, sv, null).permissions, { a: true });
   assert.deepEqual(H.withServer({ assetId: 'A1' }, sv, 'P').permissions, { P: false });
 });
@@ -165,6 +170,7 @@ test('loginCardModel: each login state, while busy, and when the server part did
   const leaving = H.loginCardModel(admin, 'logout');
   assert.equal(leaving.logoutLabel, '로그아웃하는 중…');
   assert.equal(leaving.logoutDisabled, true);
+  assert.equal(leaving.loginDisabled, true);
   const out = H.loginCardModel({ auth: 'out' }, null);
   assert.equal(out.mode, 'out');
   assert.equal(out.showExpired, false);
@@ -184,6 +190,7 @@ test('loginCardModel: each login state, while busy, and when the server part did
   const opening = H.loginCardModel({ auth: 'out' }, 'login');
   assert.equal(opening.loginLabel, '로그인 창을 여는 중…');
   assert.equal(opening.loginDisabled, true);
+  assert.equal(opening.logoutDisabled, true);
   assert.equal(H.loginCardModel({ auth: 'expired' }, 'login').loginLabel, '로그인 창을 여는 중…');
   const none = H.loginCardModel(null, null);
   assert.equal(none.mode, 'unavailable');

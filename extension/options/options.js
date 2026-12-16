@@ -187,7 +187,7 @@
   }
 
   function renderSteps(st, now) {
-    const steps = MBX.startSteps(st).filter(function (s) { return $('step-' + s.id); });
+    const steps = MBX.startSteps(st).filter(function (s) { return $('step-' + s.id); }); // 아직 자리가 없는 로그인 단계를 그리지도 세지도 않는다. 6단계를 그리면 이 거르기를 지운다
     let done = 0;
     steps.forEach(function (s, i) {
       const li = $('step-' + s.id);

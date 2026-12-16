@@ -144,6 +144,7 @@ test('server 3-5: access off → 권한 필요, last send could not reach the se
   const noAccess = S.serverStatus(sv({ permission: false }));
   assert.deepEqual(pick(noAccess), ['red', '권한 필요']);
   assert.equal(noAccess.section, 'start');
+  assert.deepEqual(pick(S.serverStatus(sv({ permission: undefined }))), ['red', '권한 필요']);
   const down = S.serverStatus(sv({ lastFailCode: 'SERVER_DOWN' }));
   assert.deepEqual(pick(down), ['red', '연결 안 됨']);
   assert.equal(down.section, 'server');
@@ -171,5 +172,6 @@ test('steps: server access counts as a site, and the account step cannot be skip
     const steps = S.startSteps(base({ slackEnabled: false, assetId: '', server: server }));
     assert.equal(steps[2].state, want, 'account, auth=' + auth);
     assert.equal(steps[1].state, 'skip', 'webhook, auth=' + auth);
+    assert.equal(steps[4].state, 'skip', 'slackTest, auth=' + auth);
   }
 });

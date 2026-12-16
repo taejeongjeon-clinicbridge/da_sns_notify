@@ -135,10 +135,11 @@
   // ---- 로그인·기록 ----
   // 아래의 server 는 GET_SERVER_STATUS 응답이다. 읽지 못했으면 null.
 
-  // GET_STATUS 응답에 서버 응답을 붙인 새 객체. 서버 응답을 읽지 못했으면 권한 문제로 잘못 안내하지 않게 허용된 것으로 둔다.
-  function withServer(st, sv, pattern) {
+  // GET_STATUS 응답에 서버 응답을 붙인 새 객체. allowed 는 서버 응답을 읽지 못했을 때 설정 화면이 직접 물은
+  // 사이트 액세스다. 그것도 물을 수 없었으면(undefined) 허용으로 본다.
+  function withServer(st, sv, pattern, allowed) {
     const permissions = Object.assign({}, st.permissions);
-    if (typeof pattern === 'string') permissions[pattern] = sv ? sv.permission === true : true;
+    if (typeof pattern === 'string') permissions[pattern] = sv ? sv.permission === true : allowed !== false;
     return Object.assign({}, st, { server: sv || null, permissions: permissions });
   }
 
