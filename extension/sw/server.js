@@ -1,0 +1,109 @@
+(function (root) {
+  // 우리 서버를 부르는 유일한 곳이다. 두 함수 모두 직렬 큐 밖에서만 부르고, 어떤 경우에도 reject 하지 않는다.
+  // 토큰·주소·본문은 로그에 남기지 않는다.
+  const sw = root.sw;
+  if (!sw) return;
+
+  function failure(code, status) { return { ok: false, code, status }; }
+
+  // 확인할 수 없으면 허용으로 본다.
+  async function accessIsOff() {
+    try { return (await chrome.permissions.contains({ origins: [root.SERVER_ORIGIN_PATTERN] })) === false; } catch (e) { return false; }
+  }
+
+  function buildInit(req, signal) {
+    const init = { method: req.method, headers: {}, credentials: 'omit', signal };
+    if (req.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(req.body);
+    }
+    if (req.token) init.headers.Authorization = 'Bearer ' + req.token;
+    return init;
+  }
+
+  // 응답이 없으면 null, 있으면 { res, json }. 본문을 읽지 못했으면 json 은 undefined 다.
+  // 타이머는 본문까지 읽은 뒤에 지운다. 머리만 오고 멈춘 본문도 한도가 끊어야 부른 쪽이 풀린다.
+  async function exchange(req) {
+    const ctrl = new AbortController();
+    const init = buildInit(req, ctrl.signal);
+    const timer = setTimeout(function () { ctrl.abort(); }, req.timeoutMs || root.SERVER_TIMEOUT_MS);
+    try {
+      let res;
+      try { res = await fetch(root.SERVER_BASE_URL + req.path, init); } catch (e) { return null; }
+      if (res.status === 204) return { res, json: null };
+      let json;
+      try { json = await res.json(); } catch (e) { /* 본문 없음 */ }
+      return { res, json };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function serverFailure(error, res) {
+    const out = failure(error.code, res.status);
+    if (typeof error.message === 'string') out.message = error.message;
+    if (error.fields && typeof error.fields === 'object') out.fields = error.fields;
+    const retryAfter = res.status === 429 && res.headers.get('Retry-After');
+    if (retryAfter && /^\d+$/.test(retryAfter)) out.retryAfterSec = Number(retryAfter);
+    return out;
+  }
+
+  async function send(req) {
+    if (!root.SERVER_BASE_URL) return failure('SERVER_DOWN', 0); // lib/serverconfig.js 를 읽지 못했다
+    const answer = await exchange(req);
+    if (!answer) {
+      if (await accessIsOff()) return Object.assign(failure('PERMISSION_OFF', 0), { message: root.PERMISSION_OFF.message });
+      return failure('SERVER_DOWN', 0);
+    }
+    const { res, json } = answer;
+    const error = json && json.error;
+    if (error && typeof error.code === 'string') return serverFailure(error, res);
+    if (res.status >= 200 && res.status < 300 && json !== undefined) return { ok: true, status: res.status, json };
+    return failure('SERVER_DOWN', res.status);
+  }
+
+  // 보내도 되는 auth, 아니면 null
+  async function readLogin() {
+    const { auth } = await sw.runSerial(function () { return sw.loadState(['auth']); });
+    return root.authStatus(auth, Date.now()) === 'in' ? auth : null;
+  }
+
+  async function refresh() {
+    if (!sw.auth || !sw.auth.refreshOnce) return { ok: false, code: 'LOGIN_REQUIRED' };
+    return sw.auth.refreshOnce();
+  }
+
+  async function sendWithLogin(req) {
+    const sendAs = function (auth) { return raw(Object.assign({}, req, { token: auth.idToken })); };
+
+    let auth = await readLogin();
+    if (auth && root.needsRefresh(auth, Date.now())) {
+      const early = await refresh();
+      if (!early.ok) return failure(early.code, 0);
+      auth = await readLogin();
+    }
+    if (!auth) return failure('LOGIN_REQUIRED', 0);
+    const first = await sendAs(auth);
+    if (first.status !== 401) return first;
+
+    const renewed = await refresh();
+    if (!renewed.ok) return failure(renewed.code, 401);
+    auth = await readLogin();
+    if (!auth) return failure('LOGIN_REQUIRED', 401);
+    const second = await sendAs(auth);
+    return second.status === 401 ? failure('LOGIN_REQUIRED', 401) : second;
+  }
+
+  function neverReject(fn) {
+    return async function (req) {
+      try { return await fn(req); } catch (e) {
+        console.debug('server call failed');
+        return failure('SERVER_DOWN', 0);
+      }
+    };
+  }
+
+  const raw = neverReject(send);
+  const request = neverReject(sendWithLogin);
+  sw.server = { raw, request };
+})(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));
