@@ -45,7 +45,18 @@ describe('findForbidden', () => {
     const found = await findForbidden(dir, FORBIDDEN_NEEDLES);
 
     expect(found).toHaveLength(2);
-    expect(found).toEqual(expect.arrayContaining(FORBIDDEN_NEEDLES.map((needle) => ({ file, needle }))));
+    expect(found).toEqual(
+      expect.arrayContaining([
+        { file, needle: 'dev-issuer' },
+        { file, needle: 'BEGIN PRIVATE KEY' },
+      ]),
+    );
+  });
+
+  it.each(['BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY', 'BEGIN EC PRIVATE KEY'])('finds a key that starts with %s', async (needle) => {
+    const file = write('key.js', `const key = "-----${needle}-----\\nMII";`);
+
+    await expect(findForbidden(dir, FORBIDDEN_NEEDLES)).resolves.toEqual([{ file, needle }]);
   });
 
   it('2. returns [] for a clean folder and rejects for a missing one', async () => {

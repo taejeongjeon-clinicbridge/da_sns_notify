@@ -12,8 +12,9 @@ import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 
-export const FORBIDDEN_NEEDLES = ['dev-issuer', 'BEGIN PRIVATE KEY'];
+export const FORBIDDEN_NEEDLES = ['dev-issuer', 'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY', 'BEGIN EC PRIVATE KEY'];
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const JWKS_FILE = '.dev/jwks.json';
@@ -46,25 +47,6 @@ const FAKE_COGNITO = {
 };
 const COGNITO_ISSUER = 'https://cognito-idp.ap-northeast-2.amazonaws.com/ap-northeast-2_CheckProd1';
 
-// 자식마다 이 위에 자기 값을 덮는다. 빈 값도 적어 두어야 셸과 .env.local 의 값이 섞이지 않는다
-// (next start 는 환경에 없는 키만 .env.local 에서 채운다).
-const BLANK_ENV = {
-  NODE_ENV: 'production',
-  AUTH_MODE: '',
-  AUTH_ISSUER: '',
-  AUTH_JWKS_FILE: '',
-  DEV_JWT_PRIVATE_KEY_FILE: '',
-  COGNITO_REGION: '',
-  COGNITO_USER_POOL_ID: '',
-  COGNITO_DOMAIN: '',
-  COGNITO_WEB_CLIENT_ID: '',
-  COGNITO_EXT_CLIENT_ID: '',
-  APP_ORIGIN: '',
-  ALLOWED_EMAIL_DOMAIN: '',
-  EXT_REDIRECT_URIS: '',
-  EXT_AUTH_RELAY: '',
-  DATABASE_URL: '',
-};
 const SERVER_ENV = {
   APP_ORIGIN,
   ALLOWED_EMAIL_DOMAIN: EMAIL_DOMAIN,
@@ -76,15 +58,18 @@ const SERVER_ENV = {
 /** rootDir 아래 모든 파일을 글자로 읽어 needles 를 찾는다. 폴더가 없으면 던진다. */
 export async function findForbidden(rootDir, needles) {
   const found = [];
-  for (const entry of await readdir(rootDir, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const file = path.join(entry.parentPath, entry.name);
+  for (const file of await listFiles(rootDir)) {
     const text = await readFile(file, 'utf8');
     for (const needle of needles) {
       if (text.includes(needle)) found.push({ file, needle });
     }
   }
   return found;
+}
+
+async function listFiles(rootDir) {
+  const entries = await readdir(rootDir, { recursive: true, withFileTypes: true });
+  return entries.filter((entry) => !entry.isDirectory()).map((entry) => path.join(entry.parentPath, entry.name));
 }
 
 async function main() {
@@ -100,13 +85,13 @@ async function main() {
   killChildrenOnExit();
 
   let failures = 0;
-  /** 기대한 것과 받은 것이 글자 그대로 같아야 통과다. */
-  const report = (what, expected, received) => {
+  /** 기대한 것과 받은 것이 글자 그대로 같아야 통과다. hint 는 실패했을 때만 덧붙인다. */
+  const report = (what, expected, received, hint) => {
     if (received === expected) {
       console.log(`ok    ${what}: ${expected}`);
     } else {
       failures += 1;
-      console.error(`FAIL  ${what}: 기대 ${expected}, 받음 ${received}`);
+      console.error(`FAIL  ${what}: 기대 ${expected}, 받음 ${received}${hint ? `. ${hint}` : ''}`);
     }
   };
 
@@ -137,8 +122,12 @@ async function main() {
 
 async function checkBuildOutput(report) {
   for (const dir of ['.next/server', '.next/static']) {
+    const { length: count } = await listFiles(path.join(ROOT, dir));
+    // 빈 폴더에는 금지한 말도 없다. 볼 것이 없었던 것은 통과가 아니다.
+    report(`A ${dir} 파일`, '있음', count > 0 ? '있음' : '0개');
+
     const found = await findForbidden(path.join(ROOT, dir), FORBIDDEN_NEEDLES);
-    if (found.length === 0) report(`A ${dir}`, '없음', '없음');
+    if (found.length === 0) report(`A ${dir} 금지한 말`, '없음', '없음');
     for (const { file, needle } of found) report(`A ${path.relative(ROOT, file)}`, '없음', `'${needle}'`);
   }
 }
@@ -190,6 +179,11 @@ async function readIssuer(env) {
 async function checkServer(report) {
   const token = signLocalIdToken();
   const bearer = { authorization: `Bearer ${token}` };
+  // 같은 토큰을 대조(C0)와 C2 가 똑같이 보낸다.
+  const sendToken = (expected) => [
+    { path: '/api/me', note: '로컬 토큰', headers: bearer, ...expected },
+    { path: '/api/me', note: '로컬 토큰 쿠키', headers: { cookie: `mbx_id=${token}` }, ...expected },
+  ];
   const origin = { origin: APP_ORIGIN };
   const json = { 'content-type': 'application/json' };
   const extStart = { redirect_uri: EXT_REDIRECT_URI, code_challenge: CODE_CHALLENGE, state: STATE };
@@ -200,6 +194,20 @@ async function checkServer(report) {
     body: JSON.stringify({ email: CHECK_EMAIL, role: 'admin' }),
     status: 404,
   };
+
+  // 대조: C2 의 401 은 토큰이 망가져도 나온다. 같은 빌드를 로컬 설정으로 띄워 이 토큰이 통하는지 먼저 본다.
+  // 회사 도메인만 다르게 두면 서명·발급자·client id·만료를 모두 지난 토큰만 403 이고, DB 까지 가지 않는다.
+  // next start 는 NODE_ENV 가 있으면 덮어쓰지 않고, test 에서는 .env.local 을 읽지 않는다.
+  await probeServer(
+    'C0 대조 NODE_ENV=test AUTH_MODE=local',
+    { NODE_ENV: 'test', AUTH_MODE: 'local', ...LOCAL_AUTH, ALLOWED_EMAIL_DOMAIN: 'other.example' },
+    report,
+    sendToken({
+      status: 403,
+      code: 'FORBIDDEN',
+      hint: '대조 실패: 검사의 토큰이 로컬 설정에서도 통하지 않아 C2 의 401 을 믿을 수 없다. .dev/ 의 키 짝과 client id(aud)를 확인',
+    }),
+  );
 
   // 설정이 틀려 닫힌다. /api/me 는 토큰이 없어도 500 이어야 한다: 설정이 열렸다면 401 이다.
   await probeServer('C1 AUTH_MODE=local', { AUTH_MODE: 'local', ...LOCAL_AUTH }, report, [
@@ -228,14 +236,13 @@ async function checkServer(report) {
   // 설정은 맞고, 로컬 값이 남아 있어도 읽지 않는다.
   await probeServer('C2 AUTH_MODE=cognito', { AUTH_MODE: 'cognito', ...FAKE_COGNITO, ...LOCAL_AUTH }, report, [
     devLogin,
-    { path: '/api/me', note: '로컬 토큰', headers: bearer, status: 401, code: 'UNAUTHENTICATED' },
-    { path: '/api/me', note: '로컬 토큰 쿠키', headers: { cookie: `mbx_id=${token}` }, status: 401, code: 'UNAUTHENTICATED' },
+    ...sendToken({ status: 401, code: 'UNAUTHENTICATED' }),
     { path: '/api/auth/login', status: 302, locationPrefix: `https://${FAKE_COGNITO.COGNITO_DOMAIN}/oauth2/authorize?` },
     { path: '/api/auth/callback', note: '쿠키 없음', status: 302, location: `${APP_ORIGIN}/login?error=state` },
   ]);
 }
 
-/** 운영 서버를 하나 띄워 probes 를 차례로 보내고 반드시 끈다. */
+/** 빌드를 next start 로 하나 띄워 probes 를 차례로 보내고 반드시 끈다. */
 async function probeServer(name, env, report, probes) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -251,7 +258,7 @@ async function probeServer(name, env, report, probes) {
     if (state === '켜짐') {
       for (const probe of probes) {
         const label = `${name} ${probe.method ?? 'GET'} ${probe.path}${probe.note ? ` (${probe.note})` : ''}`;
-        report(label, expectationOf(probe), await send(base, probe));
+        report(label, expectationOf(probe), await send(base, probe), probe.hint);
       }
     }
   } finally {
@@ -358,11 +365,20 @@ function isRefused(port) {
 
 const children = new Set();
 
+/**
+ * .env.example 의 모든 키를 빈 값으로. 자식마다 이 위에 자기 값을 덮는다. 빈 값도 넘겨야 셸과 .env.local 의 값이
+ * 섞이지 않는다(next start 는 환경에 없는 키만 .env.local 에서 채운다). .env.example 의 값은 쓰지 않는다.
+ */
+function blankConfigEnv() {
+  const keys = Object.keys(parseEnv(readFileSync(path.join(ROOT, '.env.example'), 'utf8')));
+  return Object.fromEntries(keys.map((key) => [key, '']));
+}
+
 /** 자기 프로세스 묶음으로 띄운다: pnpm → tsx → node 처럼 손자가 생겨도 묶음째 죽일 수 있다. */
 function startChild(command, args, { env, stdio }) {
   const child = spawn(command, args, {
     cwd: ROOT,
-    env: { ...process.env, ...BLANK_ENV, ...env },
+    env: { ...process.env, ...blankConfigEnv(), NODE_ENV: 'production', ...env },
     stdio,
     detached: true,
   });
