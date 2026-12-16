@@ -100,7 +100,8 @@ test('4. a candidate of another account, with a blank name or of another channel
 });
 
 test('5. a badge event opens an entry, a name fills it and the rest is queued as unnamed when it is due', async () => {
-  const env = await start({});
+  // 보낼 때가 아니게 해서 모으기의 쓰기만 본다.
+  const env = await start({ inboundState: { nextTryAt: Date.now() + 3600000 } });
   await watchBadges(env);
   let from = env.writes.length;
   await sendBadge(env, 3);

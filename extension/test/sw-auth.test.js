@@ -443,7 +443,7 @@ test('a login that overlaps a logout or a refresh ends with the right login stor
 });
 
 test('a logout forgets the login and the prices, and keeps the waiting reports', async () => {
-  const inboundQueue = [{ id: 'q1', createdAt: 7 }];
+  const inboundQueue = [{ id: 'q1', createdAt: Date.now() }];
   const inboundState = { sentNamed: 3, lastOkAt: 9 };
   const inboundLedger = { entries: [{ k: 1 }], pending: [] };
   const env = await start(
