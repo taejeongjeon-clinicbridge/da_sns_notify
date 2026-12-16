@@ -64,7 +64,7 @@
 3. 설정 화면 "로그인·기록" 메뉴의 카드 세 개가 목업과 같아 보이는지, 480px 이하의 좁은 창에서 넘치지 않는지.
 4. 웹의 없는 주소(`/nope`)와 오류 화면. 오류 화면은 브라우저에서 그려지므로 HTML만 받아서는 보이지 않는다. 운영 빌드를 `AUTH_MODE=local`로 띄워 `/analytics`를 열면 볼 수 있다.
 5. **목업에 없어 이 계획이 정한 글**(바꾸려면 글자만 바꾼다)
-   - 설정 화면: `아직 보낸 적 없음` · `정상 · 마지막 전송 없음` · `권한 필요 · 시작하기의 1단계에서 허용하세요` · `PC 시계가 서버와 N분 다릅니다.` · `서버가 저장하지 못해 다시 보냅니다(코드).` · `보관 한도를 넘겨 버린 인입 N건.` · `서버가 받지 않은 인입 N건.` · `알림 대상 계정 없음`과 그 설명 · `Slack 주소 없음`과 그 설명 · `열린 채널: 없음` · 도움말의 `먼저 아래 다섯 가지를 확인하세요.`
+   - 설정 화면: `아직 보낸 적 없음` · `정상 · 마지막 전송 없음` · `권한 필요 · 시작하기의 1단계에서 허용하세요` · `PC 시계가 서버와 N분 다릅니다.` · `서버가 저장하지 못해 다시 보냅니다(코드).` · `지금까지 보관 한도를 넘겨 버린 인입 N건.` · `지금까지 서버가 받지 않은 인입 N건.` · `알림 대상 계정 없음`과 그 설명 · `Slack 주소 없음`과 그 설명 · `열린 채널: 없음` · 도움말의 `먼저 아래 다섯 가지를 확인하세요.`
    - 웹: `이름 미확인은 통합에 넣지 않습니다.` · `2026-11-17 ~ 2026-12-16 · 30일` 모양의 기간 줄 · 감지 시간이 1시간이 안 되면 `N분` · `불러오는 중…` · `다시 읽기` · `다시 시도` · `서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.` · 404·500 화면의 글 전부 · 브라우저 탭 제목 `분석 · 고객 인입·예약·매출`
 6. 알림 담당이 아닌 브라우저는 감지 신호를 보내지 않으므로, 보낼 인입이 없는 동안 서버가 꺼져도 칩이 "로그인됨"으로 남는다. 다음 인입을 보내다 실패하면 "연결 안 됨"이 된다(알고 둔 것이다).
 7. "서버로 보내는 것" 카드는 목업 글 그대로 "아래 셋뿐"이고 셋째가 예약이다. 예약은 4단계에 생기므로 3단계만 배포하면 아직 없는 기능이 적혀 있는 셈이다. 그리고 4단계의 예약 **조회**(대화를 열 때 나간다, 기획서 §10)는 이 셋에 없다. 4단계에서 글을 고친다(구조 문서 8장 4단계에 적어 뒀다).
@@ -835,8 +835,8 @@ inboundCardModel(st, now) → { down: boolean, rows: { conn, queue, sent, role, 
 ```
 
 **지킬 것**
-1. `serverStatus`: `sentNamed`·`sentUnnamed`는 `inboundState.sentDate`가 오늘(`root.kstDateOf(Date.now())`)일 때만 그 수이고 아니면 0. `lastBeatOkAt`은 숫자가 아니면 0. `channelsOpen`은 `sw.inbound`가 있으면 `await sw.inbound.channelsOpen(Date.now())`, 없으면 `[]`(파일을 읽지 못해도 로그인 상태는 답한다). 나머지 14개는 그대로.
-2. `down`(서버 끊김) = `server.auth === 'in' && server.lastFailCode === 'SERVER_DOWN'`. 마지막 닿은 때 = `lastOkAt`과 `lastBeatOkAt` 가운데 큰 것. 시각은 모두 `fmtTime(at, now)`.
+1. `serverStatus`: `sentNamed`·`sentUnnamed`는 `inboundState.sentDate`가 오늘(`root.kstDateOf(Date.now())`)일 때만 그 수이고 아니면 0(`root.kstDateOf`를 읽지 못했으면 0이고 나머지는 답한다). `lastBeatOkAt`은 숫자가 아니면 0. `channelsOpen`은 `sw.inbound`가 있으면 `await sw.inbound.channelsOpen(Date.now())`, 없으면 `[]`(파일을 읽지 못해도 로그인 상태는 답한다). 나머지 14개는 그대로.
+2. `canSend` = `server.auth === 'in' && server.permission === true`. `down`(서버 끊김) = `canSend && server.lastFailCode === 'SERVER_DOWN'`(권한이 꺼진 것을 서버 탓으로 적지 않는다). `channelsOpen`·`lastOkAt`·`lastBeatOkAt`이 없는 답(다시 로드하기 전의 옛 service worker)은 빈 배열·0으로 본다. 마지막 닿은 때 = `lastOkAt`과 `lastBeatOkAt` 가운데 큰 것. 시각은 모두 `fmtTime(at, now)`.
 3. `server`가 `null`이면 `serverSendRow`·`queuedRow`와 `conn·queue·sent·beat` 줄은 회색 `확인 불가`(note 빈 글자), `role` 줄은 그대로 그린다, `down`은 거짓.
 4. 줄의 글(위에서부터 먼저 맞는 것):
 
@@ -849,13 +849,13 @@ inboundCardModel(st, now) → { down: boolean, rows: { conn, queue, sent, role, 
 | `sent` | null · `이름 있는 인입 {n}건 · 이름 미확인 {m}건` | `같은 고객은 서버가 하루 1건으로 합칩니다.` |
 | `role` | `assetId` 없음 → red · `알림 대상 계정 없음` | `알림 대상 계정을 지정해야 인입을 기록합니다.` |
 | | Slack 켬 + 주소 있음 → null · `알림 담당` | `이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.` |
-| | Slack 켬 + 주소 없음 → red · `Slack 주소 없음` | `이름 있는 인입만 보냅니다. Webhook 주소를 저장하면 이름 미확인 인입과 감지 신호도 보냅니다.` |
+| | Slack 켬 + 주소 없음 → red · `Slack 주소 없음` | `이름 있는 인입만 보냅니다. 알림 담당이면 Webhook 주소를 저장하고, 아니면 Slack 알림을 끄세요.` |
 | | Slack 끔 → null · `Slack 꺼짐` | `이름 있는 인입만 보냅니다. 이름 미확인 인입과 감지 신호는 알림 담당 브라우저가 보냅니다.` |
 | `beat` | 알림 담당이 아님(`assetId`·Slack·주소 가운데 하나라도 없음) → null · `보내지 않음` | 빈 글자 |
 | | `lastBeatOkAt`이 0 → gray · `아직 보낸 적 없음` | `열린 채널: {인스타그램, 왓츠앱 또는 없음}` |
-| | 로그인 `in`이고 15분(900000 ms) 안 → green · `5분마다 보냄 · 마지막 {시각}` / 아니면 red · `멈춤 · 마지막 {시각}` | 위와 같다 |
+| | `canSend`이고 `down`이 아니고 15분(900000 ms) 안 → green · `5분마다 보냄 · 마지막 {시각}` / 아니면 red · `멈춤 · 마지막 {시각}` | 위와 같다 |
 
-   `queue`의 note: `queued > 0`이고 `lastFailCode`가 있고 `SERVER_DOWN`·`LOGIN_REQUIRED`·`PERMISSION_OFF`가 아니면 `서버가 저장하지 못해 다시 보냅니다({code}).`(뒤의 둘은 구현 뒤 마지막 묶음에서 뺐다. 서버 탓이 아니고 `conn` 줄이 까닭을 말한다) → `queued > 0`이면 `72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.` → `dropped > 0`이면 `보관 한도를 넘겨 버린 인입 {n}건.` → `rejected > 0`이면 `서버가 받지 않은 인입 {n}건.`
+   `queue`의 note: `queued > 0`이고 `canSend`이고 `lastFailCode`가 있고 `SERVER_DOWN`·`PERMISSION_OFF`가 아니면 `서버가 저장하지 못해 다시 보냅니다({code}).`(로그인과 권한은 `conn` 줄이 말한다. `LOGIN_REQUIRED`를 code로 빼지 않는 까닭: 갱신은 되는데 서버가 계속 401이면 `auth`가 `in`이라 이 글만 알린다) → `queued > 0`이면 `72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.` → `dropped > 0`이면 `지금까지 보관 한도를 넘겨 버린 인입 {n}건.` → `rejected > 0`이면 `지금까지 서버가 받지 않은 인입 {n}건.`
 
 **고칠 기존 시험** (`test/sw-auth.test.js`. 새 시험으로 세지 않는다)
 - `the server status before any login`: 기대값에 `lastBeatOkAt: 0, channelsOpen: []`.
@@ -864,9 +864,9 @@ inboundCardModel(st, now) → { down: boolean, rows: { conn, queue, sent, role, 
 **먼저 쓸 시험** (`test/options-helpers.test.js` 끝에 5건. `NOW = new Date(2026, 11, 16, 14, 0, 0).getTime()`(PC 시간대의 오후 2시), `ago(분)`. 기본 `server`는 `in`, `permission true`, `queued 0`, `oldestQueuedAt null`, `sentNamed 3, sentUnnamed 1`, `dropped·rejected·clockSkewMs 0`, `lastOkAt ago(2)`, `lastFailCode null`, `lastBeatOkAt ago(1)`, 두 채널. 기본 `st`는 `assetId 'A1', slackEnabled true, webhookSet true`)
 1. `serverSendRow`: `null` → gray `확인 불가` · 기본 → null `오늘 13:59:00` · 두 시각이 0 → `아직 보낸 적 없음` · `SERVER_DOWN` → red `오늘 13:59:00 · 지금 연결 안 됨` · `ITEM_RETRY` → 기본과 같다 · `expired`이고 `SERVER_DOWN` → 기본과 같다. `queuedRow`: `null` → gray `확인 불가`, 0 → `없음`, 7 → `7건 보관 중`.
 2. `conn`: 기본 → green `정상 · 마지막 전송 오늘 13:59:00` · 두 시각 0 → `정상 · 마지막 전송 없음` · `out`, 그리고 `expired`이면서 `permission false` → red `로그인 필요` · `permission false` → red `권한 필요 · 시작하기의 1단계에서 허용하세요` · `SERVER_DOWN` → red `연결 안 됨 · 마지막 성공 오늘 13:59:00` · 시계 ±420000 → `PC 시계가 서버와 7분 다릅니다.`, 300000 → `…5분…`, 299999 → 빈 글자.
-3. `queue`·`sent`: 기본 → `없음`·빈 글자 · 3건, `oldestQueuedAt ago(30)` → `3건 보관 중 · 가장 오래된 것 오늘 13:30:00`과 72시간 글 · 3건이고 `SERVER_DOWN` → 72시간 글만 · `ITEM_RETRY` → `서버가 저장하지 못해 다시 보냅니다(ITEM_RETRY). 72시간이 지나면 …` · `dropped 2, rejected 1` → `없음`, `보관 한도를 넘겨 버린 인입 2건. 서버가 받지 않은 인입 1건.` · `sent` → `이름 있는 인입 3건 · 이름 미확인 1건`.
-4. `role`·`beat`: 기본 → `알림 담당`, green `5분마다 보냄 · 마지막 오늘 13:59:00`, `열린 채널: 인스타그램, 왓츠앱` · `lastBeatOkAt ago(15)` → green, `ago(16)` → red `멈춤 · 마지막 오늘 13:44:00` · `out` → `멈춤 · 마지막 오늘 13:59:00` · 0과 빈 채널 → gray `아직 보낸 적 없음`, `열린 채널: 없음` · 채널 `wec` 하나 → `열린 채널: 왓츠앱` · Slack 끔 → `Slack 꺼짐`과 그 note, `보내지 않음` · 주소 없음 → red `Slack 주소 없음`, `보내지 않음` · `assetId ''` + Slack 끔 → `알림 대상 계정 없음`, `보내지 않음`.
-5. `down`: `in`+`SERVER_DOWN` → true, `expired`+`SERVER_DOWN` → false, 기본 → false · `server null` → `down false`, 네 줄이 `{ tone: 'gray', text: '확인 불가', note: '' }`, `role.text '알림 담당'`.
+3. `queue`·`sent`: 기본 → `없음`·빈 글자 · 3건, `oldestQueuedAt ago(30)` → `3건 보관 중 · 가장 오래된 것 오늘 13:30:00`과 72시간 글 · 3건이고 `SERVER_DOWN` → 72시간 글만 · `ITEM_RETRY` → `서버가 저장하지 못해 다시 보냅니다(ITEM_RETRY). 72시간이 지나면 …` · `dropped 2, rejected 1` → `없음`, `지금까지 보관 한도를 넘겨 버린 인입 2건. 지금까지 서버가 받지 않은 인입 1건.` · `sent` → `이름 있는 인입 3건 · 이름 미확인 1건`.
+4. `role`·`beat`: 기본 → `알림 담당`, green `5분마다 보냄 · 마지막 오늘 13:59:00`, `열린 채널: 인스타그램, 왓츠앱` · `lastBeatOkAt ago(15)` → green, `ago(16)` → red `멈춤 · 마지막 오늘 13:44:00` · `out`, 권한 꺼짐, `SERVER_DOWN` → 저마다 `멈춤 · 마지막 오늘 13:59:00` · 0과 빈 채널 → gray `아직 보낸 적 없음`, `열린 채널: 없음` · 채널 `wec` 하나 → `열린 채널: 왓츠앱` · Slack 끔 → `Slack 꺼짐`과 그 note, `보내지 않음` · 주소 없음 → red `Slack 주소 없음`, `보내지 않음` · `assetId ''` + Slack 끔 → `알림 대상 계정 없음`, `보내지 않음`.
+5. `down`: `in`+`SERVER_DOWN` → true, `expired`+`SERVER_DOWN` → false, 권한 꺼짐+`SERVER_DOWN` → false, 기본 → false · `server null` → `down false`, 네 줄이 `{ tone: 'gray', text: '확인 불가', note: '' }`, `role.text '알림 담당'`.
 
 **돌릴 명령과 기대 결과**: `node --test extension/test/options-helpers.test.js extension/test/sw-auth.test.js` → 모두 pass. `node --test extension/test/*.test.js` → 508 pass, 0 fail. `TZ=America/New_York`을 앞에 붙여 한 번 더 돌려도 같다.
 
