@@ -1118,7 +1118,7 @@ export const webAuth: WebAuth;   // 기본 deps
 6. 운영에서 `AUTH_MODE=local`이면 `authConfig()`가 던지므로 `refresh`·`logout`은 500이 되고 `devLogin`은 404다. 이것이 의도한 닫힌 실패다. 따로 분기를 더하지 않는다.
 7. 토큰을 응답 본문이나 로그에 넣지 않는다.
 
-**먼저 쓸 시험** (`server/auth-web.test.ts`, unit. `createRouteKit({ logger: 줄을 모으는 것 })`의 `publicRoute`로 감싸 부른다. `RouteFn`의 둘째 인자는 필수라서 `publicRoute(h)(req, EMPTY_SEGMENT)`로 부른다(`EMPTY_SEGMENT`는 `server/http.ts`에 있다). 로컬 설정 `L`과 시험에서 만든 키로 `localSigner`를 넣고, 운영 설정 `C`에는 가짜 `fetchImpl`을 넣는다. `appConfig`는 `{ appOrigin: 'http://localhost:3000', allowedEmailDomain: 'clinicbridge.co.kr', extRedirectUris: [], extAuthRelay: false }`. 요청은 `Origin: http://localhost:3000`을 단다)
+**먼저 쓸 시험** (`server/auth-web.test.ts`, unit. `createRouteKit({ logger: 줄을 모으는 것 })`의 `publicRoute`로 감싸 부른다. `RouteFn`의 둘째 인자는 필수라서 `publicRoute(h)(req, EMPTY_SEGMENT)`로 부른다(`EMPTY_SEGMENT`는 `server/http.ts`에 있다). 로컬 설정 `L`과 시험에서 만든 키로 `localSigner`를 넣고, 운영 설정 `C`에는 가짜 `fetchImpl`을 넣는다. `appConfig`는 `{ appOrigin: 'http://localhost:3000', allowedEmailDomain: 'clinicbridge.co.kr', extRedirectUris: [], extAuthRelay: false }`. 요청은 `Origin: http://localhost:3000`을 단다. `beforeEach`에서 `vi.stubEnv('AUTH_MODE', 'local')`, `afterEach`에서 `vi.unstubAllEnvs()`를 부른다: `issueLocalTokens`·`refreshLocalTokens`·`issueLocalCode`·`redeemLocalCode`는 `env`를 안 받으면 실제 환경을 보고, 로컬 인증이 꺼져 있으면 `ConfigError`를 던진다(핸들러는 `env`를 넘기지 않는다))
 
 로컬
 1. `devLogin` `{ email: 'dev@clinicbridge.co.kr' }` → 204. `Set-Cookie` 2개: `mbx_id`는 `Path=/`, `Max-Age=3600`, `HttpOnly`, `Secure`; `mbx_rt`는 `Path=/api/auth`, `Max-Age=2592000`. `mbx_id`의 값이 `createVerifier(L, { jwks })`를 통과하고 `email`이 같고 `aud === 'local-web'`이며 `cognito:groups`가 없다.
@@ -1398,11 +1398,11 @@ export const extAuth: ExtAuth;
 1. 허용 목록에 없는 `redirect_uri`로는 어떤 모드에서도 보내지 않는다(열린 리디렉션 금지). 비교는 글자 전체가 같은지로 한다(앞부분 일치 아님).
 2. `Location`은 `new URL(redirectUri)`에 `searchParams.set`으로 붙인다.
 3. `startLocalSubmit`은 `localEnabled()`를 가장 먼저 본다(거짓이면 404). `start`의 로컬 분기는 `cfg.mode === 'local'`일 때만이고, 운영에서 `AUTH_MODE=local`이면 `authConfig()`가 던져 500이 된다(구조 문서 4-3은 로컬용 `extension/start`가 로컬이 아니면 404라고 적었다. `POST`는 404, `GET`은 500으로 이 계획이 정했다. 둘 다 닫혀 있다. 보고에 이 차이를 적는다).
-4. `issueLocalCode`·`redeemLocalCode`: 서명·`iss`·`aud`·만료·`token_use === 'code'`는 `JwtVerifier`로 확인한다(`signer.jwks`를 넣는 방법은 이 파일의 `refreshLocalTokens`가 쓰는 것과 같게 한다). `lib/auth/dev-token.ts`에 `BEGIN PRIVATE KEY`라는 글자를 적지 않는다(주석 포함. 이 파일은 운영 빌드에 묶이고 Task 14의 `check:prod`가 그 글자를 찾으면 실패한다). 그 위에 `redirect_uri`가 같고 `challengeOf(codeVerifier) === code_challenge`여야 한다. 하나라도 어긋나면 `appError('UNAUTHENTICATED')`. 로컬 코드는 한 번만 쓰게 막지 않는다(상태를 두지 않는다. 로컬 전용이고 5분 뒤 만료된다).
+4. `issueLocalCode`·`redeemLocalCode`: 둘 다 첫 줄에서 이 파일의 `requireLocalAuth(env)`를 부른다(로컬 인증이 꺼져 있으면 `ConfigError`. `UNAUTHENTICATED`로 바꾸지 않는다. 이것도 시험한다). 서명·`iss`·`aud`·만료·`token_use === 'code'`는 `JwtVerifier`로 확인한다(`signer.jwks`를 넣는 방법은 이 파일의 `refreshLocalTokens`가 쓰는 것과 같게 한다). `lib/auth/dev-token.ts`에 `BEGIN PRIVATE KEY`라는 글자를 적지 않는다(주석 포함. 이 파일은 운영 빌드에 묶이고 Task 14의 `check:prod`가 그 글자를 찾으면 실패한다). 그 위에 `redirect_uri`가 같고 `challengeOf(codeVerifier) === code_challenge`여야 한다. 하나라도 어긋나면 `appError('UNAUTHENTICATED')`. 로컬 코드는 한 번만 쓰게 막지 않는다(상태를 두지 않는다. 로컬 전용이고 5분 뒤 만료된다).
 5. CORS 헤더를 달지 않는다. `code`·`state`·`code_challenge`를 로그에 넣지 않는다.
 6. 중계 흐름에서 토큰 교환이 Cognito에 보내는 `redirect_uri`는 중계 주소여야 한다. 그 처리는 Task 13이 한다(여기서는 `start`와 `callback`만).
 
-**먼저 쓸 시험** (`server/auth-ext.test.ts`, unit. `createRouteKit({ logger: 줄을 모으는 것 })`의 `publicRoute`로 감싸 `publicRoute(h)(req, EMPTY_SEGMENT)`로 부른다(`EMPTY_SEGMENT`는 `server/http.ts`에 있다). `R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'`, `extRedirectUris: [R]`, `CH`는 43자, `ST`는 20자. 운영 쪽 `appOrigin`은 `'https://app.example.com'`)
+**먼저 쓸 시험** (`server/auth-ext.test.ts`, unit. `createRouteKit({ logger: 줄을 모으는 것 })`의 `publicRoute`로 감싸 `publicRoute(h)(req, EMPTY_SEGMENT)`로 부른다(`EMPTY_SEGMENT`는 `server/http.ts`에 있다). `R = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth'`, `extRedirectUris: [R]`, `CH`는 43자, `ST`는 20자. 운영 쪽 `appOrigin`은 `'https://app.example.com'`. `beforeEach`에서 `vi.stubEnv('AUTH_MODE', 'local')`, `afterEach`에서 `vi.unstubAllEnvs()`를 부른다: `issueLocalTokens`·`refreshLocalTokens`·`issueLocalCode`·`redeemLocalCode`는 `env`를 안 받으면 실제 환경을 보고, 로컬 인증이 꺼져 있으면 `ConfigError`를 던진다(핸들러는 `env`를 넘기지 않는다))
 1. `redirect_uri`가 목록에 없음(`R + '/x'`, `'https://evil.example/auth'`) → 400 `VALIDATION`, `fields.redirect_uri`가 있다, `Location` 없음. 로컬·Cognito 모두.
 2. `code_challenge`가 42자 · `state`가 5자 · 빠짐 → 400이고 `fields`에 그 이름.
 3. Cognito, 중계 꺼짐 → 302. `Location`을 읽으면 `client_id=ext456`, `redirect_uri=R`, `state=ST`, `code_challenge=CH`, `code_challenge_method=S256`, `identity_provider=Google`. `Set-Cookie` 없음.
@@ -1470,7 +1470,7 @@ export interface ExtAuth { start: RouteFn; startLocalSubmit: RouteFn; callback: 
 
 **먼저 쓸 시험**
 
-`server/auth-ext-token.test.ts`(unit. Task 12의 시험과 같은 준비: `publicRoute(h)(req, EMPTY_SEGMENT)`. 거기에 더해 `createExtAuth`에 `checkIdentity`를 **반드시** 넣는다: 기본으로 아무것도 하지 않는 가짜(`async () => {}`)이고 9번에서만 `appError('FORBIDDEN')`을 던지는 것으로 바꾼다. 넣지 않으면 기본값 `identityFromToken`이 unit project에서 `loadAuthConfig()`를 불러 던지고, 1·6·7·8·10번이 200이 아니라 500이 된다)
+`server/auth-ext-token.test.ts`(unit. Task 12의 시험과 같은 준비: `publicRoute(h)(req, EMPTY_SEGMENT)`. 거기에 더해 `createExtAuth`에 `checkIdentity`를 **반드시** 넣는다: 기본으로 아무것도 하지 않는 가짜(`async () => {}`)이고 9번에서만 `appError('FORBIDDEN')`을 던지는 것으로 바꾼다. 넣지 않으면 기본값 `identityFromToken`이 unit project에서 `loadAuthConfig()`를 불러 던지고, 1·6·7·8·10번이 200이 아니라 500이 된다. Task 12의 시험처럼 `vi.stubEnv('AUTH_MODE', 'local')`도 넣는다)
 
 로컬
 1. `startLocalSubmit`으로 받은 `code` + 맞는 `codeVerifier` + `R` → 200. `idToken`이 `createVerifier(L, { jwks })`를 통과하고 `aud === 'local-ext'`, `expiresIn === 3600`, `refreshToken`이 빈 글자가 아니다.
