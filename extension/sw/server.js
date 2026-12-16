@@ -12,7 +12,7 @@
   }
 
   function buildInit(req, signal) {
-    const init = { method: req.method, headers: {}, credentials: 'omit', signal };
+    const init = { method: req.method, headers: {}, credentials: 'omit', redirect: 'error', signal };
     if (req.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(req.body);

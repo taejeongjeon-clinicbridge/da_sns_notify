@@ -147,9 +147,10 @@ test('roleLabel, roleLine and loginStepText', () => {
   assert.equal(H.roleLine('counselor'), ROLE_COUNSELOR);
   assert.equal(H.roleLine('admin'), ROLE_ADMIN);
   assert.equal(H.loginStepText({ auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' }), 'a@clinicbridge.co.kr · 상담사');
-  for (const server of [{ auth: 'out' }, { auth: 'expired', email: 'a@x' }, null]) {
+  for (const server of [{ auth: 'out' }, { auth: 'expired', email: 'a@x' }]) {
     assert.equal(H.loginStepText(server), '인입 기록과 예약 등록에 필요합니다. 건너뛰어도 알림과 번역은 동작합니다.');
   }
+  assert.equal(H.loginStepText(null), '로그인 상태를 확인하지 못했습니다.');
 });
 
 test('loginRowText: logged in, expired, logged out, unknown', () => {

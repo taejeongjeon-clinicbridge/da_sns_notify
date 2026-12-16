@@ -41,8 +41,10 @@ function refreshTo(env, patch) {
 }
 
 test('raw GET sends no headers or body and returns the json', async () => {
-  const { sv, last } = await start({}, { routes: { [P + '/api/me']: () => ({ status: 200, json: { a: 1 } }) } });
+  let redirect;
+  const { sv, last } = await start({}, { routes: { [P + '/api/me']: (url, init) => { redirect = init.redirect; return { status: 200, json: { a: 1 } }; } } });
   assert.deepEqual(await sv.raw(get('/api/me')), { ok: true, status: 200, json: { a: 1 } });
+  assert.equal(redirect, 'error'); // 본문에 든 토큰을 다른 주소로 다시 보내지 않는다
   assert.deepEqual(last(), { url: P + '/api/me', method: 'GET', headers: {}, body: null, credentials: 'omit', hasSignal: true });
 
   // /api/ 로 시작하지 않는 path 는 다른 호스트가 될 수 있다. 로그인이나 토큰 갱신을 보기 전에 막는다

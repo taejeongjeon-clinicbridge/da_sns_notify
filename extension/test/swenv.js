@@ -32,6 +32,7 @@ function makeEnv(initial, opts) {
   const calls = []; // Slack·DeepL 로 가지 않은 fetch. urls·fetches 에는 넣지 않는다
   const titles = [];
   const tabsCreated = [];
+  const accessLevels = [];
   const authFlows = [];
   let authFlow = () => { throw new Error('The user did not approve access.'); };
   const timers = [];
@@ -51,7 +52,7 @@ function makeEnv(initial, opts) {
     },
     storage: {
       local: {
-        setAccessLevel: () => Promise.resolve(),
+        setAccessLevel: async ({ accessLevel }) => { accessLevels.push(accessLevel); },
         get: async (keys) => { const o = {}; (Array.isArray(keys) ? keys : [keys]).forEach((k) => { if (k in store) o[k] = clone(store[k]); }); return answerLater(o); },
         set: async (patch) => {
           const changes = {};
@@ -200,7 +201,7 @@ function makeEnv(initial, opts) {
   return {
     store: () => store, writes, badgeTexts, fetches, urls, send, tabSender, settle, setSettings, setFetchStatus, setFetchJson, deny,
     session: () => session, optionsOpened: () => optionsOpened,
-    ctx, chrome, calls, routes, titles, tabsCreated, authFlows, setAuthFlow, timers, runTimers, fireAlarm, setLocal
+    ctx, chrome, calls, routes, titles, tabsCreated, accessLevels, authFlows, setAuthFlow, timers, runTimers, fireAlarm, setLocal
   };
 }
 

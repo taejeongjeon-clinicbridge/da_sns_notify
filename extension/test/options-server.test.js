@@ -6,7 +6,7 @@ const path = require('node:path');
 const H = require('../options/helpers.js');
 const { createServerCard } = require('../options/server.js');
 
-const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'login', 'loginText', 'result'];
+const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'login', 'loginText', 'logoutExpired', 'result'];
 const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
 const LOGOUT_FAILED = '로그아웃하지 못했습니다. 다시 시도하세요.';
 const FORBIDDEN_TEXT = '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
@@ -224,6 +224,21 @@ test('logout failure: the text survives status refreshes until the account is re
   b.card.render({ auth: 'expired' }); // 이미 로그인이 풀렸으므로 로그아웃 실패 글이 맞지 않는다
   assert.equal(b.els.result.textContent, '');
   assert.equal(b.els.result.className, 'result');
+
+  // 만료된 상태에서 누른 로그아웃의 실패 글은 만료인 동안 남고, 로그아웃되면 지워진다
+  const d = mk(async () => ({ ok: false, code: 'INTERNAL' }));
+  d.card.render(IN);
+  assert.equal(d.els.logoutExpired.hidden, true);
+  d.card.render({ auth: 'expired', email: 'a@x' });
+  assert.equal(d.els.logoutExpired.hidden, false);
+  d.els.logoutExpired.click();
+  assert.equal(d.els.logoutExpired.disabled, true);
+  await tick();
+  d.card.render({ auth: 'expired', email: 'a@x' });
+  failed(d.els);
+  d.card.render({ auth: 'out' });
+  assert.equal(d.els.result.textContent, '');
+  assert.equal(d.els.logoutExpired.hidden, true);
 
   // 응답보다 먼저 로그아웃된 상태가 왔으면 실패 글을 아예 보이지 않는다.
   const g = gate();

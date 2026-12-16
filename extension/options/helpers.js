@@ -152,6 +152,7 @@
   // 시작하기 6단계의 설명.
   function loginStepText(server) {
     if (server && server.auth === 'in') return (server.email || '') + ' · ' + roleLabel(server.role);
+    if (!server) return '로그인 상태를 확인하지 못했습니다.';
     return '인입 기록과 예약 등록에 필요합니다. 건너뛰어도 알림과 번역은 동작합니다.';
   }
 

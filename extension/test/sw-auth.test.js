@@ -170,6 +170,7 @@ test('the inbox tab cannot log in or out but can read the server status', async 
   assert.equal(env.authFlows.length, 0);
   assert.equal(env.calls.length, 0);
   assert.deepEqual(env.store().auth, auth);
+  assert.deepEqual(env.accessLevels, ['TRUSTED_CONTEXTS'], 'content scripts cannot read the stored tokens');
   const status = await within(env.send({ type: 'GET_SERVER_STATUS' }, env.tabSender(1)));
   assert.equal(status.ok, true);
 });
@@ -350,6 +351,15 @@ test('a login that overlaps a logout or a refresh ends with the right login stor
     assert.deepEqual(e.store().auth, OUT, order);
     assert.deepEqual(bodiesTo(e, LP).map((b) => b.refreshToken).sort(), ['OLD', 'R1'], order);
   }
+
+  // 로그인이 저장된 바로 뒤에 온 로그아웃. 로그인은 성공이고, 로그아웃된 채로 끝나며 그 토큰을 한 번 폐기한다
+  const stored = await heldLogin({});
+  let after;
+  stored.e.chrome.storage.onChanged.addListener((c) => { if (c.auth && c.auth.newValue.state === 'in') after = logout(stored.e); });
+  assert.deepEqual(await stored.finish(), LOGGED_IN);
+  assert.deepEqual(await after, { ok: true });
+  assert.deepEqual(stored.e.store().auth, OUT);
+  assert.deepEqual(bodiesTo(stored.e, LP), [{ refreshToken: 'R1' }]);
 
   // 로그인의 저장이 큐에서 차례를 기다리는 사이에 온 로그아웃도 이긴다. 저장 직전에 다시 본다
   const queued = await heldLogin({});

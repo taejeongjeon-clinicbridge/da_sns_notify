@@ -353,7 +353,7 @@
       els: {
         expired: $('login-expired'), sub: $('login-sub'),
         boxIn: $('acct-in'), av: $('acct-av'), email: $('acct-email'), role: $('acct-role'), logout: $('btn-logout'),
-        boxOut: $('acct-out'), login: $('btn-login'), loginText: $('btn-login-text'), result: $('login-result')
+        boxOut: $('acct-out'), login: $('btn-login'), loginText: $('btn-login-text'), logoutExpired: $('btn-logout-expired'), result: $('login-result')
       },
       send: function (m) { return chrome.runtime.sendMessage(m); },
       H: H,

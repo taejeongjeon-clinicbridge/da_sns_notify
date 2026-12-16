@@ -5,9 +5,9 @@
   function createServerCard({ els, send, H, onChanged }) {
     let server = null;            // 마지막으로 받은 상태 응답
     let busy = null;              // null | 'login' | 'logout'
-    let message = noMessage();    // from: 어느 동작의 글인지('login' | 'logout'), code: 그 실패의 code
+    let message = noMessage();    // from: 어느 동작의 글인지('login' | 'logout'), code: 그 실패의 code, auth: 누른 때의 로그인 상태
 
-    function noMessage() { return { text: '', error: false, from: null, code: null }; }
+    function noMessage() { return { text: '', error: false, from: null, code: null, auth: null }; }
 
     // 같은 글을 다시 넣으면 글 노드가 새로 생겨 골라 둔 글이 풀린다. 다를 때만 넣는다.
     function put(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -25,15 +25,18 @@
       els.logout.disabled = m.logoutDisabled;
       put(els.loginText, m.loginLabel);
       els.login.disabled = m.loginDisabled;
+      els.logoutExpired.hidden = m.mode !== 'expired';
+      put(els.logoutExpired, m.logoutLabel);
+      els.logoutExpired.disabled = m.logoutDisabled;
       put(els.result, message.text);
       els.result.className = message.error ? 'result error' : 'result';
     }
 
-    // 실패 글은 그 실패가 더는 맞지 않을 때만 지운다. 로그아웃에 실패하면 아직 'in' 이므로 새로고침이 와도 남는다.
+    // 실패 글은 그 실패가 더는 맞지 않을 때만 지운다. 로그아웃에 실패하면 누른 때의 상태 그대로이므로 새로고침이 와도 남는다.
     function messageIsStale() {
       if (!server) return false;
       if (message.from === 'login') return server.auth === 'in';
-      if (message.from === 'logout') return server.auth !== 'in';
+      if (message.from === 'logout') return server.auth !== message.auth;
       return false;
     }
 
@@ -52,19 +55,22 @@
     async function run(action, type, failText) {
       if (busy !== null) return;
       busy = action;
+      const auth = server && server.auth;
       message = noMessage();
       paint();
       let r = null;
       try { r = await send({ type: type }); } catch (e) { r = null; }
       busy = null;
-      if (!(r && r.ok === true)) message = { text: failText(r && r.code), error: true, from: action, code: (r && r.code) || null };
+      if (!(r && r.ok === true)) message = { text: failText(r && r.code), error: true, from: action, code: (r && r.code) || null, auth: auth };
       if (messageIsStale()) message = noMessage(); // 응답보다 먼저 온 상태가 이미 그 동작이 끝났다고 알렸다
       paint();
       try { await onChanged(); } catch (e) { /* 상태를 다시 읽지 못해도 카드는 그대로 쓴다 */ }
     }
 
     els.login.addEventListener('click', function () { run('login', 'AUTH_LOGIN', H.loginErrorText); });
-    els.logout.addEventListener('click', function () { run('logout', 'AUTH_LOGOUT', function () { return LOGOUT_FAILED; }); });
+    const logout = function () { run('logout', 'AUTH_LOGOUT', function () { return LOGOUT_FAILED; }); };
+    els.logout.addEventListener('click', logout);
+    els.logoutExpired.addEventListener('click', logout);
     paint();
 
     return { render: render };

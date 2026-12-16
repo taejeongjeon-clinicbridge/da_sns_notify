@@ -113,7 +113,7 @@ async function openPage({ status, server, access = true }) {
 test('options page: every new id is there exactly once', () => {
   [
     'chip-server', 'nav-server-badge', 'sec-server', 'h-server', 'card-login', 'h-login', 'login-expired', 'login-sub',
-    'acct-in', 'acct-av', 'acct-email', 'acct-role', 'btn-logout', 'acct-out', 'btn-login', 'btn-login-text', 'login-result',
+    'acct-in', 'acct-av', 'acct-email', 'acct-role', 'btn-logout', 'btn-logout-expired', 'acct-out', 'btn-login', 'btn-login-text', 'login-result',
     'step-login', 'st-login'
   ].forEach((id) => assert.equal(count(html, 'id="' + id + '"'), 1, id));
 });
@@ -184,7 +184,7 @@ test('options page: login data comes only from the status reply and the card is 
     "'GET_SERVER_STATUS'", 'H.withServer(', 'MBX.serverStatus(', 'H.loginRowText(', 'H.loginStepText(', 'createServerCard(',
     'await chrome.permissions.contains(', 'MBX.SERVER_ORIGIN_PATTERN, allowed)',
     'document.activeElement === document.body', 'loginFocusBack = true; refreshSoon();',
-    'expired:', 'sub:', 'boxIn:', 'av:', 'email:', 'role:', 'logout:', 'boxOut:', 'login:', 'loginText:', 'result:'
+    'expired:', 'sub:', 'boxIn:', 'av:', 'email:', 'role:', 'logout:', 'boxOut:', 'login:', 'loginText:', 'logoutExpired:', 'result:'
   ].forEach((part) => assert.ok(js.includes(part), 'missing in options.js: ' + part));
   assert.ok(!js.includes('MBX.startSteps(st).filter('));
 
@@ -242,6 +242,13 @@ test('options page: login data comes only from the status reply and the card is 
   // 사용자가 옮긴 focus 는 빼앗지 않는다
   assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN, p.byId['chip-slack']), 'chip-slack');
 
+  // 만료됨: 안내가 보이고, 다시 로그인하지 않고도 로그아웃할 수 있다
+  p = await openPage({ status, server: Object.assign({}, IN, { auth: 'expired' }) });
+  assert.equal(p.byId['login-expired'].hidden, false);
+  assert.equal(p.byId['btn-logout-expired'].hidden, false);
+  assert.equal(await press('btn-logout-expired', 'AUTH_LOGOUT', { ok: true }, OUT), 'h-server');
+  assert.equal(p.byId['btn-logout-expired'].hidden, true);
+
   // 로그인했는데 서버 주소의 사이트 액세스만 꺼짐: 고칠 곳인 시작하기에만 점이 붙는다
   p = await openPage({ status, server: Object.assign({}, IN, { permission: false }) });
   assert.equal(p.chip('chip-server'), '권한 필요');
@@ -255,6 +262,7 @@ test('options page: login data comes only from the status reply and the card is 
     assert.equal(p.chip('chip-server'), '확인 불가');
     assert.equal(p.chip('chip-slack'), '테스트 필요');
     assert.equal(p.text('st-login'), '확인 불가');
+    assert.equal(p.byId['step-login'].querySelector('.desc').textContent, '로그인 상태를 확인하지 못했습니다.');
     assert.equal(p.text('prog-text'), '4 / 6 완료');
     p.byId['btn-grant'].click();
     assert.deepEqual(p.requested, [[SERVER]]);
