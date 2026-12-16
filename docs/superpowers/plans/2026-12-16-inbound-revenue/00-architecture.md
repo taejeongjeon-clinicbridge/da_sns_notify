@@ -20,7 +20,7 @@
 | 6 | `namedCells`의 시를 `::int`로 바꾼다는 것 하나 |
 | 7 | 이미 만든 파일의 실제 이름·서명(7-1 `swenv.js`, 7-2, 7-3 기본값). 7-2에 "서버 호출" 계약. 7-4에 `LOGIN_FAILED`·`BAD_PATH`와 `lastFailCode`의 조건. 7-5의 다섯 곳은 `siteOrigins()`, 배지는 `background.js`가 그림, 끝난 이음매와 남은 이음매(③④는 계정을 함께 넘김), 서버 칩의 다섯 상태. 7-6은 `sw.slackReady`·`sw.liveInboxPaths`를 쓰고, 날짜를 못 읽은 이름과 401의 처리를 더함 |
 | 8 | 3단계에 "먼저 할 일"(401 뒤 다른 계정으로 다시 보내는 문제)을 더하고 3.1·3.2·3.5·3.6·3.7의 파일과 의존을 고침. 2.3의 의존, 4.3·4.5·4.7·4.10·5.2·5.4·6.8·8.3의 파일. 1.15·1.16·2.7에 확인 목록 |
-| 4단계 서버 계획(`04-1`) | 2장의 `lib/ai/index.ts`·가짜 폼·시험 도우미와 `Ctx`(`parser`를 더하지 않는다), 3장의 트랜잭션 규칙, 5장의 503·500, 5-3의 만들기·상태·상세·`parse`, 6장의 `amount`·`booking`·`reservation-patch`·`reservation-status`·`parse-post`, 7-4의 `RESV_CREATE`, 8장 4.1·4.3(4.2 다음이다)·4.4·4.6~4.8·6.2, 9장 Q11·Q12 |
+| 4단계 서버 계획(`04-1`) | 2장의 `lib/ai/index.ts`·가짜 폼·시험 도우미와 `Ctx`(`parser`를 더하지 않는다), 3장의 트랜잭션 규칙, 5장의 503·500, 5-3의 만들기·상태·상세·`parse`, 6장의 `amount`·`booking`·`reservation-patch`·`reservation-status`·`parse-post`, 7-4의 `RESV_CREATE`, 8장 4.1·4.3(4.2 다음이다)·4.4·4.6~4.8·6.2, 9장 Q11·Q12. 자동 방문완료(6.8)를 4단계로 당김: 2장의 `server/auto-visit.ts`, 3장의 `reservation_audit` 제약, 4-1의 `JOB_SECRET`, 5-3의 `auto-visit`, 8장 6.8·6.9 |
 | 9 | Q19(회전은 끈 채로. 익스텐션도 견디지 못한다)를 고치고 Q22·Q23을 더함 |
 | 3단계 계획(`03-inbound.md`)에 맞춰 | 5-2: 접속 실패로 보는 DB 오류와 23503. 7-3: `sentDate`, `pending`의 `assetId`. 7-4: `GET_SERVER_STATUS`의 `lastBeatOkAt`·`channelsOpen`. 7-5: 고쳐야 하는 기존 시험 둘. 7-6: 먼저 온 이름은 건수까지 모두 뺌, 72시간은 로그인과 상관없음, 시계가 뒤로 간 경우, 로그인과 서버 회복이 기다림을 끝냄, 감지 신호가 `lastFailCode`를 적음. 구현 전 점검에서: 5-2의 23 계열은 `retry`, 7-3의 기록은 이름 수가 아니라 `names`, 7-6의 `seen`과 시계 차이·비우기·500건 넘는 건수, Q21의 느린 PC, 배포 순서, 7.5의 도움말. 8장: 3.5–3.7, 4단계의 "서버로 보내는 것" 글 |
 | 2단계 전체 검토와 실제 Chrome 확인(2026-12-17)에 맞춰 | 4-1: 토큰의 유효 시간. 4-2: 로그인 창을 열기 전의 `/api/health` 확인, 창이 뜬 뒤의 한계, Chrome에서 확인된 것. 7-2: `health` 경로, `redirect: 'error'`. 7-4: `AUTH_LOGIN`의 `SERVER_DOWN`. 7-5: 만료 화면의 [로그아웃], 만료와 Slack 오류가 겹친 풍선말, 못 읽었을 때의 6단계 글. 8장 2.7의 확인 목록 |
@@ -112,6 +112,7 @@ dashboard/
     errors.ts         # AppError, appError(code, message?, fields?), rateLimited(초)
     auth-web.ts       # 웹 로그인 경로(/api/auth/*, /api/dev/login)의 본문
     auth-ext.ts       # 익스텐션 로그인 경로(/api/auth/extension/*)의 본문
+    auto-visit.ts     # /api/jobs/auto-visit: 비밀값 확인과 매일의 자동 방문완료(신원 없는 { db, now }, 4-1)
     boundaries.test.ts  # import·export 경계(4-1)
   lib/
     config.ts         # 환경 값 읽기와 닫힌 실패(4-3)
@@ -241,7 +242,8 @@ create table reservation_audit (               -- 예약 변경 기록
   origin text not null check (origin in ('web','inbox','system')),
   action text not null check (action in
     ('created','fields_changed','status_changed','confirmed_at_changed','items_changed','deleted')),
-  changes jsonb not null default '{}'           -- {"<field>": {"old": …, "new": …}}. items_changed 는 amount, itemCount 만
+  changes jsonb not null default '{}',           -- {"<field>": {"old": …, "new": …}}. items_changed 는 amount, itemCount 만
+  check ((actor_kind = 'auto') = (actor_id is null))   -- 자동으로 바뀐 줄에는 사람이 없고, 사람이 바꾼 줄에는 반드시 있다
 );
 create index on reservation_audit (reservation_id, at);
 create table ai_parse_calls (                  -- 호출 제한용. 글은 저장하지 않는다
@@ -311,7 +313,7 @@ interface Identity { userId: string; sub: string; email: string; name: string | 
 | `EXT_REDIRECT_URIS`, `EXT_AUTH_RELAY` | 익스텐션 콜백 허용 목록(쉼표), 4-2 대안 스위치 | 개발용 확장 ID의 주소, 비움 |
 | `AUTH_ISSUER`, `AUTH_JWKS_FILE`, `DEV_JWT_PRIVATE_KEY_FILE` | 로컬 발급자(운영에서는 읽지 않음) | `http://localhost:3000/dev-issuer`, `.dev/jwks.json`, `.dev/private.pem` |
 | `AI_PROVIDER`, `ANTHROPIC_API_KEY`, `AI_MODEL`, `AI_FALLBACK_MODEL` | `lib/ai/` | `fake`, 비움 |
-| `JOB_SECRET` | `/api/jobs/auto-visit` | 임의 값 |
+| `JOB_SECRET` | `/api/jobs/auto-visit`. 운영에서는 32자 이상(짧으면 없는 것으로 본다) | 임의 값 |
 
 ### 4-2. 익스텐션 (서버가 중개)
 
@@ -465,7 +467,7 @@ type ReservationAdminSummary = {                                 // 기간·기�
 | `POST /api/reservations/:id/status` | C | `{ to, confirmedAt?, visitDate?, cancelReason? }` → `{ reservation }`. 그 상태에 쓰지 않는 열쇠는 400(`confirmedAt`은 `confirmed`, `visitDate`는 `visited`, `cancelReason`은 `cancelled`에서만). 규칙은 6장 `applyStatusChange` |
 | `PUT /api/reservations/:id/items` | C | `{ items: Item[] }` → `{ reservation }`. 서버가 `amount`를 다시 계산한다. 취소 상태면 422 `ITEMS_LOCKED_CANCELLED` |
 | `DELETE /api/reservations/:id` | A | → 204. 상담사는 403. 삭제 기록은 3장 |
-| `POST /api/jobs/auto-visit` | 헤더 `x-job-secret` | → `{ changed: number }`. `JOB_SECRET`이 비었거나 다르면 401(비교는 `crypto.timingSafeEqual`). 여러 번 불러도 같다 |
+| `POST /api/jobs/auto-visit` | 헤더 `x-job-secret` | → `{ changed: number }`. `JOB_SECRET`이 비었거나(운영에서는 32자보다 짧아도) 다르면 401(해시로 길이를 맞춰 `crypto.timingSafeEqual`로 비교). 50건씩 잠그고 바꾸고 저장하며 다 할 때까지 되풀이한다. 사람이 고치는 중인 행은 건너뛰지 않고 기다렸다가 고친 값으로 다시 판단한다. 가운데서 실패하면 앞 묶음은 남고 다시 부르면 나머지를 한다. 여러 번, 동시에 불러도 같다. 자동으로 바뀐 예약의 `updated_by`와 기록의 `actor_id`는 null이다 |
 
 ### 5-4. 가격표와 분석
 
@@ -776,8 +778,8 @@ thread = {
 6.5 [local] 웹: 목록 표, 상태 탭, 검색, 쪽 나눔 — 6.4
 6.6 [local] 웹: 예약 상세(항목 수정, 상태, 취소 사유, 원문, 변경 기록), 삭제 버튼(관리자에게만 보임. 경로는 4.5) — 6.5, 4.4, 4.5
 6.7 [local] 웹: 시술·매출 편집, 웹 등록(폼 붙여넣기 → 등록 패널 → 저장 뒤 그 예약 열기) — 6.6, 5.2
-6.8 [local] `/api/jobs/auto-visit` 핸들러와 시험(경계, 여러 번 불러도 같음, 비밀값 없으면 401, `ever_*`와 변경 기록). `publicRoute`는 `ctx`를 주지 않으므로 `{ db, now }`를 만드는 곳을 `server/` 안에 두고(`app/`은 `db/`를 import하지 못한다), `lib/config.ts`에 `JOB_SECRET`을 읽는 함수를 더한다 — 4.2, 4.4
-6.9 [needs: AWS] `amplify/jobs/auto-visit`(매일 00:05 KST에 6.8의 경로를 부른다) — 6.8, 1.15
+6.8 [local] **(4단계에서 먼저 한다: `04-1`의 Task 9)** `/api/jobs/auto-visit`(`server/auto-visit.ts`)과 시험(경계, 여러 번·동시에 불러도 같음, 사람이 고치는 중인 행, 묶음, 비밀값 없으면 401, `ever_*`와 변경 기록). `publicRoute`는 `ctx`를 주지 않으므로 `{ db, now }`를 만드는 곳을 `server/` 안에 두고(`app/`은 `db/`를 import하지 못한다), `lib/config.ts`에 `JOB_SECRET`을 읽는 함수를 더한다 — 4.4
+6.9 [needs: AWS] `amplify/jobs/auto-visit`(매일 00:05 KST에 6.8의 경로를 부르고, 실패하면 다시 부른다. 이것이 배포되기 전까지는 확정 예약이 저절로 방문완료가 되지 않는다) — 6.8, 1.15
 
 **7단계 분석 화면 (7)**
 7.1 [local] `domain/metrics.ts`와 시험(등록일·방문일, 0으로 나누기, 매출 발생, 전기 대비, 단계별 비율이 100%를 넘지 않음) — 6.1

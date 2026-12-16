@@ -4,7 +4,7 @@
 
 **목표.** 예약을 만들고, 대화의 예약을 찾고, 상태·항목·시술을 고치고, 지우는 API와, 고객이 보낸 폼 글을 예약 항목으로 읽어 주는 API를 만든다. 바뀐 것은 모두 변경 기록으로 남는다. 익스텐션 사이드바(`04-2-reservation-sidebar.md`)와 웹 예약 관리(6단계)가 이 API를 함께 쓴다.
 
-**범위.** 구조 문서 8장의 4.1–4.8. 익스텐션(4.9–4.16)은 여기서 쓰지 않지만, 익스텐션이 쓸 API의 모양은 이 계획이 고정한다(아래 "04-2가 쓰는 API").
+**범위.** 구조 문서 8장의 4.1–4.8과, 앞으로 당긴 6.8(매일의 자동 방문완료 API, Task 9. 지휘 세션 결정 2026-12-17). 그것을 매일 부르는 배포 쪽(6.9)은 넣지 않는다. 익스텐션(4.9–4.16)은 여기서 쓰지 않지만, 익스텐션이 쓸 API의 모양은 이 계획이 고정한다(아래 "04-2가 쓰는 API").
 
 **확인한 범위.** 이 계획의 코드와 시험은 저장소 밖 임시 폴더(`/private/tmp/claude-s4aplan/dashboard`)에 만들어 모두 돌려 본 것이다(2026-12-17, Node 24.22.1, Postgres 17, DB `inbound_e_test`). 작업을 번호 순서대로 하나씩 더하며 `tsc`·`eslint`·unit·db를 돌렸고, 다 더한 뒤 `next build`도 성공했다. 시험 수와 기대값은 그때의 실제 값이다. 규칙마다 일부러 어긴 코드를 넣어 시험이 실패하는 것도 봤다(작업마다 "변이"). **실제 AI는 한 번도 부르지 않았다**(키가 없다. D1). 배포하지 않았고 실제 Cognito에서 확인하지 않았다.
 
@@ -18,7 +18,7 @@
 4. **시험을 먼저 쓰고 실패하는 것을 본다.** 시험 번호는 파일마다 1부터이고, 번호 하나가 `it()` 하나다(`it.each`는 줄 수만큼 센다). 시험 이름은 한국어로, 번호 뒤에 무엇을 보는지 적는다. 더 필요한 확인은 같은 시험 안에 넣는다.
 5. 기존 시험은 한 줄도 고치지 않고 통과해야 한다. 이 계획에는 고쳐야 하는 기존 시험이 없다.
 6. `domain/`은 순수 함수다: import는 `zod`와 `domain/` 안쪽뿐이고 `Date.now()`·`new Date()`(인자 없음)를 쓰지 않는다. 환경 값은 `lib/config.ts`에서만 읽는다(eslint가 막는다). `lib/`는 `db/`를 import하지 않는다.
-7. **트랜잭션 규칙**(구조 문서 3장). 여는 곳은 핸들러(와 `takeCall`)이고, 저장소 함수는 받은 `trx`로만 질의한다. 안에서는 DB 호출과 `domain/`의 순수 함수만 부른다: 로그인 확인, AI, `fetch`, `ctx.db`를 쓰지 않는다(`ctx.db`는 다른 접속이라 되돌려지지 않는다). **첫 문이 잠금이다**: 고치기는 `for update`, 만들기는 같은 `id`에서 기다리는 `insert … on conflict`. 남을 기다리는 문이 그것 하나라 잠긴 때에도 3초 안에 실패한다.
+7. **트랜잭션 규칙**(구조 문서 3장). 여는 곳은 핸들러(와 `takeCall`, `runAutoVisit`)이고, 저장소 함수는 받은 `trx`로만 질의한다. 안에서는 DB 호출과 `domain/`의 순수 함수만 부른다: 로그인 확인, AI, `fetch`, `ctx.db`를 쓰지 않는다(`ctx.db`는 다른 접속이라 되돌려지지 않는다). **첫 문이 잠금이다**: 고치기는 `for update`, 만들기는 같은 `id`에서 기다리는 `insert … on conflict`. 남을 기다리는 문이 그것 하나라 잠긴 때에도 3초 안에 실패한다.
 8. 트랜잭션 안에서 난 오류의 `code`로 원인을 가르지 않는다. 접속이 끊긴 때에는 되돌리기가 닫힌 접속에 나가며 처음 오류를 가린다(아래 실험 표). 규칙 위반은 SQL을 보내기 전에 `appError`로 던진다.
 9. 로그에는 `lib/log.ts`의 허용된 열쇠만 쓴다. AI 쪽 오류는 **개발에서도** `log.debugError`에 넘기지 않는다(오류 글에 보낸 폼이 들 수 있다). DB 오류는 지금처럼 `debugError`로만.
 10. 핸들러는 일을 한 뒤 401을 던지지 않는다. 201은 `created(body)`, 204는 `noContent()`(`server/reply.ts`).
@@ -49,16 +49,16 @@
 | --- | --- | --- | --- |
 | 1 | 만들기·고치기·지우기는 예약과 변경 기록을 한 트랜잭션에 쓴다 | 기록이 없는 변경, 변경이 없는 기록이 남지 않는다 | 없음 |
 | 2 | 트랜잭션의 시간 한도를 따로 두지 않는다 | 첫 문만 남을 기다리고 나머지는 열쇠로 찾는 한 행이라 몇 ms다. 걸린 문 하나가 3초에 실패하면 트랜잭션이 끝난다: 접속 5초 + 3초는 익스텐션의 10초 안이다 | 모든 문이 3초 가까이 느린 DB에서는 10초를 넘는다. 그때도 저장은 되고 다시 보내면 같다. `set local statement_timeout` 한 줄을 더한다 |
-| 3 | 같은 `id`로 다시 만들면 **처음 저장된 예약**을 200으로 돌려주고 이번 값은 쓰지 않는다. 익스텐션은 200이면 `existing: true`로 알린다 | 구조 문서 5-3. 저장은 됐는데 답을 잃은 뒤 상담사가 칸을 고쳐 다시 [저장]하면 고친 것이 버려진다. 조용히 버리지 않고 화면이 알 수 있게 한다 | 화면이 알리지 않으면 상담사가 고친 값이 사라진 것을 모른다 |
+| 3 | 같은 `id`로 다시 만들면 **처음 저장된 예약**을 200으로 돌려주고 이번 값은 쓰지 않는다. 익스텐션은 200이면 `existing: true`로 알린다(지휘 세션 결정, 2026-12-17) | 구조 문서 5-3. 저장은 됐는데 답을 잃은 뒤 상담사가 칸을 고쳐 다시 [저장]하면 고친 것이 버려진다. 조용히 버리지 않고 화면이 알 수 있게 한다 | 화면이 알리지 않으면 상담사가 고친 값이 사라진 것을 모른다 |
 | 4 | 두 사람이 같은 예약을 고치면 나중 것이 이긴다(구조 문서 Q12). 다만 행을 잠그고 읽은 뒤 규칙을 계산하고, 보낸 항목만 쓴다 | 다른 항목을 고쳤으면 둘 다 남고, 기록의 "이전 값"이 실제 이전 값이다. 잠그지 않으면 옛 상태로 계산한 값이 표의 제약에 걸려 500이 된다 | 같은 항목은 앞사람 값이 덮인다(기록에는 남는다) |
 | 5 | `POST …/status`는 같은 상태로 가면 아무것도 하지 않는다. 확정된 예약에 다른 일시로 또 [확정]을 눌러도 앞사람의 일시가 남는다 | 구조 문서 6장. 답에 든 예약이 지금 값이므로 카드는 바로 맞춰진다 | 뒤에 누른 사람이 자기 일시로 됐다고 여길 수 있다. 일시를 바꾸는 길은 `PATCH`다 |
 | 6 | 바뀐 것이 없으면 행도 기록도 쓰지 않는다 | 답을 잃은 요청을 다시 보내도 기록이 늘지 않는다. 예외 하나: 지난 날짜로 확정하는 요청을 두 번 보내면 두 번째가 `visited → confirmed → visited`로 기록 두 줄을 더 남긴다(값은 같다). `DELETE`를 다시 보내면 404다 | 기록 두 줄 |
-| 7 | 자동 방문완료는 **읽을 때 계산하지 않는다**. 사람이 지난 날짜로 확정하거나 확정 일시를 지난 날로 고친 그 요청에서만 바뀌고, 나머지는 6.8의 작업이 맡는다 | 구조 문서 5-3·6장. 읽을 때 바꾸면 조회가 쓰기가 되고 기록의 시각이 조회한 때가 된다. 6.8이 생기기 전까지 방문일이 지난 확정 예약은 `confirmed`로 남는다 | 4단계만 쓰는 동안 카드의 "다음 날 0시에 방문완료로 자동 적용됩니다"가 사실이 아니다. 6.8은 이 계획의 Task 5 뒤면 언제든 할 수 있다 |
+| 7 | 자동 방문완료는 **읽을 때 계산하지 않는다**. 사람이 지난 날짜로 확정하거나 확정 일시를 지난 날로 고친 그 요청에서 바뀌고, 나머지는 Task 9의 `POST /api/jobs/auto-visit`가 맡는다(6.8을 당겼다) | 구조 문서 5-3·6장. 읽을 때 바꾸면 조회가 쓰기가 되고 기록의 시각이 조회한 때가 된다 | 이 API를 **매일 부르는 것(6.9)이 배포되기 전까지** 방문일이 지난 확정 예약은 `confirmed`로 남고, 카드의 "다음 날 0시에 방문완료로 자동 적용됩니다"가 사실이 아니다. 한 번만 부르면 밀린 것이 모두 바뀐다(기록의 시각은 부른 때다) |
 | 8 | 등록 경로와 로그인한 길이 다르면(`web`인데 bearer, `inbox_*`인데 쿠키) 400. `web`에 대화 번호가 붙어도 400 | 우리 코드의 잘못일 때만 생긴다. 받아 주면 대화에 붙지 않은 예약이 조용히 생긴다 | 조건 한 줄을 뺀다 |
 | 9 | 오늘보다 뒤인 생년월일은 400 | 나이 계산(`ageOn`)이 던져 7단계 분석 화면 전체가 실패한다 | 없음 |
 | 10 | 글에서 NUL과 짝 없는 서로게이트를 뺀다 | Postgres가 거절해 500이 된다. 긴 글을 자르면 이모지가 반으로 잘린다 | 없음 |
 | 11 | AI는 글에서 대목을 **옮겨 적기만** 하고 날짜·분류는 서버의 순수 함수가 정한다. 옮겨 적은 값의 낱말이 글에 없으면 "글에 그대로 없는 값입니다" 표시를 붙인다 | 지어낸 값이 표시 없이 저장되지 않는다(기획서 §6-2). 모델을 바꿔도 날짜 규칙이 그대로다. `postProcess`가 글을 함께 받아야 하므로 구조 문서의 서명이 바뀐다 | 다른 나라 말로 쓴 날짜는 표시가 붙을 수 있다(값은 맞다) |
-| 12 | 생년월일이 여러 순서로 읽히면 첫 후보(폼이 안내하는 년/월/일, 다음 일/월/년, 월/일/년)를 넣고 모든 후보를 표시에 적는다 | 확정된 익스텐션 목업이 이렇게 보인다 | 상담사가 표시를 지나치면 틀린 날짜가 저장된다. 비워 두게 바꾸려면 `date`를 null로 하는 한 줄 |
+| 12 | 생년월일이 여러 순서로 읽히면 첫 후보(폼이 안내하는 년/월/일, 다음 일/월/년, 월/일/년)를 넣고 모든 후보를 표시에 적는다(지휘 세션 결정, 2026-12-17) | 확정된 익스텐션 목업이 이렇게 보인다 | 상담사가 표시를 지나치면 틀린 날짜가 저장된다. 비워 두게 바꾸려면 `date`를 null로 하는 한 줄 |
 | 13 | 희망 일시: 순서가 둘로 읽히면(1/2) 월/일로 넣고 표시한다. 오전·오후가 없는 0–7시, 시각이 둘이거나 범위(2-4pm), 다른 시간대는 날짜만 넣고 "시각 확인 필요" | 새벽 3시나 4시로 잘못 잡는 것보다 비우는 편이 낫다 | 상담사가 시각을 한 번 더 넣는다 |
 | 14 | 호출 제한은 DB로 센다. 그 사람의 `users` 행을 `for no key update`로 잠그고, 세고, **AI를 부르기 전에** 자리를 적는다(`ok = false`). 읽은 뒤 `ok = true`로 고친다. 실패한 호출도 센다 | 서버 프로세스가 여럿이어도 한도가 하나다. 먼저 적지 않으면 겹친 요청이 모두 지난다. `no key update`는 그 사람의 인입·예약 저장(외래 열쇠 확인)을 막지 않는다 | 없음. 한도 값은 상수 두 줄이다 |
 | 15 | AI를 기다리는 동안 트랜잭션도 접속도 쥐지 않는다 | 접속이 다섯뿐이라 다섯 명이 20초 동안 읽으면 다른 API가 모두 멈춘다 | — |
@@ -66,6 +66,10 @@
 | 17 | AI 설정이 없거나, 운영인데 `AI_PROVIDER=fake`거나, 4.8 전의 `anthropic`이면 503 `AI_UNAVAILABLE`이고 로그에 `AI_NOT_CONFIGURED`. 호출 수에 넣지 않는다 | 상담사에게는 AI가 실패한 것과 같다(직접 채워 저장할 수 있다). 가짜 파서가 운영에서 "읽지 못했다"고 답하는 일을 막는다 | — |
 | 18 | 변경 기록은 `at`이 아니라 `id` 순서로 돌려준다(오래된 것부터) | 행을 잠그고 쓰므로 `id` 순서가 실제 순서다. `at`은 서버마다 시계가 달라 어긋날 수 있다 | — |
 | 19 | `created` 기록의 `changes`는 비운다 | 처음 값은 예약 자체에 있다. 금액을 고친 기록은 처음 금액을 이전 값으로 갖는다 | — |
+| 20 | 자동 방문완료의 비밀값: 헤더 `x-job-secret`과 `JOB_SECRET`을 SHA-256으로 줄여 `timingSafeEqual`로 견준다. 없거나 다르면 401이고, 서버에 값이 없을 때도 401이다(로그에 `JOB_NOT_CONFIGURED`). 운영에서는 32자보다 짧으면 없는 것으로 본다. 비밀값을 본 뒤에야 DB에 닿는다 | 길이가 다르면 `timingSafeEqual`이 던지므로 해시로 길이를 맞춘다(길이도 드러나지 않는다). `.env.example`의 `local-job-secret`(16자)은 저장소에 적힌 값이라 운영에서 받으면 누구나 부를 수 있다 | 운영 값을 짧게 넣으면 작업이 돌지 않는다. 로그의 `JOB_NOT_CONFIGURED`로 안다 |
+| 21 | 한 번에 50건씩 잠그고 바꾸고 저장한다. 다 할 때까지 되풀이한다 | 잠그는 문은 50행까지, 나머지 문은 열쇠로 찾는 한 행이라 3초 제한에 가까운 문이 없다. 실험: 다른 예약 45,000건이 있을 때 50건 23ms, 1,000건 0.25초, 5,000건 1.2초(같은 컴퓨터의 DB. 왕복이 1ms인 DB라면 1,000건에 2초쯤). 사람은 많아야 한 묶음만큼 기다린다 | 부르는 쪽이 먼저 끊어도 끝난 묶음은 남는다. 다시 부르면 나머지를 한다 |
+| 22 | 사람이 고치는 중인 행은 건너뛰지 않고 **기다린다**. 기다린 뒤에는 고친 값으로 조건을 다시 본다(Postgres가 한다). 작업끼리 겹쳐도 같은 길이다 | 건너뛰면(`skip locked`) 그 예약은 다음 날까지 확정으로 남는다. 사람의 트랜잭션은 몇 ms다. 취소하거나 날짜를 미룬 예약은 바뀌지 않는다 | 한 행이 3초 넘게 잠겨 있으면 500으로 끝난다. 그 행이 든 묶음부터 뒤는 다시 부를 때까지 남는다. 그래서 6.9는 실패하면 다시 부른다 |
+| 23 | 자동으로 바뀐 줄: `actor_kind = 'auto'`, `actor_id` null, `origin = 'system'`, `changes`는 상태 하나. 예약의 `updated_by`도 null이 된다. 표에 `check ((actor_kind = 'auto') = (actor_id is null))`을 더한다 | 바꾼 사람이 없는 것과 사람을 적지 못한 것을 가른다. 사람이 바꾼 줄에 사람이 빠지면 표가 막는다 | 없음 |
 
 ## 04-2가 쓰는 API
 
@@ -90,7 +94,7 @@
 작업의 완료 조건이 아니다.
 
 1. 개발 DB에 `pnpm db:migrate`(`0003`). `.env.local`의 `AI_PROVIDER`가 `fake`인지(비어 있으면 폼 읽기가 503이다).
-2. 배포 순서는 migration → 서버 → 익스텐션(3단계와 같다).
+2. 배포 순서는 migration → 서버 → 익스텐션(3단계와 같다). 자동 방문완료는 6.9가 배포되어야 매일 돈다. 그 전에 카드를 쓰게 하면 안내 글이 사실이 아니다. 운영의 `JOB_SECRET`은 32자 이상의 임의 값(`openssl rand -hex 32`)이고 SSM에 둔다.
 3. `AI_NOT_CONFIGURED`·`AI_FAILED`·`AI_TIMEOUT`·`AI_BAD_OUTPUT`이 로그에 얼마나 나오는지 배포 뒤 첫 주에 본다.
 4. **이 계획이 정한 글**(바꾸려면 글자만 바꾼다): `확정 일시를 넣으세요.` · `방문일이 지난 예약입니다. 새 확정 일시를 넣으세요.` · `방문일을 넣으세요.` · `취소된 예약의 시술·금액은 고칠 수 없습니다.` · `채널을 골라 주세요.` · `취소한 예약에만 사유를 넣습니다.` · `생년월일이 오늘보다 뒤입니다.` · `등록 경로가 로그인한 곳과 다릅니다.` · `이름을 넣으세요.` · `시술명을 넣으세요.` · `읽을 글을 붙여 넣으세요.` · `글에 그대로 없는 값입니다. 원문과 견줘 보세요.` · `지난 날짜입니다. 원문: …`. 나머지 표시 글은 익스텐션 목업의 것이다.
 
@@ -109,7 +113,8 @@
 | `domain/parse-post.ts`, `test/fixtures/forms.ts` | AI가 옮겨 적은 값을 예약 항목으로, 가짜 폼 열 가지 | 6 |
 | `lib/ai/form-parser.ts`, `fake.ts`, `prompt.ts`, `anthropic.ts` | 파서의 자리와 시간 한도, 가짜 파서, 요청 모양, 대체 모델 | 7 |
 | `lib/config.ts`, `lib/ai/index.ts`, `db/repos/ai-calls.ts`, `server/handlers/reservation-parse.ts` | AI 설정, 파서 고르기, 호출 제한, 폼 읽기 | 8 |
-| `app/api/reservations/**/route.ts` | 경로 여섯(로직 없음) | 4, 5, 8 |
+| `server/auto-visit.ts` | 비밀값 확인, 매일의 자동 방문완료 | 9 |
+| `app/api/reservations/**/route.ts`, `app/api/jobs/auto-visit/route.ts` | 경로 여섯과 하나(로직 없음) | 4, 5, 8, 9 |
 
 ## 작업 목록
 
@@ -123,14 +128,16 @@
 | 6 | 읽은 값 다듬기와 가짜 폼 열 가지 | 4.6 | 1 | unit 56 | unit 933 |
 | 7 | 파서의 자리, 가짜 파서, 요청 모양, 대체 모델 | 4.6, 4.7, 4.8의 앞쪽 | 6 | unit 22 | unit 955 |
 | 8 | 호출 제한과 `POST …/parse` | 4.7 | 3, 7 | unit 3 · db 11 | unit 958 · db 173 |
+| 9 | 자동 방문완료 `POST /api/jobs/auto-visit` | 6.8 | 5 | unit 8 · db 8 | unit 966 · db 181 |
 | (미룸) D1 | 실제 AI 붙이기와 읽기 확인 | 4.8 | 8, API 키 | | |
 
-기준은 unit 826, db 121이다. 3단계 Task 17(db 3건)과 마지막 수정 묶음이 먼저 들어오면 누적이 그만큼 커진다: **"시작할 때의 수 + 이 작업이 더하는 수"**로 본다.
+기준은 unit 826, db 121이다. 9를 5 바로 뒤에 하면 unit 885, db 170이다(6–8 없이 돌려 봤다). 3단계 Task 17(db 3건)과 마지막 수정 묶음이 먼저 들어오면 누적이 그만큼 커진다: **"시작할 때의 수 + 이 작업이 더하는 수"**로 본다.
 
 **함께 돌려도 되는 짝**
 - 1 다음에 (2 → 3 → 4 → 5)와 (6 → 7)이 함께 돌 수 있다. 겹치는 파일이 없다. 6·7은 DB를 쓰지 않는다.
 - 8은 3과 7 뒤면 4·5와 함께 돌 수 있다. 둘 다 DB 시험을 쓰므로 한쪽은 다른 시험 DB를 쓴다.
-- `pnpm build`(4, 5, 8)는 한 번에 하나만 돌린다(같은 `.next`).
+- 9는 6·7과 함께 돌 수 있다. **8과 9는 하나씩**: 둘 다 `lib/config.ts`에 함수를 더한다.
+- `pnpm build`(4, 5, 8, 9)는 한 번에 하나만 돌린다(같은 `.next`).
 - 다른 작업의 쓰다 만 파일로 `typecheck`·`lint`·`test`가 실패하면 고치지 말고 상대가 커밋한 뒤 다시 돌린다.
 - 이 계획의 작업은 3단계 Task 17(`dashboard/`의 시험 하나)과 함께 돌 수 있다. 3단계의 마지막 수정 묶음이 `db/client.ts`, `server/handlers/inbound.ts`, `test/setup-db.ts`를 고치는 동안에는 3·4·5·8의 DB 시험 결과를 그 뒤에 한 번 더 본다.
 
@@ -216,7 +223,7 @@ git commit -m "Add the reservation request schemas, amount and booking date" -- 
 
 ### Task 2: 상태 규칙과 고치기 규칙 (구조 문서 4.2, 4.4의 규칙)
 
-**목표.** "어느 상태에서 무엇을 하면 어떤 값과 기록이 남는가"를 순수 함수로 만든다. 핸들러, 6.8의 자동 방문완료, 웹 상세가 이 함수만 쓴다.
+**목표.** "어느 상태에서 무엇을 하면 어떤 값과 기록이 남는가"를 순수 함수로 만든다. 핸들러, 매일의 자동 방문완료(Task 9), 웹 상세가 이 함수만 쓴다.
 
 **먼저 읽을 것.** `## Global Constraints`, "이 계획이 정한 것" 4–7번. 구조 문서 5-3의 `PATCH` 줄과 6장의 `applyStatusChange` 규칙. 기획서 §7-1. Task 1이 만든 `domain/schemas/reservation.ts`의 형.
 
@@ -308,7 +315,7 @@ export function applyPatch(r: Reservation, input: Omit<PatchReservation, 'id'>, 
 
 **돌릴 명령과 기대 결과**: `npx vitest run --project unit domain/reservation-` → 18건. `pnpm test` → 877 passed. `pnpm typecheck`·`pnpm lint` 오류 0.
 
-**범위 밖.** 생년월일과 오늘을 견주기(핸들러), 시술·금액, 매일의 작업(6.8).
+**범위 밖.** 생년월일과 오늘을 견주기(핸들러), 시술·금액, 매일의 작업(Task 9).
 
 **커밋**
 
@@ -349,7 +356,7 @@ export async function auditOf(db: Db, id: string): Promise<AuditLine[]>;
 
 // test/db-race.ts
 export async function openRaceDb(limits?: QueryLimits): Promise<Db>;                                 // 접속 다섯을 먼저 연 새 pool
-export async function raceBehindLock<T>(lock: (trx: Db) => Promise<unknown>, start: () => Promise<T>[]): Promise<PromiseSettledResult<T>[]>;
+export async function raceBehindLock<T>(lock: (trx: Db) => Promise<unknown>, start: () => Promise<T>[], end?: 'rollback' | 'commit'): Promise<PromiseSettledResult<T>[]>;
 export async function openCuttingDb(text: string): Promise<{ db: Db; close: () => Promise<void> }>;  // text 가 지나간 뒤 답을 버리고 끊는 중계
 export function failingInsert(db: Db, table: string, text?: string): Db;
 // test/reservation-sample.ts
@@ -365,7 +372,7 @@ export const newReservation = (createdBy: string, o?: Partial<NewReservation>): 
 3. 행을 `Reservation`으로 바꿀 때 `items`의 열쇠 순서를 스키마의 순서로 되돌린다(`jsonb`는 순서를 바꿔 준다. Task 5가 글자로 견준다). 시각은 `toISOString()`, `bookingDate`는 `bookingDateOf`.
 4. `updateReservation`은 준 열쇠의 열만 고치고 `updated_at = by.at`, `updated_by = by.userId`를 넣는다. 열로 바꾸는 함수 하나를 넣기와 고치기가 함께 쓴다. `id`·`source`·등록 시각과 사람은 고치지 못한다. `insertReservation`의 `updated_at`은 등록 시각이다.
 5. `addAudit`은 빈 목록이면 아무것도 하지 않는다. 자동 기록의 `actor_id`는 null이다. `auditOf`는 `order by id`.
-6. `raceBehindLock`은 `getTestDb().startTransaction()`으로 잠금을 쥐고, `start()`가 낸 만큼이 `pg_stat_activity`의 `wait_event_type = 'Lock'`에 보일 때까지 기다린 뒤(1초 안에 안 보이면 던진다) **되돌려서** 놓는다. 겹치지 않으면 시험이 실패하므로 조용히 지나가지 않는다.
+6. `raceBehindLock`은 `getTestDb().startTransaction()`으로 잠금을 쥐고, `start()`가 낸 만큼이 `pg_stat_activity`의 `wait_event_type = 'Lock'`에 보일 때까지 기다린 뒤(1초 안에 안 보이면 던진다) **되돌려서** 놓는다(`end`가 `'commit'`이면 저장하며 놓는다. Task 9의 시험 6이 쓴다). 겹치지 않으면 시험이 실패하므로 조용히 지나가지 않는다.
 7. `openCuttingDb`는 `node:net`의 중계다. `text`가 든 조각을 DB로 넘기고, DB의 다음 답이 오면 그 답을 버리고 끊는다. `'commit'`이면 "저장은 됐는데 답만 잃음", `'insert into "reservation_audit"'`이면 "기록을 쓰다 끊김"이다.
 
 ```ts
@@ -382,10 +389,14 @@ export async function openRaceDb(limits?: QueryLimits): Promise<Db> {
   return db;
 }
 
-/** lock 이 잡은 잠금을 쥔 채 start 를 띄우고, 그 모두가 잠금 앞에서 기다리는 것을 본 뒤 되돌려 한꺼번에 놓는다. */
+/**
+ * lock 이 잡은 잠금을 쥔 채 start 를 띄우고, 그 모두가 잠금 앞에서 기다리는 것을 본 뒤 한꺼번에 놓는다.
+ * 놓을 때 lock 이 바꾼 것은 되돌린다. end 가 'commit' 이면 저장한다(먼저 고치던 사람이 이긴 경우).
+ */
 export async function raceBehindLock<T>(
   lock: (trx: Db) => Promise<unknown>,
   start: () => Promise<T>[],
+  end: 'rollback' | 'commit' = 'rollback',
 ): Promise<PromiseSettledResult<T>[]> {
   const holder = await getTestDb().startTransaction().execute();
   let runs: Promise<T>[] = [];
@@ -395,7 +406,7 @@ export async function raceBehindLock<T>(
     runs.forEach((run) => run.catch(() => {}));
     await waitForBlocked(runs.length);
   } finally {
-    await holder.rollback().execute();
+    await holder[end]().execute();
   }
   return Promise.allSettled(runs);
 }
@@ -524,7 +535,7 @@ export const newReservation = (createdBy: string, o: Partial<NewReservation> = {
 2. 표가 막는 것 아홉(`code` `'23514'`): 일시 없는 `confirmed`, 방문일 없는 `visited`, 취소가 아닌데 사유, 시술이 없는데 `amount: 0`, 시술이 있는데 금액 null, 수신함인데 `thread_id` null, 날짜 없는 `preferred3_at`, 공백 이름, `messenger`. `web`이면 대화가 없어도 된다. `phone_digits`는 `'14155550132'`.
 3. `findByThread`: 하루 먼저 등록한 1, 같은 시각의 2·3 → `[3, 2, 1]`. 다른 대화와 다른 계정은 빠진다.
 4. `updateReservation`에 `memo`, `confirmedAt: null`, `items`, `amount`만 주면 그것과 `updatedAt`만 바뀌고 `updated_by`가 고친 사람이다.
-5. 기록: 한 번에 넣은 두 줄과, **더 이른 `at`으로 나중에 넣은** 한 줄이 넣은 순서로 나온다. 자동은 `actorName: null`. 지우면 예약과 그 기록이 없어지고 다른 예약의 기록은 남는다.
+5. 기록: 한 번에 넣은 두 줄과, **더 이른 `at`으로 나중에 넣은** 한 줄이 넣은 순서로 나온다. 자동은 `actorName: null`. 사람이 바꾼 줄인데 `actor_id`가 null이거나 자동인 줄에 사람이 있으면 23514. 지우면 예약과 그 기록이 없어지고 다른 예약의 기록은 남는다.
 6. `lockReservation`: 잠금 뒤에 둘을 세워 각각 `memo`를 읽고 한 글자를 붙이면 `'ab'`나 `'ba'`다(두 글자가 다 남는다).
 7. `it.each` 3줄(서버의 제한 `{ statementMs: 100, queryMs: 2000 }`에 `pg_sleep(1)` / 이쪽의 제한 `{ 400, 100 }`에 `pg_sleep(1)` / `pg_terminate_backend` 뒤 50ms): 잠그고 `memo`를 고친 트랜잭션이 끊기면 `code` 없는 오류가 나오고, 곧바로 다른 접속이 같은 행을 고칠 수 있고, `memo`는 처음 값이고, 같은 pool의 다음 질의가 된다.
 
@@ -693,7 +704,7 @@ async function change(
 
 **돌릴 명령과 기대 결과**: `npx vitest run --project db 'app/api/reservations/[id]'` → 16건. `pnpm test:db` → 162 passed. `pnpm test` 그대로, `pnpm typecheck`·`pnpm lint` 오류 0, `pnpm build` 성공.
 
-**범위 밖.** 매일의 자동 방문완료(6.8. `shouldAutoVisit`·`autoVisitPatch`·`lockReservation`을 그대로 쓴다).
+**범위 밖.** 매일의 자동 방문완료(Task 9).
 
 **커밋**
 
@@ -1320,6 +1331,182 @@ git add dashboard/lib/config.ts dashboard/lib/ai/index.ts dashboard/lib/ai/index
 git commit -m "Add POST /api/reservations/parse with a per-user limit" -- dashboard/lib/config.ts dashboard/lib/ai/index.ts dashboard/lib/ai/index.test.ts dashboard/db/repos/ai-calls.ts dashboard/server/handlers/reservation-parse.ts dashboard/app/api/reservations/parse/route.ts dashboard/app/api/reservations/parse/route.db.test.ts
 ```
 
+### Task 9: 자동 방문완료 `POST /api/jobs/auto-visit` (구조 문서 6.8)
+
+**목표.** 방문일이 지난 확정 예약을 방문완료(자동)로 바꾸는 API를 만든다. 언제, 몇 번, 몇 개가 함께 불러도 결과가 같다.
+
+**먼저 읽을 것.** `## Global Constraints`(1, 7, 8, 14번), "이 계획이 정한 것" 7·18·20–23번. 구조 문서 4-1의 "데이터는 핸들러로만 나간다"(신원 없는 `{ db, now }`), 5-3의 이 경로, 6장의 `shouldAutoVisit`. `server/http.ts`의 `publicRoute`, `lib/config.ts`의 `required`·`isProduction`, `lib/log.ts`의 허용 열쇠, `server/boundaries.test.ts`의 `PUBLIC_ROUTES`(이 경로가 이미 들어 있다). Task 2의 `autoVisitPatch`, Task 3의 저장소와 `test/db-race.ts`.
+
+**만들거나 고칠 파일**
+- 만듦: `server/auto-visit.ts`, `server/auto-visit.test.ts`, `app/api/jobs/auto-visit/route.ts`, `app/api/jobs/auto-visit/route.db.test.ts` · 고침: `lib/config.ts`, `db/repos/reservations.ts`
+
+**인터페이스**
+
+```ts
+// lib/config.ts
+export function loadJobSecret(env?: Env): string;                        // 없거나 쓸 수 없으면 ConfigError
+// db/repos/reservations.ts
+export interface ChangedBy { userId: string | null; at: Date }           // updateReservation 과 addAudit 의 by 를 이것으로 넓힌다
+export async function lockDueVisits(trx: Db, today: string, limit: number): Promise<(StatusState & { id: string })[]>;
+// server/auto-visit.ts
+export const AUTO_VISIT_BATCH = 50;
+export async function runAutoVisit({ db, now }: { db: Db; now: Date }): Promise<{ changed: number }>;
+export interface AutoVisitDeps { secret: () => string; getDb: () => Db; now: () => Date }
+export function createAutoVisitRoute(deps?: Partial<AutoVisitDeps>): RouteFn;
+export const autoVisitRoute: RouteFn;
+// app/api/jobs/auto-visit/route.ts   export const POST = publicRoute(autoVisitRoute);
+```
+
+요청: 헤더 `x-job-secret`, 본문은 읽지 않는다. 답: 200 `{ changed }` · 401 `UNAUTHENTICATED` · 500. `GET`은 405(Next가 답한다).
+
+**지킬 것**
+1. 비밀값. 오류 글에 값을 넣지 않는다.
+
+```ts
+const JOB_SECRET_MIN = 32;
+
+/** 매일의 작업(/api/jobs/**)을 부르는 쪽과 나눠 가진 비밀값. 운영에서는 짧은 값(.env.example 의 것도)을 받지 않는다. */
+export function loadJobSecret(env: Env = process.env): string {
+  const secret = required(env, 'JOB_SECRET');
+  if (isProduction(env) && secret.length < JOB_SECRET_MIN) {
+    throw new ConfigError(`JOB_SECRET: 운영에서는 ${JOB_SECRET_MIN}자 이상이어야 합니다.`);
+  }
+  return secret;
+}
+```
+
+2. 고를 행을 잠그며 읽는다. 조건은 `shouldAutoVisit`과 같아야 하고(시험 3이 본다), 이름·전화·원문은 읽지 않는다. `skipLocked()`를 쓰지 않는다. `order by id`는 겹친 두 작업이 서로의 행을 물고 멈추지(deadlock) 않게 한다.
+
+```ts
+export async function lockDueVisits(trx: Db, today: string, limit: number): Promise<(StatusState & { id: string })[]> {
+  const due = await trx
+    .selectFrom('reservations')
+    .select(['id', 'status', 'confirmed_at', 'visit_date', 'cancel_reason', 'auto_visited', 'ever_confirmed', 'ever_visited'])
+    .where('status', '=', 'confirmed')
+    .where('visit_date', '<', today)
+    .orderBy('id')
+    .limit(limit)
+    .forUpdate()
+    .execute();
+  return due.map((row) => ({
+    id: row.id,
+    status: row.status,
+    confirmedAt: iso(row.confirmed_at),
+    visitDate: row.visit_date,
+    cancelReason: row.cancel_reason,
+    autoVisited: row.auto_visited,
+    everConfirmed: row.ever_confirmed,
+    everVisited: row.ever_visited,
+  }));
+}
+```
+
+3. `server/auto-visit.ts`는 아래 그대로다. 비밀값을 보기 전에 `getDb()`를 부르지 않는다. 바꿀 값과 기록은 `autoVisitPatch`가 정하고 여기서 새로 적지 않는다.
+
+```ts
+// 매일의 자동 방문완료(구조 문서 5-3, 6.8). 로그인한 사람 없이 도는 유일한 일이다.
+// publicRoute 에는 ctx 가 없다. 비밀값을 확인한 뒤 여기서 { db, now } 를 만들어 runAutoVisit 하나만 부른다.
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { getDb, type Db } from '@/db/client';
+import { addAudit, lockDueVisits, updateReservation } from '@/db/repos/reservations';
+import { kstDateOf } from '@/domain/kst';
+import { autoVisitPatch } from '@/domain/reservation-status';
+import { loadJobSecret } from '@/lib/config';
+import { log } from '@/lib/log';
+import { appError } from './errors';
+import type { RouteFn } from './http';
+
+/** 트랜잭션 하나가 잠그는 예약 수. 그동안 그 예약을 고치는 사람은 기다린다. */
+export const AUTO_VISIT_BATCH = 50;
+
+/**
+ * 방문일이 지난 확정 예약을 모두 방문완료(자동)로 바꾼다. 묶음마다 따로 저장하므로, 가운데서 끊기면
+ * 앞의 묶음은 남고 다시 부르면 나머지를 한다. 여러 번 또는 동시에 불러도 예약마다 한 번만 바뀐다.
+ */
+export async function runAutoVisit({ db, now }: { db: Db; now: Date }): Promise<{ changed: number }> {
+  const today = kstDateOf(now);
+  const by = { userId: null, at: now };
+  let changed = 0;
+  for (;;) {
+    const count = await db.transaction().execute(async (trx) => {
+      const due = await lockDueVisits(trx, today, AUTO_VISIT_BATCH);
+      for (const r of due) {
+        const { patch, audit } = autoVisitPatch(r);
+        await updateReservation(trx, r.id, patch, by);
+        await addAudit(trx, r.id, audit, by);
+      }
+      return due.length;
+    });
+    changed += count;
+    if (count < AUTO_VISIT_BATCH) return { changed };
+  }
+}
+
+export interface AutoVisitDeps {
+  secret: () => string;
+  getDb: () => Db;
+  now: () => Date;
+}
+
+export function createAutoVisitRoute(deps: Partial<AutoVisitDeps> = {}): RouteFn {
+  const d: AutoVisitDeps = { secret: loadJobSecret, getDb, now: () => new Date(), ...deps };
+  return async (req) => {
+    assertJobSecret(req, d.secret);
+    const result = await runAutoVisit({ db: d.getDb(), now: d.now() });
+    log.info({ code: 'AUTO_VISIT_DONE', count: result.changed });
+    return Response.json(result);
+  };
+}
+
+export const autoVisitRoute = createAutoVisitRoute();
+
+/** 다르면 401. 비밀값이 없거나 쓸 수 없을 때도 401 이고(닫힌 실패), 까닭은 로그의 code 로만 남는다. */
+function assertJobSecret(req: Request, secret: () => string): void {
+  let expected: string;
+  try {
+    expected = secret();
+  } catch {
+    log.error({ code: 'JOB_NOT_CONFIGURED' });
+    throw appError('UNAUTHENTICATED');
+  }
+  // 길이가 다르면 timingSafeEqual 이 던진다. 해시로 길이를 맞춰, 걸린 시간이 값도 길이도 알려 주지 않게 한다.
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  if (!timingSafeEqual(digest(req.headers.get('x-job-secret') ?? ''), digest(expected))) throw appError('UNAUTHENTICATED');
+}
+```
+
+4. 로그는 세 가지다: `publicRoute`의 요청 줄, 끝났을 때 `{ code: 'AUTO_VISIT_DONE', count }`, 설정이 없을 때 `{ code: 'JOB_NOT_CONFIGURED' }`. 비밀값과 예약의 값은 남기지 않는다.
+
+**먼저 쓸 시험**
+
+`server/auto-visit.test.ts` (8건. 비밀값은 `'k'` 40자, `getDb`는 부르면 던지는 `vi.fn`, 경로는 `publicRoute(createAutoVisitRoute({ secret, getDb }))`)
+1. `loadJobSecret`: `' local-job-secret '` → 공백을 뗀 값(개발). 없음·`''`·`'  '` → `JOB_SECRET: 값이 필요합니다.` 운영: 32자는 되고, 31자와 `local-job-secret`은 `JOB_SECRET: 운영에서는 32자 이상이어야 합니다.`
+2. `it.each` 6줄(헤더 없음 / 빈 값 / 길이가 같은 다른 값 / 끝 글자가 빠짐 / 한 글자 더 붙음 / `Authorization: Bearer`에 넣음): 401 `UNAUTHENTICATED`, `getDb`를 부르지 않음, 로그에 비밀값이 없음.
+3. 비밀값이 없는 서버(`loadJobSecret({})`): `''`, `'undefined'`, 40자 모두 401, 로그에 `JOB_NOT_CONFIGURED` 셋.
+
+`app/api/jobs/auto-visit/route.db.test.ts` (8건. 기본 예약은 확정 `2026-12-15T05:00Z`, 방문일 `2026-12-15`. 2–8은 `runAutoVisit`를 바로 부르고 `TEST_NOW`는 12-16 14시 KST)
+1. 경로로(`JOB_SECRET=local-job-secret`, 예약에 시술 300,000원): 틀린 값은 401이고 예약이 그대로. 맞으면 200 `{ changed: 1 }`, 예약은 `status: 'visited'`, `autoVisited`·`everConfirmed`·`everVisited` true, `updatedAt`만 다르고 **나머지 열쇠는 모두 같다**(금액도). `updated_by`는 null. 기록 한 줄 `{ at: updatedAt, actorName: null, actorKind: 'auto', origin: 'system', action: 'status_changed', changes: { status: { old: 'confirmed', new: 'visited' } } }`. 로그에 `count: 1`, 고객 값과 비밀값 없음.
+2. 방문일 `2026-12-16`: `2026-12-16T14:59:59.999Z`에 0건, `15:00:00.000Z`에 1건.
+3. 상태 넷 × 방문일(`12-15`, `12-16`, `12-17`, null. 방문완료에 null은 뺀다) 15건에서 `lockDueVisits(…, '2026-12-16', 100)`이 고른 `id`가 `shouldAutoVisit`로 거른 것과 같고 1건이다.
+4. 두 번 부르면 1건, 0건이고 기록은 한 줄. 그 뒤 사람이 취소(노쇼)로 바꾸면 또 불러도 0건, `autoVisited` false, `everVisited` true.
+5. 예약 셋. 1번 행을 쥔 뒤에 작업 둘을 세웠다 놓으면 결과가 0건과 3건이고 예약마다 기록이 한 줄이다.
+6. 사람이 1을 취소하고 2의 날짜를 12-20으로 미루는 트랜잭션을 쥔 채 작업을 세우고 **커밋**하면(`raceBehindLock(…, 'commit')`) 1건만 바뀐다: 1은 취소, 2는 확정 그대로, 3은 방문완료.
+7. 51건. 마지막 행을 쥔 채 제한 `{ statementMs: 200, queryMs: 1000 }`으로 부르면 실패하고 50건은 저장되어 있다. 놓고 다시 부르면 1건.
+8. `openCuttingDb('insert into "reservation_audit"')`로 부르면 실패하고 예약과 기록이 그대로다. 다시 부르면 1건, 기록 한 줄.
+
+**변이(확인함).** `.forUpdate()`를 빼면 5·6이 세 번 돌려 세 번 실패한다. `.skipLocked()` 더하기(5·6·7), `<`를 `<=`로(2·3), 상태 조건 바꾸기(3·4·6), UTC 날짜로 세기(2), 한 묶음만 하고 끝내기(7), 전체를 한 트랜잭션으로(7), 기록을 `db`로 쓰기(8), 설정이 없을 때 빈 값과 견주기, 비밀값을 보기 전에 `getDb()` 부르기, 앞부분만 견주기, 32자 검사의 경계와 운영 조건도 잡힌다. **시험이 보지 못하는 것 둘은 검토가 본다**: `order by id`(빼도 통과한다), `timingSafeEqual`(`===`로 바꿔도 통과한다).
+
+**돌릴 명령과 기대 결과**: `npx vitest run --project unit server/auto-visit.test.ts` → 8건, `npx vitest run --project db app/api/jobs` → 8건. `pnpm test` → 966 passed, `pnpm test:db` → 181 passed(6–8이 아직이면 885, 170). `pnpm typecheck`·`pnpm lint` 오류 0, `pnpm build` 성공. 운영 빌드로도 봤다: `next start`에 `JOB_SECRET` 40자면 200과 401이 갈리고, `local-job-secret`이거나 비어 있으면 맞는 값을 보내도 401이다.
+
+**범위 밖.** 매일 부르는 것(6.9: 00:05 KST, 실패하면 다시 부르기, 비밀값을 SSM에서 읽기), 놓친 날을 알리는 알림.
+
+**커밋**
+
+```bash
+git add dashboard/lib/config.ts dashboard/db/repos/reservations.ts dashboard/server/auto-visit.ts dashboard/server/auto-visit.test.ts dashboard/app/api/jobs/auto-visit/route.ts dashboard/app/api/jobs/auto-visit/route.db.test.ts
+git commit -m "Add the daily auto-visit job endpoint" -- dashboard/lib/config.ts dashboard/db/repos/reservations.ts dashboard/server/auto-visit.ts dashboard/server/auto-visit.test.ts dashboard/app/api/jobs/auto-visit/route.ts dashboard/app/api/jobs/auto-visit/route.db.test.ts
+```
+
 ## 미룬 작업
 
 ### Task D1: 실제 AI 붙이기와 읽기 확인 (구조 문서 4.8) `[needs: AI key]`
@@ -1347,3 +1534,6 @@ git commit -m "Add POST /api/reservations/parse with a per-user limit" -- dashbo
 | 6장 | `amount.ts`의 `validateItems`를 없앰(zod가 한다), `addItem`은 5단계로. `bookingDateOf`는 6.2가 아니라 4.1. `reservation-patch.ts`를 더함. `postProcess(raw, text, today)`, `resolveBirthDate(s, today)`, 두 날짜 함수가 `flag`를 함께 돌려줌 | 규칙 하나는 한 곳에만 · 응답의 `bookingDate`가 4단계부터 있다 · 위 표 11번 · 두 자리 연도는 오늘을 알아야 정한다 |
 | 7-4 | `RESV_CREATE`의 응답에 `existing` | 위 표 3번 |
 | 8장 | 4.4와 4.5를 한 작업으로(Task 5), 4.8의 앞쪽(대체 모델, 답 검사)을 4.7과 함께(Task 7) | 한 파일을 함께 고친다 · 키 없이 시험할 수 있다 |
+| 3장 | `reservation_audit`에 `check ((actor_kind = 'auto') = (actor_id is null))` | 위 표 23번 |
+| 5-3, 4-3의 환경 값 | `auto-visit`: 50건씩 저장, 잠긴 행은 기다림, 운영의 `JOB_SECRET`은 32자 이상 | 위 표 20–22번 |
+| 8장 6.8 | 4단계로 당겨 Task 9에서 한다. 번호는 그대로 두고 의존은 4.4 하나 | 지휘 세션 결정(2026-12-17) |
