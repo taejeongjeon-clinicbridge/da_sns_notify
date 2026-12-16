@@ -1138,7 +1138,7 @@ node extension/tools/make-dev-build.mjs [--server <주소>] [--out <폴더>]
 6. 자리 표시가 남지 않는다: `out`을 끝까지 돌며 `.js`·`.json`·`.html`·`.css` 파일 어디에도 `inbound.invalid`가 없다 · 원본 `extension/manifest.json`과 `extension/lib/serverconfig.js`의 글은 돌리기 전과 같다(`inbound.invalid`가 그대로 있다).
 7. 틀린 주소: `--server` 값이 `localhost:3000`, `http://localhost:3000/`, `http://localhost:3000/x`, `ftp://x` 각각일 때 `status === 1`, `stderr`가 비어 있지 않고 `out`이 생기지 않는다 · `--server`만 주고 값이 없어도, 모르는 인자 `--nope`를 줘도 1.
 8. 남의 폴더를 지우지 않는다: `out`을 미리 만들고 `keep.txt`를 넣은 뒤 돌리면 `status === 1`이고 `keep.txt`가 남아 있으며 `out/manifest.json`이 없다 · 빈 `out`을 미리 만들면 0 · 한 번 만든 `out`에 `stale.txt`를 넣고 다시 돌리면 0이고 `stale.txt`가 없다.
-9. 원본 안에는 만들지 않는다: `--out`이 `path.join(EXT, 'tools', 'x-devbuild-test')`일 때와 `EXT`일 때와 `path.join(EXT, '..')`일 때 `status === 1`이고, 첫째 경로가 생기지 않았다.
+9. 원본 안에는 만들지 않는다: 도구와 원본을 임시 폴더에 복사한 사본 저장소에서 돌린다(**진짜 `extension/`을 `--out`으로 주는 시험을 쓰지 않는다.** 도구의 검사가 한 줄만 틀려도 시험이 원본을 지운다). 사본의 `extension/tools/x-devbuild-test`, `extension/`, 그 윗폴더일 때 `status === 1`이고, 첫째 경로가 생기지 않았고, 사본의 파일이 그대로다.
 
 **돌릴 명령과 기대 결과** (저장소 최상위에서)
 - `node --test extension/test/manifest.test.js extension/test/devbuild.test.js` → 12 pass(기존 3 + 새 9).
