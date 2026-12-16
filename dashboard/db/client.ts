@@ -13,7 +13,8 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 export type Db = Kysely<Database>;
 
 export function createDb(connectionString: string): Db {
-  const pool = new pg.Pool({ connectionString, max: 5 });
+  // 기본값은 끝없이 기다린다: 답이 없는 DB 앞에서 요청이 실패하지도 끝나지도 않는다. 네트워크가 필요해 시험은 두지 않는다.
+  const pool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 5000 });
   // 쉬고 있는 연결이 끊겨도 프로세스를 죽이지 않는다. 오류 글에는 주소가 들 수 있어 code 만 남긴다.
   pool.on('error', () => {
     log.error({ code: 'DB_POOL_ERROR' });

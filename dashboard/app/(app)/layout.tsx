@@ -5,6 +5,7 @@ import { LogoutButton } from '@/components/logout-button';
 import { SessionRefresh } from '@/components/session-refresh';
 import { ID_COOKIE } from '@/lib/auth/cookies';
 import { identityFromToken, type Identity } from '@/lib/auth/identity';
+import { log } from '@/lib/log';
 import { AppError } from '@/server/errors';
 
 const MENU = [
@@ -22,7 +23,12 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   try {
     identity = await identityFromToken(jar.get(ID_COOKIE)?.value, 'cookie');
   } catch (err) {
-    if (!(err instanceof AppError)) throw err;
+    if (!(err instanceof AppError)) {
+      // 던진 오류는 Next 가 글과 cause 를 서버 로그에 그대로 찍는다. DB 오류 글에는 접속 정보나 이름이 들 수 있다.
+      log.error({ code: 'LAYOUT_IDENTITY' });
+      log.debugError(err);
+      throw new Error('layout identity');
+    }
     // key 가 매번 달라야 router.refresh() 뒤에도 또 401 일 때 새로 mount 되어 되풀이 막기가 돈다.
     // 없으면 effect 가 다시 돌지 않아 "로그인 확인 중…" 에 멈춘다.
     if (err.status === 401) return <SessionRefresh key={Date.now()} />;

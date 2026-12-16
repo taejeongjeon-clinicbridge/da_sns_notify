@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { FetchError, NonRetryableFetchError } from 'aws-jwt-verify/error';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigError, type AuthConfig } from '@/lib/config';
 import { AppError } from '@/server/errors';
@@ -205,14 +206,30 @@ describe('createVerifier — Cognito issuer', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('11. maps a JWKS fetch failure to UNAUTHENTICATED', async () => {
-    const throwing: JwksFetcher = {
-      fetch: async () => {
-        throw new Error('network down');
-      },
-    };
-    const verify = createVerifier(C, { fetcher: throwing });
-    await expectAuthError(verify(signDevJwt(key, cognitoPayload())), 'UNAUTHENTICATED');
+  it.each<[string, JwksFetcher['fetch']]>([
+    ['the fetch fails', async (uri) => Promise.reject(new FetchError(uri, 'ECONNREFUSED'))],
+    ['the pool does not exist', async (uri) => Promise.reject(new NonRetryableFetchError(uri, 'Status code is 404'))],
+    ['the body is not JSON', async () => new TextEncoder().encode('<html>').buffer],
+    ['the body is not a JWKS', async () => new TextEncoder().encode('{"message":"x"}').buffer],
+  ])('11. is INTERNAL every time, not 401, when the configured JWKS cannot be read: %s', async (_name, fetch) => {
+    const verify = createVerifier(C, { fetcher: { fetch } });
+    for (let i = 0; i < 2; i += 1) {
+      await expect(verify(signDevJwt(key, cognitoPayload()))).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'INTERNAL',
+        status: 500,
+      });
+    }
+  });
+
+  it('11. keeps an unknown kid UNAUTHENTICATED, also while the library refuses to fetch again', async () => {
+    const { fetcher, calls } = countingFetcher(key.jwks);
+    const verify = createVerifier(C, { fetcher });
+    const forged = signDevJwt(generateDevKeyPair(), cognitoPayload());
+
+    await expectAuthError(verify(forged), 'UNAUTHENTICATED');
+    await expectAuthError(verify(forged), 'UNAUTHENTICATED');
+    expect(calls).toHaveLength(1);
   });
 });
 

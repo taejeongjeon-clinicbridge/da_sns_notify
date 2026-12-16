@@ -1,11 +1,12 @@
 // ID 토큰 검증기는 이것 하나다(구조 문서 4-1, 4-3). 로컬과 운영은 같은 코드를 지나고 발급자만 다르다.
 // 서명(JWKS)·iss·aud ∈ {웹, 익스텐션 client id}·token_use === 'id'·만료를 aws-jwt-verify 가 본다.
-// 만료된 진짜 토큰만 TOKEN_EXPIRED 이고, 그 밖의 모든 실패는 UNAUTHENTICATED 다.
+// 만료된 진짜 토큰만 TOKEN_EXPIRED 이고, 토큰이 틀린 그 밖의 실패는 UNAUTHENTICATED 다.
+// 설정된 JWKS 를 받지 못하거나 읽지 못하면 토큰 탓이 아니므로 INTERNAL 이다(다시 로그인해도 풀리지 않는다).
 // 설정 문제(loadAuthConfig 실패, 로컬 JWKS 파일 없음)는 ConfigError 로 그대로 던진다(요청은 500, 열리지 않는다).
 
 import { readFileSync } from 'node:fs';
 import { JwtVerifier } from 'aws-jwt-verify';
-import { JwtExpiredError } from 'aws-jwt-verify/error';
+import { FetchError, JwksValidationError, JwtExpiredError } from 'aws-jwt-verify/error';
 import { SimpleJwksCache, assertIsJwks, type Jwks } from 'aws-jwt-verify/jwk';
 import { decomposeUnverifiedJwt } from 'aws-jwt-verify/jwt';
 import type { JwtPayload } from 'aws-jwt-verify/jwt-model';
@@ -68,6 +69,8 @@ export function createVerifier(
     } catch (err) {
       // 라이브러리는 서명을 먼저 보고 만료를 본다: JwtExpiredError 면 서명은 맞았다.
       if (err instanceof JwtExpiredError) throw appError('TOKEN_EXPIRED');
+      // 모르는 kid(KidNotFoundInJwksError, WaitPeriodNotYetEndedJwkError)는 남이 만든 토큰으로도 나므로 아래의 401 이다.
+      if (err instanceof FetchError || err instanceof JwksValidationError) throw appError('INTERNAL');
       throw appError('UNAUTHENTICATED');
     }
   };
