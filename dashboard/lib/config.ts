@@ -33,6 +33,9 @@ export interface DbConfig {
   url: string;
   testUrl: string | null;
 }
+export type AiConfig =
+  | { provider: 'fake' }
+  | { provider: 'anthropic'; apiKey: string; model: string; fallbackModel: string | null };
 
 const REGION_RE = /^[a-z]{2}-[a-z]+-\d$/;
 const POOL_SUFFIX_RE = /^[A-Za-z0-9]+$/;
@@ -96,6 +99,21 @@ export function loadDbConfig(env: Env = process.env): DbConfig {
     url: required(env, 'DATABASE_URL'),
     testUrl: env.DATABASE_URL_TEST?.trim() || null,
   };
+}
+
+export function loadAiConfig(env: Env = process.env): AiConfig {
+  const provider = env.AI_PROVIDER;
+  if (provider === 'anthropic') {
+    return {
+      provider,
+      apiKey: required(env, 'ANTHROPIC_API_KEY'),
+      model: required(env, 'AI_MODEL'),
+      fallbackModel: env.AI_FALLBACK_MODEL?.trim() || null,
+    };
+  }
+  if (isProduction(env)) throw new ConfigError('AI_PROVIDER: 운영에서는 anthropic 이어야 합니다.');
+  if (provider === 'fake') return { provider };
+  throw new ConfigError('AI_PROVIDER: fake 또는 anthropic 이어야 합니다.');
 }
 
 function loadCognitoAuth(env: Env): AuthConfig {
