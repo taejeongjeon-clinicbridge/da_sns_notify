@@ -6,9 +6,12 @@ import type { AnalyticsResponse } from '@/domain/metrics';
 import { monthWeekOf, resolvePeriod, type DateRange } from '@/domain/period';
 import type { AnalyticsQuery } from '@/domain/schemas/analytics';
 import { api, ApiError } from '@/lib/client/api';
+import { AnalyticsBreakdowns } from './analytics-breakdowns';
 import { AnalyticsCards } from './analytics-cards';
 import { AnalyticsCharts } from './analytics-charts';
 import { AnalyticsFilters } from './analytics-filters';
+import { AnalyticsFunnel } from './analytics-funnel';
+import { AnalyticsPeriodTable } from './analytics-period-table';
 
 const DEFAULT_QUERY: AnalyticsQuery = {
   preset: 'last30', unit: 'day', basis: 'registered', channel: 'all', funnelMode: 'current',
@@ -90,6 +93,9 @@ export function AnalyticsView({ today }: { today: string }) {
         <div key={queryKey} className="min-w-0 space-y-3">
           <AnalyticsCards data={data} basis={query.basis} showChannels={query.channel === 'all'} />
           <AnalyticsCharts data={data} query={query} />
+          <AnalyticsFunnel steps={data.funnel} mode={query.funnelMode} onModeChange={(funnelMode) => updateQuery({ funnelMode })} />
+          <AnalyticsBreakdowns breakdowns={data.breakdowns} basis={query.basis} />
+          <AnalyticsPeriodTable rows={data.table} unit={query.unit} basis={query.basis} />
         </div>
       )}
     </div>
