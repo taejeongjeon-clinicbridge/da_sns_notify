@@ -4,6 +4,7 @@ import pg from 'pg';
 import { loadDbConfig } from '../lib/config';
 import { log } from '../lib/log';
 import { MemoryDialect } from './memory-dialect';
+import { getSupabaseConnection, SUPABASE_SCHEMA } from './supabase';
 import type { Database } from './types';
 
 // import 될 때 정한다. 금액(bigint)은 number, date 는 'YYYY-MM-DD' 글자(현지 시각 Date 로 바꾸지 않는다).
@@ -26,13 +27,17 @@ export interface QueryLimits {
 const QUERY_LIMITS: QueryLimits = { statementMs: 3000, queryMs: 4000 };
 
 export function createDb(connectionString: string, limits: QueryLimits = QUERY_LIMITS): Db {
+  const supabase = getSupabaseConnection(connectionString);
+  const transactionPooler = supabase?.transactionPooler === true;
   // 기본값은 끝없이 기다린다: 답이 없는 DB 앞에서 요청이 실패하지도 끝나지도 않는다.
   // 5초는 새 접속뿐 아니라 다섯이 모두 쓰이는 동안 빈자리를 기다리는 시간에도 걸린다. 저장은 접속을 한 번에 하나만, 분석 읽기는 셋까지 함께 쓴다.
   const pool = new pg.Pool({
     connectionString,
-    max: 5,
+    ssl: supabase ? true : undefined,
+    max: transactionPooler ? 1 : 5,
     connectionTimeoutMillis: 5000,
-    statement_timeout: limits.statementMs,
+    // Supavisor 트랜잭션 모드에서는 접속 시에 지정하는 서버 제한 대신 아래 소켓 제한을 쓴다.
+    statement_timeout: transactionPooler ? undefined : limits.statementMs,
   });
   // 쉬고 있는 연결이 끊겨도 프로세스를 죽이지 않는다. 오류 글에는 주소가 들 수 있어 code 만 남긴다.
   pool.on('error', () => {
@@ -44,7 +49,9 @@ export function createDb(connectionString: string, limits: QueryLimits = QUERY_L
     client.on('error', () => {});
     limitQueries(client, limits.queryMs);
   });
-  return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  // pg의 이름 없는 쿼리와 스키마를 명시한 테이블 참조는 Supavisor의 트랜잭션 모드에서도 쓸 수 있다.
+  return supabase ? db.withSchema(SUPABASE_SCHEMA) : db;
 }
 
 /**

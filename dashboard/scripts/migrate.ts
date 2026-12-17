@@ -1,11 +1,13 @@
 // 순수 SQL 마이그레이션 실행기. Kysely 의 Migrator 는 TS 파일만 다뤄서 직접 쓴다.
-// pnpm db:migrate → DATABASE_URL, pnpm db:migrate:test(--test) → DATABASE_URL_TEST. 접속 주소는 찍지 않는다.
+// pnpm db:migrate → DIRECT_URL 또는 DATABASE_URL, pnpm db:migrate:test(--test) → DATABASE_URL_TEST.
+// 접속 주소는 찍지 않는다.
 // 실패하면 파일 이름·SQLSTATE·position 만 찍는다. Postgres 오류 글까지 보려면 운영자가 --verbose 를 붙인다.
 // --dir=<폴더> 는 db/migrations 대신 읽을 폴더다. 임시 폴더로 시험하려는 것이라 --test 와 함께일 때만 받는다.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { getSupabaseConnection, SUPABASE_SCHEMA } from '../db/supabase';
 import { ConfigError, loadDbConfig } from '../lib/config';
 
 export interface MigrateOptions {
@@ -32,17 +34,26 @@ export async function runMigrations(opts: MigrateOptions): Promise<{ applied: st
   // 이름이 틀린 파일이 하나라도 있으면 접속하기 전에 멈춘다.
   const files = await migrationFiles(dir);
 
-  const client = new pg.Client({ connectionString: opts.connectionString });
+  const supabase = getSupabaseConnection(opts.connectionString);
+  if (supabase?.transactionPooler) {
+    throw new MigrationError('마이그레이션의 DIRECT_URL에는 Supabase 직접 연결 또는 5432번 세션 풀러 주소가 필요합니다.');
+  }
+  const client = new pg.Client({ connectionString: opts.connectionString, ssl: supabase ? true : undefined });
   // 질의 사이에 연결이 끊기면 pg 가 client 에 error 를 낸다. 리스너가 없으면 프로세스가 죽으므로 받아만 두고,
   // 다음 질의의 실패로 정해 둔 길(rollback·던지기)을 간다.
   client.on('error', () => {});
   const table = client.escapeIdentifier(opts.table ?? DEFAULT_TABLE);
+  const schema = supabase ? client.escapeIdentifier(SUPABASE_SCHEMA) : undefined;
   try {
     await client.connect();
     // 두 실행이 겹치지 않게 한다. 연결이 닫히면 잠금도 풀린다.
     await client.query('select pg_advisory_lock(727001)');
     try {
-      return await applyPending(client, table, dir, files, log);
+      if (schema) {
+        await client.query(`create schema if not exists ${schema}`);
+        await client.query(`revoke all on schema ${schema} from public`);
+      }
+      return await applyPending(client, schema ? `${schema}.${table}` : table, schema, dir, files, log);
     } finally {
       await quietly(client.query('select pg_advisory_unlock(727001)'));
     }
@@ -64,6 +75,7 @@ async function migrationFiles(dir: string): Promise<string[]> {
 async function applyPending(
   client: pg.Client,
   table: string,
+  schema: string | undefined,
   dir: string,
   files: string[],
   log: (line: string) => void,
@@ -92,6 +104,7 @@ async function applyPending(
     const text = await readFile(path.join(dir, name), 'utf8');
     await client.query('begin');
     try {
+      if (schema) await client.query(`set local search_path to ${schema}`);
       // 인자 없는 query 는 여러 문장을 한 번에 보낸다.
       await client.query(text);
       await client.query(`insert into ${table}(name) values ($1)`, [name]);
@@ -165,12 +178,10 @@ function parseArgs(args: string[]): CliArgs {
 }
 
 async function main(args: CliArgs): Promise<void> {
-  const config = loadDbConfig();
-  let connectionString = config.url;
-  if (args.test) {
-    if (config.testUrl === null) throw new ConfigError('DATABASE_URL_TEST: 값이 필요합니다.');
-    connectionString = config.testUrl;
-  }
+  const connectionString = args.test
+    ? process.env.DATABASE_URL_TEST?.trim()
+    : process.env.DIRECT_URL?.trim() || loadDbConfig().url;
+  if (!connectionString) throw new ConfigError('DATABASE_URL_TEST: 값이 필요합니다.');
   const { applied } = await runMigrations({ connectionString, dir: args.dir, log: (line) => console.log(line) });
   if (applied.length === 0) console.log('nothing to apply');
 }
