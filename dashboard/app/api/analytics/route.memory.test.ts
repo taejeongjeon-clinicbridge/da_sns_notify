@@ -139,6 +139,7 @@ describe('GET /api/analytics 메모리 단위 시험', () => {
 
   it('질의를 순차 실행하며 실패 후 재시도는 전체 범위를 다시 읽는다', async () => {
     const original = repository.analyticsRows;
+    const { namedCells, unnamedDays, beats } = inbound;
     const observed: string[] = [];
     let active = 0;
     let peak = 0;
@@ -159,9 +160,9 @@ describe('GET /api/analytics 메모리 단위 시험', () => {
       if (fail && from === '2001-01-01') throw new Error('테스트 오류');
       return original(connection, from, to);
     }));
-    vi.spyOn(inbound, 'namedCells').mockImplementation(observe(inbound.namedCells));
-    vi.spyOn(inbound, 'unnamedDays').mockImplementation(observe(inbound.unnamedDays));
-    vi.spyOn(inbound, 'beats').mockImplementation(observe(inbound.beats));
+    vi.spyOn(inbound, 'namedCells').mockImplementation(observe(namedCells));
+    vi.spyOn(inbound, 'unnamedDays').mockImplementation(observe(unnamedDays));
+    vi.spyOn(inbound, 'beats').mockImplementation(observe(beats));
     const query = custom('2000-01-01', '2001-01-03');
     expect((await get(query)).status).toBe(500);
     fail = false;
