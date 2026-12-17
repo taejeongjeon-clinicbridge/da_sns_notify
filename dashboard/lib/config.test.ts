@@ -208,7 +208,7 @@ describe('isLocalAuthEnabled', () => {
 
       expect(built.isProduction(env)).toBe(true);
       expect(built.isLocalAuthEnabled(env)).toBe(false);
-      expect(() => built.loadAuthConfig(env)).toThrow('AUTH_MODE: 운영에서는 cognito 여야 합니다.');
+      expect(() => built.loadAuthConfig(env)).toThrow('AUTH_MODE: 운영에서는 supabase 또는 cognito 여야 합니다.');
     });
   });
 });

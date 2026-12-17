@@ -7,7 +7,7 @@
 
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { clearFlowCookie, EXT_COOKIE, readCookie, setFlowCookie } from '@/lib/auth/cookies';
+import { clearFlowCookie, EXT_COOKIE, readCookie, setFlowCookie, SUPABASE_EXT_COOKIE } from '@/lib/auth/cookies';
 import {
   issueLocalCode,
   issueLocalTokens,
@@ -34,7 +34,7 @@ import {
   type AppConfig,
   type AuthConfig,
 } from '@/lib/config';
-import { appError, toErrorBody } from './errors';
+import { AppError, appError, toErrorBody } from './errors';
 import { assertSameOrigin, parseInput, readJsonObject, type RouteFn } from './http';
 
 export interface ExtAuthDeps {
@@ -42,7 +42,7 @@ export interface ExtAuthDeps {
   appConfig: () => AppConfig;
   localEnabled: () => boolean;
   localSigner: () => LocalSigner;
-  /** Cognito 호출. 없으면 oauth.ts 의 기본값. */
+  /** 인증 서버 호출. 없으면 oauth.ts 의 기본값. */
   fetchImpl?: FetchLike;
   /** token 이 토큰을 돌려주기 전에 부른다. 받을 수 없는 사람이면 던진다. */
   checkIdentity: (idToken: string) => Promise<void>;
@@ -118,8 +118,8 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       const profile = await redeemLocalCode(signer, body);
       return issueLocalTokens(signer, { audience: LOCAL_EXT_CLIENT_ID, profile, now: d.now() });
     }
-    // start 가 Cognito 에 보낸 주소와 같아야 한다.
-    const redirectUri = app.extAuthRelay ? extRelayRedirectUri(app.appOrigin) : body.redirectUri;
+    const relay = cfg.mode === 'supabase' || app.extAuthRelay;
+    const redirectUri = relay ? extRelayRedirectUri(app.appOrigin) : body.redirectUri;
     return exchangeCode(cfg, { ...body, client: 'ext', redirectUri }, d.fetchImpl);
   }
 
@@ -132,17 +132,19 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
 
       if (cfg.mode === 'local') return localLoginPage(app, params);
 
+      const relay = cfg.mode === 'supabase' || app.extAuthRelay;
+      const flowCookie = cfg.mode === 'supabase' ? SUPABASE_EXT_COOKIE : EXT_COOKIE;
       const { redirect_uri: redirectUri, code_challenge: codeChallenge, state } = params;
       const res = NextResponse.redirect(
         buildAuthorizeUrl(cfg, {
           client: 'ext',
-          redirectUri: app.extAuthRelay ? extRelayRedirectUri(app.appOrigin) : redirectUri,
+          redirectUri: relay ? extRelayRedirectUri(app.appOrigin) : redirectUri,
           state,
           codeChallenge,
         }),
         302,
       );
-      if (app.extAuthRelay) setFlowCookie(res, EXT_COOKIE, encodeRelayFlow({ state, redirectUri }));
+      if (relay) setFlowCookie(res, flowCookie, encodeRelayFlow({ state, redirectUri }));
       return res;
     },
 
@@ -162,21 +164,23 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       return NextResponse.redirect(withQuery(form.redirect_uri, { code, state: form.state }), 303);
     },
 
-    /** Cognito 가 chromiumapp.org 주소를 받지 않을 때의 대안(EXT_AUTH_RELAY=1). 쿼리로 받은 주소로는 보내지 않는다. */
+    /** 인증 서버에서 돌아온 코드를 등록된 확장 프로그램 주소로 보낸다. */
     async callback(req) {
       const app = d.appConfig();
-      if (!app.extAuthRelay) throw appError('NOT_FOUND');
+      const cfg = d.authConfig();
+      const flowCookie = cfg.mode === 'supabase' ? SUPABASE_EXT_COOKIE : EXT_COOKIE;
+      if (cfg.mode !== 'supabase' && !app.extAuthRelay) throw appError('NOT_FOUND');
 
-      const target = relayTarget(req, app);
+      const target = relayTarget(req, app, flowCookie);
       if (target === null) {
         // 던지면 publicRoute 가 응답을 새로 만들어 쿠키를 지울 수 없다.
         const { status, body } = toErrorBody(appError('VALIDATION'));
         const res = NextResponse.json(body, { status });
-        clearFlowCookie(res, EXT_COOKIE);
+        clearFlowCookie(res, flowCookie);
         return res;
       }
-      const res = NextResponse.redirect(target, 302);
-      clearFlowCookie(res, EXT_COOKIE);
+      const res = NextResponse.redirect(target, { status: 302, headers: { 'Referrer-Policy': 'no-referrer' } });
+      clearFlowCookie(res, flowCookie);
       return res;
     },
 
@@ -195,7 +199,7 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       return NextResponse.json({ idToken, refreshToken, expiresIn });
     },
 
-    /** 웹의 갱신 토큰은 받지 않는다(client 와 aud 가 다르다). */
+    /** 세션을 갱신하고 Supabase 사용자는 현재 접근 권한을 다시 확인한다. */
     async refresh(req) {
       const cfg = d.authConfig();
       const { refreshToken } = parseInput(RefreshTokenBody, await readJsonObject(req));
@@ -203,6 +207,14 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
         cfg.mode === 'local'
           ? await refreshLocalTokens(d.localSigner(), { refreshToken, audience: LOCAL_EXT_CLIENT_ID, now: d.now() })
           : await refreshTokens(cfg, { client: 'ext', refreshToken }, d.fetchImpl);
+      if (cfg.mode === 'supabase') {
+        try {
+          await d.checkIdentity(renewed.idToken);
+        } catch (err) {
+          if (err instanceof AppError && err.code === 'FORBIDDEN') throw appError('REFRESH_INVALID');
+          throw err;
+        }
+      }
       // 새 갱신 토큰은 회전이 켜졌을 때만 온다. 없으면 키도 없다.
       return NextResponse.json(renewed);
     },
@@ -211,7 +223,7 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
       const cfg = d.authConfig();
       const { refreshToken } = parseInput(RefreshTokenBody, await readJsonObject(req));
       // 시도만 한다: 폐기가 실패해도 revokeRefreshToken 은 던지지 않는다.
-      if (cfg.mode === 'cognito') await revokeRefreshToken(cfg, { client: 'ext', refreshToken }, d.fetchImpl);
+      if (cfg.mode !== 'local') await revokeRefreshToken(cfg, { client: 'ext', refreshToken }, d.fetchImpl);
       return new NextResponse(null, { status: 204 });
     },
   };
@@ -220,9 +232,9 @@ export function createExtAuth(deps: Partial<ExtAuthDeps> = {}): ExtAuth {
 export const extAuth: ExtAuth = createExtAuth();
 
 /** 중계 콜백이 보낼 주소. 쿠키의 로그인과 맞지 않거나 전할 것이 없으면 null. */
-function relayTarget(req: Request, app: AppConfig): URL | null {
+function relayTarget(req: Request, app: AppConfig, flowCookie: string): URL | null {
   const query = new URL(req.url).searchParams;
-  const flow = decodeRelayFlow(readCookie(req, EXT_COOKIE));
+  const flow = decodeRelayFlow(readCookie(req, flowCookie));
   if (flow === null || flow.state !== query.get('state') || !app.extRedirectUris.includes(flow.redirectUri)) return null;
 
   const error = query.get('error');

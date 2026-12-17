@@ -134,6 +134,7 @@ function companyEmailOf(claims: Claims, allowedDomain: string): string | null {
 }
 
 function roleOf(claims: Claims): Role {
+  if (claims.token_use === 'access') return claims.appRole === 'admin' ? 'admin' : 'counselor';
   const groups = claims['cognito:groups'];
   return Array.isArray(groups) && groups.includes('admin') ? 'admin' : 'counselor';
 }

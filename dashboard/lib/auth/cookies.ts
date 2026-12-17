@@ -7,11 +7,13 @@ export const ID_COOKIE = 'mbx_id';
 export const REFRESH_COOKIE = 'mbx_rt';
 export const OAUTH_COOKIE = 'mbx_oauth'; // 웹 로그인 중 state·verifier 보관
 export const EXT_COOKIE = 'mbx_ext'; // 익스텐션 중계 로그인 중 보관
+export const SUPABASE_OAUTH_COOKIE = '__Host-mbx_oauth';
+export const SUPABASE_EXT_COOKIE = '__Host-mbx_ext';
 export const AUTH_COOKIE_PATH = '/api/auth';
 export const REFRESH_COOKIE_MAX_AGE_SEC = 2592000; // 30일 [잠정]
 export const FLOW_COOKIE_MAX_AGE_SEC = 600;
 
-type FlowCookie = typeof OAUTH_COOKIE | typeof EXT_COOKIE;
+type FlowCookie = typeof OAUTH_COOKIE | typeof EXT_COOKIE | typeof SUPABASE_OAUTH_COOKIE | typeof SUPABASE_EXT_COOKIE;
 
 /**
  * 헤더에 적힌 값 그대로. 없으면 null.
@@ -40,11 +42,15 @@ export function clearSessionCookies(res: NextResponse): void {
 }
 
 export function setFlowCookie(res: NextResponse, name: FlowCookie, value: string): void {
-  setCookie(res, name, value, AUTH_COOKIE_PATH, FLOW_COOKIE_MAX_AGE_SEC);
+  setCookie(res, name, value, flowCookiePath(name), FLOW_COOKIE_MAX_AGE_SEC);
 }
 
 export function clearFlowCookie(res: NextResponse, name: FlowCookie): void {
-  setCookie(res, name, '', AUTH_COOKIE_PATH, 0);
+  setCookie(res, name, '', flowCookiePath(name), 0);
+}
+
+function flowCookiePath(name: FlowCookie): string {
+  return name.startsWith('__Host-') ? '/' : AUTH_COOKIE_PATH;
 }
 
 function setCookie(res: NextResponse, name: string, value: string, path: string, maxAge: number): void {

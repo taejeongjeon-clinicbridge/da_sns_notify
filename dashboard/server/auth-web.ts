@@ -13,6 +13,7 @@ import {
   REFRESH_COOKIE,
   setFlowCookie,
   setSessionCookies,
+  SUPABASE_OAUTH_COOKIE,
 } from '@/lib/auth/cookies';
 import { issueLocalTokens, loadLocalSigner, refreshLocalTokens, type LocalSigner } from '@/lib/auth/dev-token';
 import { identityFromToken } from '@/lib/auth/identity';
@@ -44,7 +45,7 @@ export interface WebAuthDeps {
   appConfig: () => AppConfig;
   localEnabled: () => boolean;
   localSigner: () => LocalSigner;
-  /** Cognito 호출. 없으면 oauth.ts 의 기본값. */
+  /** 인증 서버 호출. 없으면 oauth.ts 의 기본값. */
   fetchImpl?: FetchLike;
   /** callback 이 세션 쿠키를 달기 전에 부른다. 받을 수 없는 사람이면 던진다. */
   checkIdentity: (idToken: string) => Promise<void>;
@@ -141,6 +142,14 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       try {
         if (!refreshToken) throw appError('REFRESH_INVALID');
         const tokens = await refreshSession(cfg, refreshToken);
+        if (cfg.mode === 'supabase') {
+          try {
+            await d.checkIdentity(tokens.idToken);
+          } catch (err) {
+            if (err instanceof AppError && err.code === 'FORBIDDEN') throw appError('REFRESH_INVALID');
+            throw err;
+          }
+        }
         const res = noContent();
         setSessionCookies(res, tokens);
         return res;
@@ -160,11 +169,12 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       const cfg = d.authConfig();
       const refreshToken = readCookie(req, REFRESH_COOKIE);
       // 시도만 한다: 폐기가 실패해도 revokeRefreshToken 은 던지지 않는다.
-      if (cfg.mode === 'cognito' && refreshToken) {
+      if (cfg.mode !== 'local' && refreshToken) {
         await revokeRefreshToken(cfg, { client: 'web', refreshToken }, d.fetchImpl);
       }
       const res = noContent();
       clearSessionCookies(res);
+      if (cfg.mode === 'supabase') clearFlowCookie(res, SUPABASE_OAUTH_COOKIE);
       return res;
     },
 
@@ -185,7 +195,8 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
           codeChallenge: challenge,
         }),
       );
-      setFlowCookie(res, OAUTH_COOKIE, encodeFlow({ state, verifier, next }));
+      const flowCookie = cfg.mode === 'supabase' ? SUPABASE_OAUTH_COOKIE : OAUTH_COOKIE;
+      setFlowCookie(res, flowCookie, encodeFlow({ state, verifier, next }));
       return res;
     },
 
@@ -194,17 +205,19 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       const cfg = d.authConfig();
       if (cfg.mode === 'local') throw appError('NOT_FOUND'); // 돌아올 Cognito 가 없다.
       const { appOrigin } = d.appConfig();
+      const flowCookie = cfg.mode === 'supabase' ? SUPABASE_OAUTH_COOKIE : OAUTH_COOKIE;
 
       const fail = (reason: LoginFailure): NextResponse => {
         d.logger.warn({ route: '/api/auth/callback', code: LOGIN_FAILURE_CODES[reason] });
         const res = found(`${appOrigin}/login?error=${reason}`);
-        clearFlowCookie(res, OAUTH_COOKIE);
+        clearFlowCookie(res, flowCookie);
         return res;
       };
 
       const query = new URL(req.url).searchParams;
+      const flow = decodeFlow(readCookie(req, flowCookie));
+      if (cfg.mode === 'supabase' && (!flow || query.get('state') !== flow.state)) return fail('state');
       if (query.has('error')) return fail('denied');
-      const flow = decodeFlow(readCookie(req, OAUTH_COOKIE));
       const code = query.get('code');
       if (!flow || query.get('state') !== flow.state || !code) return fail('state');
 
@@ -226,7 +239,7 @@ export function createWebAuth(deps: Partial<WebAuthDeps> = {}): WebAuth {
       // refresh_token 이 오지 않으면 앞 사람의 mbx_rt 가 남는다. 먼저 지우고, 온 값이 같은 이름을 덮는다.
       clearSessionCookies(res);
       setSessionCookies(res, tokens);
-      clearFlowCookie(res, OAUTH_COOKIE);
+      clearFlowCookie(res, flowCookie);
       return res;
     },
   };
@@ -239,7 +252,7 @@ function noContent(): NextResponse {
 }
 
 function found(location: string): NextResponse {
-  return NextResponse.redirect(location, 302);
+  return NextResponse.redirect(location, { status: 302, headers: { 'Referrer-Policy': 'no-referrer' } });
 }
 
 function encodeFlow(flow: LoginFlow): string {

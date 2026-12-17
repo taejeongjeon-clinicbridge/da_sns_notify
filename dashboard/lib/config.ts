@@ -15,12 +15,13 @@ export const LOCAL_WEB_CLIENT_ID = 'local-web';
 export const LOCAL_EXT_CLIENT_ID = 'local-ext';
 
 export interface AuthConfig {
-  mode: 'local' | 'cognito';
+  mode: 'local' | 'cognito' | 'supabase';
   issuer: string;
   jwksUri: string;
   webClientId: string;
   extClientId: string;
   cognito: { region: string; userPoolId: string; domain: string } | null;
+  supabase?: { publishableKey: string };
   local: { jwksFile: string; privateKeyFile: string } | null;
 }
 export interface AppConfig {
@@ -57,12 +58,13 @@ export function isLocalAuthEnabled(env: Env = process.env): boolean {
 
 export function loadAuthConfig(env: Env = process.env): AuthConfig {
   const mode = env.AUTH_MODE;
-  if (isProduction(env) && mode !== 'cognito') {
-    throw new ConfigError('AUTH_MODE: 운영에서는 cognito 여야 합니다.');
+  if (isProduction(env) && mode !== 'supabase' && mode !== 'cognito') {
+    throw new ConfigError('AUTH_MODE: 운영에서는 supabase 또는 cognito 여야 합니다.');
   }
+  if (mode === 'supabase') return loadSupabaseAuth(env);
   if (mode === 'cognito') return loadCognitoAuth(env);
   if (isLocalAuthEnabled(env)) return loadLocalAuth(env);
-  throw new ConfigError('AUTH_MODE: local 또는 cognito 여야 합니다.');
+  throw new ConfigError('AUTH_MODE: local, supabase, cognito 중 하나여야 합니다.');
 }
 
 export function loadAppConfig(env: Env = process.env): AppConfig {
@@ -111,6 +113,14 @@ export function loadJobSecret(env: Env = process.env): string {
   return secret;
 }
 
+export function loadCronSecret(env: Env = process.env): string {
+  const secret = required(env, 'CRON_SECRET');
+  if (secret.length < JOB_SECRET_MIN) {
+    throw new ConfigError(`CRON_SECRET: ${JOB_SECRET_MIN}자 이상이어야 합니다.`);
+  }
+  return secret;
+}
+
 export function loadAiConfig(env: Env = process.env): AiConfig {
   const provider = env.AI_PROVIDER;
   if (provider === 'anthropic') {
@@ -124,6 +134,30 @@ export function loadAiConfig(env: Env = process.env): AiConfig {
   if (isProduction(env)) throw new ConfigError('AI_PROVIDER: 운영에서는 anthropic 이어야 합니다.');
   if (provider === 'fake') return { provider };
   throw new ConfigError('AI_PROVIDER: fake 또는 anthropic 이어야 합니다.');
+}
+
+function loadSupabaseAuth(env: Env): AuthConfig {
+  const base = required(env, 'SUPABASE_URL');
+  const url = parseUrl(base, 'SUPABASE_URL');
+  if (url.protocol !== 'https:' || (url.origin !== base && `${url.origin}/` !== base)) {
+    throw new ConfigError('SUPABASE_URL: https 프로젝트 주소여야 합니다.');
+  }
+  const publishableKey = required(env, 'SUPABASE_PUBLISHABLE_KEY');
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)) {
+    throw new ConfigError('SUPABASE_PUBLISHABLE_KEY: Supabase의 게시 가능 키가 필요합니다.');
+  }
+
+  const issuer = `${url.origin}/auth/v1`;
+  return {
+    mode: 'supabase',
+    issuer,
+    jwksUri: jwksUriOf(issuer),
+    webClientId: 'authenticated',
+    extClientId: 'authenticated',
+    cognito: null,
+    supabase: { publishableKey },
+    local: null,
+  };
 }
 
 function loadCognitoAuth(env: Env): AuthConfig {

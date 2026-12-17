@@ -6,6 +6,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { type AuthConfig, ConfigError } from '@/lib/config';
 import { type ErrorCode, appError } from '@/server/errors';
+import {
+  buildSupabaseAuthorizeUrl,
+  exchangeSupabaseCode,
+  OAUTH_TIMEOUT_MS,
+  refreshSupabaseTokens,
+  revokeSupabaseSession,
+} from './supabase';
 
 export type OAuthClient = 'web' | 'ext';
 export interface TokenSet {
@@ -18,7 +25,7 @@ export type FetchLike = (
   init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
 export const OAUTH_SCOPE = 'openid email profile';
-export const OAUTH_TIMEOUT_MS = 5000;
+export { OAUTH_TIMEOUT_MS };
 
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
 
@@ -64,6 +71,7 @@ export function buildAuthorizeUrl(
   cfg: AuthConfig,
   p: { client: OAuthClient; redirectUri: string; state: string; codeChallenge: string },
 ): string {
+  if (cfg.mode === 'supabase') return buildSupabaseAuthorizeUrl(cfg, p);
   const url = cognitoUrl(cfg, '/oauth2/authorize');
   const q = url.searchParams;
   q.set('response_type', 'code');
@@ -85,6 +93,7 @@ export async function exchangeCode(
   p: { client: OAuthClient; code: string; codeVerifier: string; redirectUri: string },
   fetchImpl: FetchLike = globalFetch,
 ): Promise<TokenSet> {
+  if (cfg.mode === 'supabase') return exchangeSupabaseCode(cfg, p.code, p.codeVerifier, fetchImpl);
   const url = cognitoUrl(cfg, '/oauth2/token');
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -102,6 +111,7 @@ export async function refreshTokens(
   p: { client: OAuthClient; refreshToken: string },
   fetchImpl: FetchLike = globalFetch,
 ): Promise<TokenSet> {
+  if (cfg.mode === 'supabase') return refreshSupabaseTokens(cfg, p.refreshToken, fetchImpl);
   const url = cognitoUrl(cfg, '/oauth2/token');
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
@@ -117,6 +127,7 @@ export async function revokeRefreshToken(
   p: { client: OAuthClient; refreshToken: string },
   fetchImpl: FetchLike = globalFetch,
 ): Promise<void> {
+  if (cfg.mode === 'supabase') return revokeSupabaseSession(cfg, p.refreshToken, fetchImpl);
   const url = cognitoUrl(cfg, '/oauth2/revoke');
   const body = new URLSearchParams({ token: p.refreshToken, client_id: clientIdOf(cfg, p.client) });
   try {

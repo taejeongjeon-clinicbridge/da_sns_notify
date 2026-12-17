@@ -31,6 +31,15 @@
     let claims = null;
     try { claims = decodePayload(idToken); } catch (e) { /* 읽을 수 없는 토큰은 아래 기본값 */ }
     if (!claims || typeof claims !== 'object') return { email: '', name: null, role: 'counselor' };
+    if (typeof claims.iss === 'string' && claims.iss.endsWith('/auth/v1') && claims.aud === 'authenticated') {
+      const { user_metadata: profile, app_metadata: app } = claims;
+      const name = [profile?.name, profile?.full_name].find(filled);
+      return {
+        email: typeof claims.email === 'string' ? claims.email : '',
+        name: name ?? null,
+        role: app?.role === 'admin' ? 'admin' : 'counselor',
+      };
+    }
     const groups = claims['cognito:groups'];
     return {
       email: typeof claims.email === 'string' ? claims.email : '',

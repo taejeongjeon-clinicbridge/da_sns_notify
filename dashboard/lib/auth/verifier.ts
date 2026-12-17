@@ -13,6 +13,7 @@ import { decomposeUnverifiedJwt } from 'aws-jwt-verify/jwt';
 import type { JwtPayload } from 'aws-jwt-verify/jwt-model';
 import { ConfigError, loadAuthConfig, type AuthConfig } from '@/lib/config';
 import { appError } from '@/server/errors';
+import { verifySupabaseAccessToken } from './supabase';
 
 export interface Claims {
   sub: string;
@@ -20,12 +21,13 @@ export interface Claims {
   aud: string;
   exp: number;
   iat?: number;
-  token_use: 'id';
+  token_use: 'id' | 'access';
   // 판정은 identity.ts 가 한다.
   email?: unknown;
   email_verified?: unknown;
   name?: unknown;
   'cognito:groups'?: unknown;
+  appRole?: string;
 }
 
 export type VerifyFn = (jwt: string) => Promise<Claims>;
@@ -46,6 +48,7 @@ export function createVerifier(
   cfg: AuthConfig,
   deps: { jwks?: { keys: Array<Record<string, unknown>> }; fetcher?: JwksFetcher } = {},
 ): VerifyFn {
+  if (cfg.mode === 'supabase') return (jwt) => verifySupabaseAccessToken(cfg, jwt);
   // 로컬은 주어진 fetcher 도 쓰지 않는다. cognito 는 주어진 것, 없으면 라이브러리 기본값.
   const fetcher = cfg.mode === 'local' ? localNeverFetches : deps.fetcher;
   const verifier = JwtVerifier.create(
