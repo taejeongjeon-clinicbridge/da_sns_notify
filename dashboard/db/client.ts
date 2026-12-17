@@ -3,6 +3,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { loadDbConfig } from '../lib/config';
 import { log } from '../lib/log';
+import { MemoryDialect } from './memory-dialect';
 import type { Database } from './types';
 
 // import 될 때 정한다. 금액(bigint)은 number, date 는 'YYYY-MM-DD' 글자(현지 시각 Date 로 바꾸지 않는다).
@@ -75,9 +76,19 @@ function limitQueries(client: pg.PoolClient, queryMs: number): void {
 // Next 개발 서버가 모듈을 다시 읽어도 pool 이 늘지 않게 globalThis 에 둔다.
 const store = globalThis as typeof globalThis & { __inboundDb?: Db };
 
-/** 프로세스에 하나. 처음 부를 때 loadDbConfig().url 로 만든다. */
+/** 프로세스에 하나. 개발 서버는 첫 질의에서 메모리 DB를 준비한다. */
 export function getDb(): Db {
-  store.__inboundDb ??= createDb(loadDbConfig().url);
+  if (store.__inboundDb === undefined) {
+    if (process.env.NODE_ENV === 'development') {
+      store.__inboundDb = new Kysely<Database>({
+        dialect: new MemoryDialect({
+          pglite: async () => (await import('./open-memory-db')).openMemoryDb(),
+        }),
+      });
+    } else {
+      store.__inboundDb = createDb(loadDbConfig().url);
+    }
+  }
   return store.__inboundDb;
 }
 
