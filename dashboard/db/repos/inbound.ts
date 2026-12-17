@@ -121,12 +121,12 @@ export async function unnamedDays(db: Db, from: string, to: string): Promise<Unn
 }
 
 /** 감지 신호의 시각. 양 끝을 넣고 이른 것부터. */
-export async function beats(db: Db, window: { from: Date; to: Date }): Promise<Date[]> {
+export async function beats(db: Db, window: { from: Date; to: Date; exclusiveEnd?: boolean }): Promise<Date[]> {
   const rows = await db
     .selectFrom('detection_heartbeats')
     .select('received_at')
     .where('received_at', '>=', window.from)
-    .where('received_at', '<=', window.to)
+    .where('received_at', window.exclusiveEnd ? '<' : '<=', window.to)
     .orderBy('received_at')
     .execute();
   return rows.map((row) => row.received_at);
