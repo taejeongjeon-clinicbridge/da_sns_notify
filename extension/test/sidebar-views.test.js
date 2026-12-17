@@ -8,8 +8,8 @@ function setup() {
   global.MBX = { ...require('../lib/kst.js') };
   delete require.cache[require.resolve('../content/sidebar-views.js')];
   require('../content/sidebar-views.js');
-  const { renderList } = global.MBX.sidebarViews;
-  return { container: doc.createElement('div'), renderList };
+  const { renderList, renderDetail } = global.MBX.sidebarViews;
+  return { container: doc.createElement('div'), renderList, renderDetail };
 }
 
 function context(items, options = {}) {
@@ -75,4 +75,20 @@ test('empty, login and query-failure notices differ and delegate their actions',
   assert.match(container.textContent, /예약을 불러오지 못했습니다/);
   container.querySelector('button').click();
   assert.deepEqual(calls, ['options', 'retry']);
+});
+
+test('detail shows date-only wishes and literal customer data with line totals and the server total', () => {
+  const { container, renderDetail } = setup();
+  renderDetail(container, {
+    name: '<img src=x>', channel: 'wec', status: 'visited', autoVisited: true,
+    preferred: [{ date: '2026-12-20', at: null }], confirmedAt: '2026-12-19T16:10:00Z',
+    registeredDate: '2026-12-17', amount: 250000,
+    items: [{ name: '<script>시술</script>', unitPrice: 150000, qty: 2, eventMonth: '2026-12' }]
+  }, { openWeb() {} });
+  assert.equal(container.querySelector('img'), null);
+  assert.equal(container.querySelector('script'), null);
+  assert.deepEqual(container.querySelectorAll('dd').map(field => field.textContent),
+    ['<img src=x> · 왓츠앱', '방문완료자동', '12/20', '12/20 01:10', '250,000원 (시술 1개)', '12/17']);
+  assert.match(container.querySelector('.mbx-resv-detail-line').textContent, /<script>시술<\/script>12월 이벤트 × 2.*300,000원/);
+  assert.deepEqual(container.querySelectorAll('button').map(control => control.textContent), ['웹에서 열기']);
 });

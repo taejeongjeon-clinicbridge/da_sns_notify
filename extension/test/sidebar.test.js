@@ -308,6 +308,26 @@ async function loadCard(item) {
   return env;
 }
 
+test('detail and list open their web paths and a missing detail returns to the list', async () => {
+  const env = await loadCard(reservation());
+  const press = label => env.body().querySelectorAll('button').find(button => button.textContent === label).click();
+  press('웹 예약 관리 열기');
+  env.body().querySelector('.mbx-resv-card-open').click();
+  assert.match(env.body().textContent, /Sample Customer/);
+  assert.equal(env.body().querySelector('.mbx-resv-status'), null);
+  press('웹에서 열기');
+  assert.deepEqual(env.sends.filter(message => message.type === 'OPEN_WEB'), [
+    { type: 'OPEN_WEB', path: '/reservations' },
+    { type: 'OPEN_WEB', path: '/reservations?focus=' + CARD_ID }
+  ]);
+  assert.equal(env.changes.length, 0);
+  env.sidebar.lookup('1', 'A');
+  env.loads[1].resolve({ ok: true, reservations: [] });
+  await flush();
+  assert.equal(env.sidebar.currentContext().thread.detailId, null);
+  assert.match(env.body().textContent, /등록된 예약이 없습니다/);
+});
+
 test('opening a card sends no status request, and two clicks on one status send once', async () => {
   const item = reservation({ confirmedAt: FUTURE });
   const env = await loadCard(item);

@@ -11,6 +11,15 @@ const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
 const LOGOUT_FAILED = '로그아웃하지 못했습니다. 다시 시도하세요.';
 const FORBIDDEN_TEXT = '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
 
+test('server disclosure names automatic lookup identifiers and explicit AI reading actions', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'options', 'options.html'), 'utf8');
+  const disclosure = html.match(/<section class="card" id="card-sends"[^>]*>([\s\S]*?)<\/section>/)[1];
+  assert.match(disclosure, /사이드바가 열려 있으면.*계정과 대화 번호를 보냅니다/);
+  assert.match(disclosure, /붙여 넣고 \[AI로 읽기\]를 누른 글/);
+  assert.match(disclosure, /원문을 고친 뒤 \[다시 읽기\]를 누른 글/);
+  assert.ok(disclosure.includes('<b>인입</b>: 계정, 채널, 목록에 보이는 이름(전화번호면 가리지 않은 번호), 감지 시각, 건수'));
+});
+
 // _writes: textContent 에 값을 넣은 횟수. 실제 화면에서는 같은 글을 넣어도 글 노드가 새로 생긴다.
 const fe = () => ({
   hidden: false, disabled: false, className: '', _h: {}, _text: '', _writes: 0,

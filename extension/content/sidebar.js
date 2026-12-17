@@ -172,7 +172,7 @@
     if (view === 'detail') {
       const selected = list.items.find(function (item) { return item.id === thread.detailId; });
       if (selected) {
-        ui.body.appendChild(element('b', '', selected.name || ''));
+        views.renderDetail(ui.body, selected, detailActions(context, selected.id));
         return;
       }
     }
@@ -188,6 +188,16 @@
     const current = currentContext();
     return isCurrentSession(previous) && current.available && state.open && !state.hiddenByDialog &&
       !!current.thread && current.thread === previous.thread && current.thread.view === view;
+  }
+
+  function detailActions(previous, id) {
+    return {
+      openWeb: function () {
+        if (canUseDraft(previous, 'detail') && previous.thread.detailId === id) {
+          util.send('OPEN_WEB', { path: '/reservations?focus=' + encodeURIComponent(id) });
+        }
+      }
+    };
   }
 
   function appendText(original, text) {
@@ -441,6 +451,9 @@
 
     return {
       openOptions: function () { util.send('OPEN_OPTIONS', { section: 'server' }); },
+      openWebAll: function () {
+        if (canUseDraft(previous, 'list')) util.send('OPEN_WEB', { path: '/reservations' });
+      },
       retry: function () { lookup(previous.assetId, previous.threadId); },
       openPaste: function () {
         if (!canUseDraft(previous, 'list')) return;

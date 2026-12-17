@@ -5,6 +5,7 @@
     visited: '방문완료',
     cancelled: '취소'
   };
+  const channels = { instagram_direct: '인스타그램', wec: '왓츠앱' };
   const css = [
     '.mbx-resv-caption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;color:#65676b;font-size:12px}',
     '.mbx-resv-caption b{color:#1c1e21}',
@@ -41,7 +42,18 @@
     'background:#e7f6ec;color:#23834a;border-radius:999px}',
     '.mbx-resv-card-alert{margin-top:4px;color:#b3261e}',
     '.mbx-resv-list-error{margin-bottom:8px}',
-    '.mbx-resv-empty.mbx-resv-list-empty{border:1px dashed #ccd0d5;border-radius:10px;text-align:left;padding:16px 14px}'
+    '.mbx-resv-empty.mbx-resv-list-empty{border:1px dashed #ccd0d5;border-radius:10px;text-align:left;padding:16px 14px}',
+    '.mbx-resv-detail-summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;',
+    'margin:0 0 8px;padding:10px;border-radius:8px;background:#f0f2f5;overflow-wrap:anywhere}',
+    '.mbx-resv-detail-summary dt,.mbx-resv-web-hint{color:#65676b;font-size:12px}',
+    '.mbx-resv-detail-summary dd{margin:0}',
+    '.mbx-resv-detail-items{margin-top:12px;padding-top:9px;border-top:1px solid #e4e6eb}',
+    '.mbx-resv-detail-items h3{margin:0 0 4px;font-size:13px}',
+    '.mbx-resv-detail-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;',
+    'padding:5px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}',
+    '.mbx-resv-detail-event{margin-left:4px;padding:1px 5px;border-radius:999px;background:#fff3da}',
+    '.mbx-resv-detail-actions{display:flex;flex-wrap:wrap;gap:6px}',
+    '.mbx-resv-web-all{margin-top:12px}'
   ].join('');
 
   function element(tag, className, text) {
@@ -195,7 +207,7 @@
       if (list.status === 'loading') {
         container.appendChild(element('div', 'mbx-resv-empty', '예약을 불러오는 중입니다…'));
       }
-      if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
+      renderListActions(container, actions);
       return;
     }
 
@@ -203,7 +215,7 @@
     const count = element('span', '', '이 대화의 예약 ');
     count.appendChild(element('b', '', list.items.length + '건'));
     caption.appendChild(count);
-    const channel = { instagram_direct: '인스타그램', wec: '왓츠앱' }[context.channel];
+    const channel = channels[context.channel];
     caption.appendChild(element('span', '', channel ? '지금 열린 대화 · ' + channel : '지금 열린 대화'));
     container.appendChild(caption);
     for (const reservation of list.items) {
@@ -212,10 +224,64 @@
     if (!list.items.length) {
       const empty = element('div', 'mbx-resv-empty mbx-resv-list-empty');
       empty.appendChild(element('b', '', '등록된 예약이 없습니다'));
+      empty.appendChild(element('div', '', '말풍선 아래 [예약 등록]을 누르면 그 글만 읽어 여기에 채웁니다. 누르기 전에는 어떤 글도 읽지 않습니다.'));
       container.appendChild(empty);
     }
-    if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
+    renderListActions(container, actions);
   }
 
-  root.sidebarViews = { css, renderList, amountLabel, instantLabel, preferredLabel, shortDate, statuses };
+  function renderListActions(container, actions) {
+    if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
+    if (actions.openWebAll) {
+      const web = element('div', 'mbx-resv-web-all mbx-resv-web-hint', '예약 전체 목록과 분석은 웹에서 봅니다.');
+      web.appendChild(button('mbx-resv-card-link', '웹 예약 관리 열기', actions.openWebAll));
+      container.appendChild(web);
+    }
+  }
+
+  function renderDetail(container, reservation, actions) {
+    const items = reservation.items || [];
+    const summary = element('dl', 'mbx-resv-detail-summary');
+    function row(label, value) {
+      summary.appendChild(element('dt', '', label));
+      return summary.appendChild(element('dd', '', value));
+    }
+    const name = row('이름');
+    name.appendChild(element('b', '', reservation.name || ''));
+    const channel = channels[reservation.channel];
+    if (channel) name.appendChild(element('span', '', ' · ' + channel));
+    const status = row('상태', statuses[reservation.status] || '-');
+    if (reservation.autoVisited) status.appendChild(element('span', 'mbx-resv-card-auto', '자동'));
+    row('희망 1순위', preferredLabel(reservation.preferred?.[0]) || '-');
+    row('확정 일시', instantLabel(reservation.confirmedAt) || '-');
+    const total = row('매출');
+    total.appendChild(element('b', '', amountLabel(reservation.amount)));
+    if (reservation.amount != null) total.appendChild(element('span', '', ' (시술 ' + items.length + '개)'));
+    row('등록', shortDate(reservation.registeredDate) || '-');
+    container.appendChild(summary);
+    container.appendChild(element('div', 'mbx-resv-web-hint',
+      '목록의 카드에서 상태와 확정 일시를 바꿀 수 있습니다. 확정하면 이 금액이 예약 관리의 매출에 들어갑니다.'));
+
+    const section = element('section', 'mbx-resv-detail-items');
+    section.appendChild(element('h3', '', '시술·매출'));
+    for (const item of items) {
+      const line = element('div', 'mbx-resv-detail-line');
+      const description = element('span', '', item.name);
+      if (item.eventMonth) {
+        description.appendChild(element('span', 'mbx-resv-detail-event', Number(item.eventMonth.slice(5, 7)) + '월 이벤트'));
+      }
+      if (item.qty !== 1) description.appendChild(element('span', '', ' × ' + item.qty));
+      line.appendChild(description);
+      line.appendChild(element('span', '', amountLabel(item.unitPrice * item.qty)));
+      section.appendChild(line);
+    }
+    if (!items.length) section.appendChild(element('div', 'mbx-resv-web-hint', '고른 시술이 없습니다.'));
+    const controls = element('div', 'mbx-resv-detail-actions');
+    if (actions.editItems) controls.appendChild(button('', '시술·금액 수정', actions.editItems));
+    controls.appendChild(button('mbx-resv-card-link', '웹에서 열기', actions.openWeb));
+    section.appendChild(controls);
+    container.appendChild(section);
+  }
+
+  root.sidebarViews = { css, renderList, renderDetail, amountLabel, instantLabel, preferredLabel, shortDate, statuses };
 })(self.MBX = self.MBX || {});
