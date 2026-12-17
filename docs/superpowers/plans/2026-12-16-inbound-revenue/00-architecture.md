@@ -551,7 +551,8 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `sw/server.js` | 서버 호출 한 곳 `MBX.sw.server = { raw, request }`. 계약은 아래 "서버 호출" | SW |
 | `sw/auth.js` | `MBX.sw.auth = { refreshOnce }`(4-2), `onTick`에 1분마다의 갱신 확인, `AUTH_LOGIN`·`AUTH_LOGOUT`·`GET_SERVER_STATUS` 핸들러. 배지와 풍선말은 그리지 않는다: `auth`를 저장하면 `background.js`가 `chrome.storage.onChanged`를 보고 그린다(7-5 ⑥) | SW |
 | `sw/inbound.js` | 인입 넣기, 보내기, 감지 신호 | SW |
-| `sw/reservations.js` | `RESV_*`, `PRICE_*`, `OPEN_WEB`, `GET_UI_PREFS`, `SET_UI_PREFS` | SW |
+| `sw/reservations.js` | `RESV_*`, `OPEN_WEB`, `GET_UI_PREFS`, `SET_UI_PREFS` | SW |
+| `sw/prices.js` | `PRICE_*`와 로그인에 묶인 가격표 임시 보관 | SW |
 | `content/sidebar.js` | 사이드바 틀: `mbx-root` 아래 호스트, 열기·접기, 가장자리 탭, 대화 바뀜·Meta 대화상자 처리, 조회 | content |
 | `content/sidebar-views.js` | 화면 그리기: 목록·카드, 카드 상세, 붙여넣기, 등록 폼, 시술·금액 수정 | content |
 | `options/server.js` | 로그인 카드 조작 `createServerCard({ els, send, H, onChanged })`. 2.5가 만든다 | options |
@@ -595,8 +596,8 @@ type PriceRow = Omit<PriceItem, 'id' | 'updatedAt'>;
 | `RESV_STATUS` | content | `{ id, to, confirmedAt? }` → `{ reservation }` |
 | `RESV_SET_CONFIRMED_AT` | content | `{ id, confirmedAt }` → `{ reservation }` |
 | `RESV_SET_ITEMS` | content | `{ id, items }` → `{ reservation }` |
-| `PRICE_LIST` | content | `{}` → `{ items, fetchedAt }` |
-| `PRICE_MATCH` | content | `{ concerns, bookingMonth }` → `{ items }` |
+| `PRICE_LIST` | options, content | `{}` 또는 `{ force: true }` → `{ ok: true, items, fetchedAt }`. 강제 조회는 10분 임시 보관을 건너뛴다. |
+| `PRICE_MATCH` | content | `{ concerns, bookingMonth }` → `{ ok: true, items }` |
 | `OPEN_WEB` | content | `{ path }`(`/reservations` 또는 `/reservations?focus=<id>`만) → 새 탭 |
 | `AUTH_LOGIN` / `AUTH_LOGOUT` | options | `{}` → `{ email, role }`(실패 code는 `LOGIN_FAILED`, `FORBIDDEN`, `SERVER_DOWN`, `PERMISSION_OFF` 넷. 서버가 `/api/health`에 답하지 않아 창을 열지 않았을 때와 코드 교환이 500 이상일 때 `SERVER_DOWN`) / `{}`(서버가 죽어도 성공. 이 기기에 저장하지 못했을 때만 `INTERNAL`) |
 | `GET_SERVER_STATUS` | options, content | `{}` → `{ auth: 'out' \| 'in' \| 'expired', email, role, queued, oldestQueuedAt, sentNamed, sentUnnamed, dropped, rejected, clockSkewMs, lastOkAt, lastFailCode, lastBeatOkAt, channelsOpen: Channel[], permission: boolean }`. `sentNamed`·`sentUnnamed`는 오늘(KST)의 수이고 `sentDate`가 오늘이 아니면 0이다. `lastBeatOkAt`·`channelsOpen`(지금 열린 채널)은 설정 화면의 "감지 신호" 줄이 쓴다(3.6). `auth`가 `out`이면 `email`·`role`은 null. `lastFailCode`는 `lastFailAt > lastOkAt`일 때만 그 code이고 아니면 null(7-6은 묶음이 성공해도 저장된 `lastFailCode`를 지우지 않는다). `permission`은 서버 주소의 사이트 액세스 |

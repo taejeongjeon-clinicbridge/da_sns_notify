@@ -37,6 +37,8 @@ test('timeouts, the redirect path and the server paths', () => {
     reservations: '/api/reservations',
     reservationsByThread: '/api/reservations/by-thread',
     reservationParse: '/api/reservations/parse',
+    priceItems: '/api/price-items',
+    priceMatch: '/api/price-items/match',
   });
 });
 

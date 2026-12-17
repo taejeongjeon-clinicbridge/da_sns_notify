@@ -66,9 +66,13 @@
   }
 
   // 보내도 되는 auth, 아니면 null
-  async function readLogin() {
-    const { auth } = await sw.runSerial(function () { return sw.loadState(['auth']); });
-    return root.authStatus(auth, Date.now()) === 'in' ? auth : null;
+  function readLogin(sessionKey) {
+    return sw.runSerial(async function () {
+      const { auth } = await sw.loadState(['auth']);
+      if (root.authStatus(auth, Date.now()) !== 'in') return null;
+      if (sessionKey !== undefined && (!sw.auth || sw.auth.sessionKey(auth) !== sessionKey)) return null;
+      return auth;
+    });
   }
 
   async function refresh() {
@@ -80,11 +84,11 @@
   async function sendWithLogin(req) {
     const sendAs = function (auth) { return raw(Object.assign({}, req, { token: auth.idToken })); };
 
-    let auth = await readLogin();
+    let auth = await readLogin(req.sessionKey);
     if (!auth) return failure('LOGIN_REQUIRED', 0);
     const who = root.loginKey(auth);
     const readSameLogin = async function () {
-      const latest = await readLogin();
+      const latest = await readLogin(req.sessionKey);
       return latest && root.loginKey(latest) === who ? latest : null;
     };
 

@@ -27,5 +27,7 @@
     reservations: '/api/reservations',
     reservationsByThread: '/api/reservations/by-thread',
     reservationParse: '/api/reservations/parse',
+    priceItems: '/api/price-items',
+    priceMatch: '/api/price-items/match',
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));
