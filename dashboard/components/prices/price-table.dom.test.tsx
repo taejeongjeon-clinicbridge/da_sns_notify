@@ -81,7 +81,7 @@ it('같은 저장을 한 번만 보내고 중복 오류가 나면 입력을 보�
   vi.mocked(api.send).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
   render(<PriceTable />);
   const row = await editEvent();
-  const price = row.getByRole<HTMLInputElement>('textbox', { name: '가격 (원)' });
+  const price = row.getByRole('textbox', { name: '가격 (원)' }) as HTMLInputElement;
   fireEvent.change(price, { target: { value: '120000' } });
   const save = row.getByRole('button', { name: '저장' });
 

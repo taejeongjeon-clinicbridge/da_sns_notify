@@ -7,6 +7,7 @@ import { priceRowErrorReason } from '@/domain/price-import';
 import { priceRowSchema, type PriceItem, type PriceRow } from '@/domain/schemas/price';
 import type { Role } from '@/lib/auth/identity';
 import { api, ApiError } from '@/lib/client/api';
+import { PriceImport } from './price-import';
 
 const PRICE_PATH = '/api/price-items';
 const CARD = 'rounded-lg border bg-card p-4';
@@ -24,6 +25,11 @@ function monthLabel(month: string) {
 
 function eventMonths(items: PriceItem[]) {
   return [...new Set(items.flatMap(({ eventMonth }) => eventMonth ?? []))].sort();
+}
+
+function sortPrices(items: PriceItem[]) {
+  return items.sort((a, b) =>
+    a.name.localeCompare(b.name, 'ko') || (a.eventMonth ?? '').localeCompare(b.eventMonth ?? '') || a.id.localeCompare(b.id));
 }
 
 function errorMessage(error: unknown) {
@@ -207,6 +213,7 @@ export function PriceTable() {
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const changesDuringRefresh = useRef<Map<string, PriceItem | null> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -222,15 +229,29 @@ export function PriceTable() {
   }, [attempt]);
 
   function save(item: PriceItem) {
+    changesDuringRefresh.current?.set(item.id, item);
     setLoaded((current) => current && {
-      ...current,
-      items: [...current.items.filter(({ id }) => id !== item.id), item].sort((a, b) =>
-        a.name.localeCompare(b.name, 'ko') || (a.eventMonth ?? '').localeCompare(b.eventMonth ?? '') || a.id.localeCompare(b.id)),
+      ...current, items: sortPrices([...current.items.filter(({ id }) => id !== item.id), item]),
     });
   }
 
   function remove(id: string) {
+    changesDuringRefresh.current?.set(id, null);
     setLoaded((current) => current && { ...current, items: current.items.filter((item) => item.id !== id) });
+  }
+
+  async function refreshItems() {
+    // 목록을 읽는 동안 응답을 받은 단건 변경은 새 목록에도 보존한다.
+    const changes = new Map<string, PriceItem | null>();
+    changesDuringRefresh.current = changes;
+    try {
+      const { items } = await api.get<{ items: PriceItem[] }>(PRICE_PATH);
+      const updated = items.filter(({ id }) => !changes.has(id));
+      for (const item of changes.values()) if (item) updated.push(item);
+      setLoaded((current) => current && { ...current, items: sortPrices(updated) });
+    } finally {
+      changesDuringRefresh.current = null;
+    }
   }
 
   const items = loaded?.items ?? [];
@@ -238,9 +259,8 @@ export function PriceTable() {
   const months = eventMonths(items);
   const filterMonths = [...new Set([...months, ...(filter !== 'all' && filter !== 'common' ? [filter] : [])])].sort();
   const today = loaded ? kstDateOf(new Date(loaded.serverTime)) : '';
-  const selectableMonths = today
-    ? [...new Set([today.slice(0, 7), addDays(`${today.slice(0, 7)}-01`, 32).slice(0, 7), ...months])]
-    : months;
+  const nextMonth = today && addDays(`${today.slice(0, 7)}-01`, 32).slice(0, 7);
+  const selectableMonths = today ? [...new Set([today.slice(0, 7), nextMonth, ...months])] : months;
   const search = query.trim().toLowerCase();
   const visible = items.filter((item) =>
     (filter === 'all' || (item.eventMonth ?? 'common') === filter) &&
@@ -276,7 +296,12 @@ export function PriceTable() {
             <p className="text-sm text-muted-foreground" aria-live="polite">{items.length}개 중 {visible.length}개</p>
           </div>
 
-          {admin && <section className={CARD}><AddPrice months={selectableMonths} onAdded={save} /></section>}
+          {admin && (
+            <section className={CARD}>
+              <AddPrice months={selectableMonths} onAdded={save} />
+              <PriceImport exampleMonth={nextMonth} onApplied={refreshItems} />
+            </section>
+          )}
 
           <div role="region" aria-label="가격표 목록" tabIndex={0} className="overflow-x-auto rounded-lg border bg-card">
             <table className={`${admin ? 'min-w-[54rem]' : 'min-w-[34rem]'} w-full text-sm`}>
