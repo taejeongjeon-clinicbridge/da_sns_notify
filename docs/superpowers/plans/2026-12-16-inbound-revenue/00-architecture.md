@@ -1,5 +1,9 @@
 # 00. 구조와 규약: 고객 인입·예약·매출 분석
 
+## 2026-12-17 사용자 결정
+
+로컬은 테스트 전용으로 개발 서버의 메모리만 쓴다. 별도 DB 서버를 설치하거나 시작하지 않는다. 개발 서버가 종료되면 입력 데이터도 사라진다. 기존 SQL과 저장소는 메모리에서 동작하는 코드에 재사용한다. 운영 저장소는 미정이며 Amplify 연결과 배포는 보류한다. 아래의 PostgreSQL 운영 구성과 별도 DB 시험 절차는 이전 설계 기록이다. 이 결정이 이전 계획보다 우선한다.
+
 작성일 2026-12-16 · 같은 날 검토(`.superpowers/sdd/README/arch-review.md`)를 반영해 고침 · 2026-12-17 1단계 코드와 2단계 계획에 맞춰 고침(아래 표) · 기준 기획서 `docs/superpowers/specs/2026-12-15-inbound-revenue-analytics-design.md`(이하 "기획서 §n")
 이 문서는 여러 구현 세션이 함께 지켜야 하는 이름·표·경로·메시지 종류를 한 번만 정한다. 기획서와 다르면 기획서가 기준이고, 이 문서를 고친 뒤 구현한다. 단계 계획(`NN-*.md`)은 이 문서의 이름을 그대로 쓴다.
 
@@ -27,7 +31,7 @@
 
 ## 1. 스택과 이유
 
-### 1-1. Amplify 세대: Gen 2 **[잠정]**
+### 1-1. Amplify 구성 후보 (결정 보류)
 
 Amplify Hosting(Next.js SSR) + Gen 2 `defineAuth`(Cognito, Google 외부 로그인) + 따로 만든 Postgres. Amplify Data(AppSync)는 쓰지 않는다.
 
@@ -74,17 +78,9 @@ Amplify Hosting(Next.js SSR) + Gen 2 `defineAuth`(Cognito, Google 외부 로그�
 
 ```bash
 cd dashboard
-docker compose up -d db      # postgres:17, localhost:54329, DB: inbound_dev, inbound_test
-                             # 지금 쓰는 PC 는 docker 대신 저장소 최상위에서 .superpowers/sdd/README/db-up.sh 로 같은 주소에 띄운다
 pnpm install
-pnpm dev:keys                # .dev/private.pem, .dev/jwks.json 생성(로컬 서명 키, git 제외)
-pnpm db:migrate              # inbound_dev 에 적용. pnpm db:migrate:test 는 inbound_test
-pnpm test                    # vitest --project unit
-pnpm test:db                 # vitest --project db (DB 가 떠 있어야 한다. 한 번에 하나만 돌린다)
-pnpm lint && pnpm typecheck
-pnpm dev                     # http://localhost:3000 (AUTH_MODE=local, AI_PROVIDER=fake)
-pnpm build && pnpm check:prod   # 운영 빌드 + 로컬 인증 흔적 검사(4-3). dev:keys 가 되어 있어야 한다
-cd .. && node --test extension/test/*.test.js   # 익스텐션. fail 0 이어야 한다(시작할 때 323건, 단계마다 는다)
+pnpm dev:keys                # 로컬 로그인 서명 키가 없을 때만 생성
+pnpm dev                     # 개발 서버, 메모리 저장, 로컬 인증과 가상 파서 사용
 ```
 
 서버 작업은 `pnpm test`와 `pnpm test:db`를 **둘 다** 돌려야 끝난 것이다(권한·도메인 판정과 경로 연결의 시험 일부가 db 쪽에 있다).

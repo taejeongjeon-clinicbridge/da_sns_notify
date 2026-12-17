@@ -1,5 +1,9 @@
 # 구현 지휘 문서: 고객 인입·예약·매출 분석
 
+## 2026-12-17 사용자 결정
+
+로컬은 테스트 전용으로 개발 서버의 메모리만 쓴다. 별도 DB 서버를 설치하거나 시작하지 않는다. 개발 서버가 종료되면 입력 데이터도 사라진다. 기존 SQL과 저장소는 메모리에서 동작하는 코드에 재사용한다. 운영 저장소는 미정이며 Amplify 연결과 배포는 보류한다. 아래의 PostgreSQL 운영 구성과 별도 DB 시험 절차는 이전 설계 기록이다. 이 결정이 이전 계획보다 우선한다.
+
 - 기획서(기준): `docs/superpowers/specs/2026-12-15-inbound-revenue-analytics-design.md`
 - 핸드오프: `docs/superpowers/handoffs/2026-12-16-inbound-revenue-handoff.md`
 - 목업(확정, 고치지 않음): `docs/superpowers/mockups/inbound-revenue-mockup.html`, `docs/superpowers/mockups/extension-update-mockup.html`
