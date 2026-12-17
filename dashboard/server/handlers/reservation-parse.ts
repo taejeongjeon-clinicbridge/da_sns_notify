@@ -1,6 +1,8 @@
 import { markCallOk, takeCall, type CallLimit, type NewCall } from '@/db/repos/ai-calls';
+import { listPriceItems } from '@/db/repos/price-items';
 import { kstDateOf } from '@/domain/kst';
 import { postProcess, type ParsedForm } from '@/domain/parse-post';
+import { matchItems } from '@/domain/price-match';
 import type { Item } from '@/domain/schemas/reservation';
 import { formParser } from '@/lib/ai';
 import { AiError, parseWithin, type AiErrorCode, type FormParser } from '@/lib/ai/form-parser';
@@ -44,9 +46,10 @@ export function createParseHandler(getParser: () => FormParser = formParser, tim
       unavailable(error instanceof AiError ? error.code : 'AI_FAILED');
     }
 
+    const today = kstDateOf(ctx.now);
     let parsed: ParsedForm;
     try {
-      parsed = postProcess(raw, text, kstDateOf(ctx.now));
+      parsed = postProcess(raw, text, today);
     } catch {
       unavailable('AI_BAD_OUTPUT');
     }
@@ -56,7 +59,13 @@ export function createParseHandler(getParser: () => FormParser = formParser, tim
     } catch {
       log.warn({ code: 'AI_CALL_NOT_MARKED' });
     }
-    return { ...parsed, itemsDraft: [] };
+
+    const { concerns, preferred } = parsed.fields;
+    const bookingMonth = (preferred[0].date ?? today).slice(0, 7);
+    const itemsDraft = concerns.trim()
+      ? matchItems(concerns, await listPriceItems(ctx.db), bookingMonth)
+      : [];
+    return { ...parsed, itemsDraft };
   };
 }
 

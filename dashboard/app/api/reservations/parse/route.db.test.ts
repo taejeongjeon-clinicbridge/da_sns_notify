@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { insertPriceItem } from '@/db/repos/price-items';
 import { parseFormSchema } from '@/domain/schemas/reservation';
 import { fakeFormParser } from '@/lib/ai/fake';
 import type { FormParser } from '@/lib/ai/form-parser';
@@ -86,6 +87,34 @@ describe('POST /api/reservations/parse', () => {
     });
     await expect(createParseHandler(() => ({ parse }))(ctx, input)).resolves.toMatchObject({ itemsDraft: [] });
     expect(parse).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { preferred1: 'Feb 5, 2027', expectedDate: '2027-02-05', expectedMonth: '2027-02' },
+    { preferred1: null, expectedDate: null, expectedMonth: '2027-01' },
+  ])('희망 날짜가 $preferred1인 시술에 적용할 가격표를 고른다', async ({
+    preferred1, expectedDate, expectedMonth,
+  }) => {
+    const now = new Date('2026-12-31T15:00:00.000Z');
+    const by = { userId: ctx.identity.userId, at: now };
+    await insertPriceItem(ctx.db, {
+      name: '피코 토닝', price: 100_000, keywords: ['pico toning'], eventMonth: null,
+    }, by);
+    const events = await Promise.all([
+      { eventMonth: '2027-01', price: 80_000 },
+      { eventMonth: '2027-02', price: 70_000 },
+    ].map((event) => insertPriceItem(ctx.db, { name: '피코 토닝', keywords: [], ...event }, by)));
+    const event = events.find(({ eventMonth }) => eventMonth === expectedMonth)!;
+
+    const parse = vi.fn(async () => ({ ...raw, concerns: 'pico toning', preferred1 }));
+    const formText = 'Interested in pico toning' + (preferred1 ? ` on ${preferred1}` : '');
+    const result = await createParseHandler(() => ({ parse }))({ ...ctx, now }, { ...input, text: formText });
+
+    expect(result.fields.preferred[0]).toMatchObject({ date: expectedDate, at: null });
+    expect(result.itemsDraft).toEqual([{
+      name: event.name, unitPrice: event.price, qty: 1, eventMonth: event.eventMonth, custom: false, priceItemId: event.id,
+    }]);
+    expect(parse).toHaveBeenCalledExactlyOnceWith(formText, expect.anything());
   });
 
   it.each([
