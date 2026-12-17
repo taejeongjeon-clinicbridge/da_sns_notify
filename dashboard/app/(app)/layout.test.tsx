@@ -4,6 +4,7 @@ import { identityFromToken } from '@/lib/auth/identity';
 import { appError } from '@/server/errors';
 import AppLayout from './layout';
 
+vi.mock('@/components/app-nav', () => ({ AppNav: () => null }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
 vi.mock('@/lib/auth/identity', () => ({ identityFromToken: vi.fn() }));
 vi.mock('@/components/logout-button', () => ({ LogoutButton: () => null }));

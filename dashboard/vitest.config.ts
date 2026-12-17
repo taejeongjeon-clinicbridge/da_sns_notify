@@ -16,7 +16,16 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['**/*.test.{ts,tsx}'],
-          exclude: [...configDefaults.exclude, '.next/**', '**/*.db.test.ts'],
+          exclude: [...configDefaults.exclude, '.next/**', '**/*.db.test.ts', '**/*.dom.test.tsx'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          include: ['**/*.dom.test.tsx'],
+          exclude: [...configDefaults.exclude, '.next/**'],
         },
       },
       {
