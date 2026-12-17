@@ -253,6 +253,21 @@ async function checkServer(report) {
     { path: '/api/auth/callback', note: '쿠키 없음', status: 302, location: `${APP_ORIGIN}/login?error=state` },
   ]);
 
+  // 리디렉션만 검사한다. 테스트용 프로젝트로 실제 요청을 보내지 않는다.
+  const supabase = {
+    AUTH_MODE: 'supabase',
+    SUPABASE_URL: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test_only',
+  };
+  const authorize = supabase.SUPABASE_URL + '/auth/v1/authorize?';
+  await probeServer('C2 Supabase', supabase, report, [
+    devLogin,
+    { path: '/api/auth/login', status: 302, locationPrefix: authorize },
+    { path: '/api/auth/extension/start', query: extStart, status: 302, locationPrefix: authorize },
+    { path: '/api/auth/callback', note: '쿠키 없음', status: 302, location: `${APP_ORIGIN}/login?error=state` },
+    { path: '/api/jobs/auto-visit', status: 401 },
+  ]);
+
   // 같은 빌드를 다른 NODE_ENV 로 띄워도 로컬 인증이 열리지 않는다(next start 는 이미 있는 NODE_ENV 를 덮지 않는다).
   // 회사 도메인을 다르게 둔다: 같으면 열려 있어도 가짜 DB 주소 때문에 500 이 나와 닫힌 것과 구별되지 않는다(다르면 403).
   for (const NODE_ENV of ['development', 'staging', 'test']) {

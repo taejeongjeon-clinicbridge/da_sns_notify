@@ -9,3 +9,6 @@ next-env.d.ts
 .dev/
 *.pem
 .DS_Store
+.vercel/
+.env.production
+.env.preview

@@ -5,7 +5,7 @@ import { getDb, type Db } from '@/db/client';
 import { addAudit, lockDueVisits, updateReservation } from '@/db/repos/reservations';
 import { kstDateOf } from '@/domain/kst';
 import { autoVisitPatch } from '@/domain/reservation-status';
-import { loadJobSecret } from '@/lib/config';
+import { loadCronSecret, loadJobSecret } from '@/lib/config';
 import { log } from '@/lib/log';
 import { appError } from './errors';
 import type { RouteFn } from './http';
@@ -38,17 +38,20 @@ export async function runAutoVisit({ db, now }: { db: Db; now: Date }): Promise<
 
 export interface AutoVisitDeps {
   secret: () => string;
+  cronSecret: () => string;
   getDb: () => Db;
   now: () => Date;
 }
 
 export function createAutoVisitRoute(deps: Partial<AutoVisitDeps> = {}): RouteFn {
-  const d: AutoVisitDeps = { secret: loadJobSecret, getDb, now: () => new Date(), ...deps };
+  const d: AutoVisitDeps = { secret: loadJobSecret, cronSecret: loadCronSecret, getDb, now: () => new Date(), ...deps };
   return async (req) => {
-    assertJobSecret(req, d.secret);
+    // Vercel은 GET으로 호출한다. Next.js가 자동 연결한 HEAD 요청으로 변경을 실행하지 않는다.
+    if (req.method !== 'GET' && req.method !== 'POST') return new Response(null, { status: 405 });
+    assertJobSecret(req, req.method === 'GET' ? d.cronSecret : d.secret);
     const result = await runAutoVisit({ db: d.getDb(), now: d.now() });
     log.info({ code: 'AUTO_VISIT_DONE', count: result.changed });
-    return Response.json(result);
+    return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   };
 }
 
@@ -65,5 +68,8 @@ function assertJobSecret(req: Request, secret: () => string): void {
   }
   // 길이가 다르면 timingSafeEqual 이 던진다. 해시로 길이를 맞춰, 걸린 시간이 값도 길이도 알려 주지 않게 한다.
   const digest = (value: string) => createHash('sha256').update(value).digest();
-  if (!timingSafeEqual(digest(req.headers.get('x-job-secret') ?? ''), digest(expected))) throw appError('UNAUTHENTICATED');
+  const cron = req.method === 'GET';
+  const provided = req.headers.get(cron ? 'authorization' : 'x-job-secret') ?? '';
+  const target = cron ? `Bearer ${expected}` : expected;
+  if (!timingSafeEqual(digest(provided), digest(target))) throw appError('UNAUTHENTICATED');
 }

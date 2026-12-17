@@ -72,3 +72,21 @@ describe('자동 방문완료 비밀값', () => {
     expect(JSON.stringify(info.mock.calls)).not.toContain(SECRET);
   });
 });
+
+describe('Vercel Cron 호출', () => {
+  const url = 'https://dashboard.example.com/api/jobs/auto-visit';
+  it('GET은 전용 Bearer 값만 받고 HEAD는 변경을 실행하지 않는다', async () => {
+    const getDb = vi.fn(() => { throw new Error('DB 호출 금지'); });
+    const route = publicRoute(createAutoVisitRoute({ getDb, cronSecret: () => SECRET }));
+    for (const req of [
+      new Request(url),
+      new Request(url, { headers: { 'x-job-secret': SECRET } }),
+      new Request(url, { headers: { authorization: 'Bearer wrong' } }),
+    ]) {
+      expect((await route(req, EMPTY_SEGMENT)).status).toBe(401);
+    }
+    const head = new Request(url, { method: 'HEAD', headers: { authorization: 'Bearer ' + SECRET } });
+    expect((await route(head, EMPTY_SEGMENT)).status).toBe(405);
+    expect(getDb).not.toHaveBeenCalled();
+  });
+});
