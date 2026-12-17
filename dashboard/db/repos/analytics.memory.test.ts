@@ -7,7 +7,7 @@ import { analyticsRows } from './analytics';
 import { upsertUserBySub } from './users';
 
 it('두 날짜 열의 양 끝을 포함하며 분석용 열만 한 행씩 읽는다', async () => {
-  const db = new Kysely<Database>({ dialect: new MemoryDialect({ pglite: await openMemoryDb() }) });
+  const db = new Kysely<Database>({ dialect: new MemoryDialect({ pglite: openMemoryDb }) });
   try {
     const now = new Date('2026-12-16T05:00:00Z');
     const { id: userId } = await upsertUserBySub(db, {
@@ -18,7 +18,7 @@ it('두 날짜 열의 양 끝을 포함하며 분석용 열만 한 행씩 읽는
       { name: '방문만', registered_date: '2026-12-09', visit_date: '2026-12-16' },
       { name: '양쪽', registered_date: '2026-12-10', visit_date: '2026-12-16' },
       { name: '바깥', registered_date: '2026-12-09', visit_date: '2026-12-17' },
-    ].map((row) => ({
+    ].map((row): Insertable<ReservationsTable> => ({
       ...row, source: 'web', channel: 'wec', registered_at: now, created_by: userId,
       items: '[]', amount: null, cancel_reason: null, raw_text: '비공개',
     }));
@@ -31,8 +31,9 @@ it('두 날짜 열의 양 끝을 포함하며 분석용 열만 한 행씩 읽는
       rows[3],
     ]).returning('id').execute();
 
-    const byId = new Map((await analyticsRows(db, '2026-12-10', '2026-12-16')).map((row) => [row.id, row]));
-    expect(byId.size).toBe(3);
+    const selected = await analyticsRows(db, '2026-12-10', '2026-12-16');
+    const byId = new Map(selected.map((row) => [row.id, row]));
+    expect(selected).toHaveLength(3);
     expect(byId.get(registered.id)).toEqual({
       id: registered.id, channel: 'wec', status: 'reviewing', registeredDate: '2026-12-10', visitDate: null,
       amount: null, items: [], nationality: '', gender: 'unknown', birthDate: null,
