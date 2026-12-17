@@ -52,9 +52,14 @@ export function createDb(connectionString: string, limits: QueryLimits = QUERY_L
  * end() 는 도는 질의가 있으면 소켓을 바로 끊고(질의는 code 없는 오류로 실패한다), pool 은 end() 를 부른 접속을 다시 쓰지 않는다.
  */
 function limitQueries(client: pg.PoolClient, queryMs: number): void {
+  // Kysely 가 쓰는 Promise 방식만 감싼다. cursor 나 stream 방식은 지원하지 않는다.
   const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
   const limited = async (...args: unknown[]): Promise<unknown> => {
-    const timer = setTimeout(() => void client.end(), queryMs);
+    const timer = setTimeout(() => {
+      void client.end();
+      // 앞 질의의 ReadyForQuery 에서 연결이 멈췄으면 end() 만으로는 소켓이 닫히지 않는다.
+      client.connection.stream.destroy();
+    }, queryMs);
     try {
       return await query(...args);
     } catch (err) {

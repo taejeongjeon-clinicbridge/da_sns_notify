@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApi } from './api';
+import { api as browserApi, ApiError, createApi } from './api';
 import { goToLogin } from './session';
 
 const NETWORK = {
@@ -85,7 +85,10 @@ describe('createApi', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     // 갱신이 끝난 뒤에 다시 보내야 새 쿠키가 실린다.
     expect(order).toEqual(['요청', '갱신 끝', '요청']);
-    expect(fetchImpl.mock.calls[1]).toEqual(fetchImpl.mock.calls[0]);
+    expect(fetchImpl.mock.calls[1]).toEqual([
+      '/api/x',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"n":1}' },
+    ]);
     expect(toLogin).not.toHaveBeenCalled();
   });
 
@@ -102,7 +105,7 @@ describe('createApi', () => {
   it('5. 서버가 준 오류는 그대로 ApiError 가 된다', async () => {
     const { api, refresh, toLogin } = setup([
       json(400, { error: { code: 'VALIDATION', message: '입력값을 확인해 주세요.', fields: { to: 'x' } } }),
-      json(403, { error: { code: 'FORBIDDEN', message: '접근 권한이 없습니다.' } }),
+      json(403, { error: { code: 'FORBIDDEN', message: '접근 권한이 없습니다.', fields: null } }),
     ]);
 
     expect(await errorOf(api.get('/api/x'))).toEqual({
@@ -133,6 +136,31 @@ describe('createApi', () => {
     const { api, toLogin } = setup([unauthenticated(), offline()]);
     expect(await errorOf(api.get('/api/x'))).toEqual(NETWORK);
     expect(toLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe('api', () => {
+  it('브라우저 요청에서 두 번 401을 받으면 갱신을 거쳐 로그인으로 보낸다', async () => {
+    const replace = vi.fn();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(unauthenticated('TOKEN_EXPIRED'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(unauthenticated());
+    vi.stubGlobal('fetch', fetchImpl);
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
+    vi.stubGlobal('window', { location: { pathname: '/analytics', search: '', replace } });
+
+    try {
+      expect(await errorOf(browserApi.get('/api/x'))).toMatchObject({ code: 'UNAUTHENTICATED', status: 401 });
+      expect(fetchImpl.mock.calls).toEqual([
+        ['/api/x', { method: 'GET' }],
+        ['/api/auth/refresh', { method: 'POST' }],
+        ['/api/x', { method: 'GET' }],
+      ]);
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/login?next=%2Fanalytics');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

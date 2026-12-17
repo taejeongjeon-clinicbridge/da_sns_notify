@@ -45,6 +45,7 @@ describe('날짜별 인입 표', () => {
     expect(html).toContain('2026-12-14 ~ 2026-12-16 · 3일');
     expect(html).toContain('다시 읽기');
     expect(html).toContain('overflow-x-auto');
+    expect(html).toContain('tabindex="0" role="region" aria-labelledby="inbound-daily"');
     expect(html.match(/<th scope="col"/g)).toHaveLength(6);
     expect(html.match(/<th scope="row"/g)).toHaveLength(3);
     // 그리면서 받은 배열을 뒤집으면 다시 그릴 때마다 순서가 바뀐다.
@@ -92,5 +93,11 @@ describe('날짜별 인입 표', () => {
       status: 'error',
       message: '서버 오류가 발생했습니다.',
     });
+    for (const reply of [{ days: [] }, {}]) {
+      expect(await loadInboundDaily(vi.fn().mockResolvedValue(reply) as Api['get'], NOW)).toEqual({
+        status: 'error',
+        message: '서버 오류가 발생했습니다.',
+      });
+    }
   });
 });

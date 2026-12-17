@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { InboundDay } from '@/domain/inbound';
 import { addDays, kstDateOf } from '@/domain/kst';
@@ -24,6 +24,7 @@ export async function loadInboundDaily(get: Api['get'], now: Date): Promise<Inbo
     const to = kstDateOf(now);
     const from = addDays(to, 1 - DAYS);
     const { days } = await get<{ days: InboundDay[] }>('/api/analytics/inbound-daily', { from, to });
+    if (!Array.isArray(days) || days.length === 0) throw new Error('empty days');
     return { status: 'ready', days };
   } catch (err) {
     // ApiError 가 아닌 오류의 글에는 무엇이 들었는지 알 수 없어 그리지 않는다.
@@ -75,7 +76,12 @@ export function InboundDailyView({ state, onReload }: InboundDailyViewProps) {
           다시 읽기
         </Button>
       </div>
-      <div className="overflow-x-auto rounded-md border">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby="inbound-daily"
+        className="overflow-x-auto rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <table className="w-full text-sm tabular-nums">
           <thead className="bg-muted">
             <tr>
@@ -110,6 +116,8 @@ export function InboundDailyView({ state, onReload }: InboundDailyViewProps) {
 export function InboundDaily() {
   const [state, setState] = useState<InboundDailyState>({ status: 'loading' });
   const [reloads, setReloads] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const focusBack = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -121,10 +129,21 @@ export function InboundDaily() {
     };
   }, [reloads]);
 
+  useEffect(() => {
+    if (state.status === 'loading' || !focusBack.current) return;
+    focusBack.current = false;
+    if (document.activeElement === document.body) box.current?.querySelector('button')?.focus();
+  }, [state]);
+
   function reload() {
+    focusBack.current = true;
     setState({ status: 'loading' });
     setReloads((n) => n + 1);
   }
 
-  return <InboundDailyView state={state} onReload={reload} />;
+  return (
+    <div ref={box}>
+      <InboundDailyView state={state} onReload={reload} />
+    </div>
+  );
 }

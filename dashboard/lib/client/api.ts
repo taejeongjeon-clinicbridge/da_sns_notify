@@ -59,12 +59,12 @@ async function received<T>(pending: Promise<T>): Promise<T> {
 }
 
 /** 서버의 오류 모양(구조 문서 5장). 앞단(프록시)이 만든 답은 이 모양이 아니다. */
-type MaybeErrorBody = { error?: { code?: unknown; message?: string; fields?: Record<string, string> } } | null | undefined;
+type MaybeErrorBody = { error?: { code?: unknown; message?: string; fields?: Record<string, string> | null } } | null | undefined;
 
 function toApiError(status: number, body: unknown): ApiError {
   const error = (body as MaybeErrorBody)?.error;
   if (typeof error?.code !== 'string') return new ApiError('INTERNAL', status, INTERNAL_MESSAGE);
-  return new ApiError(error.code, status, error.message ?? INTERNAL_MESSAGE, error.fields);
+  return new ApiError(error.code, status, error.message ?? INTERNAL_MESSAGE, error.fields ?? {});
 }
 
 export function createApi(deps: ApiDeps): Api {

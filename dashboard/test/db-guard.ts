@@ -1,7 +1,7 @@
 // 시험이 개발·운영 DB 에 닿지 않게 하는 검사. 접속하기 전에 부른다.
 // 오류 글에는 주소를 넣지 않는다(비밀번호가 든다). URL 해석 오류도 cause 로 달지 않는다(Node 의 오류가 입력값을 들고 있다).
 
-export const DEFAULT_TEST_DATABASE_URL = 'postgres://postgres:postgres@localhost:54329/inbound_test';
+export const DEFAULT_TEST_DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1:54329/inbound_test';
 
 const SCHEMES = new Set(['postgres:', 'postgresql:']);
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);

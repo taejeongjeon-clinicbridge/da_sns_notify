@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { identityFromToken } from '@/lib/auth/identity';
+import { appError } from '@/server/errors';
 import AppLayout from './layout';
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
@@ -22,7 +23,7 @@ describe('AppLayout', () => {
     expect((thrown as Error).cause).toBeUndefined();
   });
 
-  it('2. 로그인한 사람에게는 children 과 역할 이름을 그린다', async () => {
+  it('2. 권한을 확인한 뒤 children 과 역할 이름을 그린다', async () => {
     vi.mocked(identityFromToken).mockResolvedValueOnce({
       userId: 'u',
       sub: 's',
@@ -36,5 +37,10 @@ describe('AppLayout', () => {
 
     expect(html).toContain('<i>secret</i>');
     expect(html).toContain('관리자');
+
+    for (const code of ['UNAUTHENTICATED', 'FORBIDDEN'] as const) {
+      vi.mocked(identityFromToken).mockRejectedValueOnce(appError(code));
+      expect(renderToStaticMarkup(await AppLayout({ children: <i>secret</i> }))).not.toContain('secret');
+    }
   });
 });

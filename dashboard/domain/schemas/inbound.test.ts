@@ -25,6 +25,8 @@ describe('inboundItemSchema', () => {
     expect(inboundItemSchema.safeParse({ ...NAMED, name: '가'.repeat(200) }).success).toBe(true);
     // 길이는 trim 한 뒤에 잰다.
     expect(inboundItemSchema.safeParse({ ...NAMED, name: ` ${'가'.repeat(200)} ` }).success).toBe(true);
+    expect(inboundItemSchema.safeParse({ ...NAMED, name: '😀'.repeat(200) }).success).toBe(true);
+    expect(inboundItemSchema.safeParse({ ...NAMED, name: '😀'.repeat(201) }).success).toBe(false);
     expect(inboundItemSchema.safeParse({ ...NAMED, assetId: '1'.repeat(100) }).success).toBe(true);
     expect(inboundItemSchema.safeParse({ ...UNNAMED, count: 1 }).success).toBe(true);
     expect(inboundItemSchema.safeParse({ ...UNNAMED, count: 500 }).success).toBe(true);
