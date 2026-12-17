@@ -27,7 +27,7 @@ export interface ApiDeps {
 export interface Api {
   /** query 는 주소에 남는다. 이름·전화번호·폼 글을 넣지 않는다. undefined 는 뺀다. */
   get<T>(path: string, query?: Record<string, string | undefined>): Promise<T>;
-  /** 204 면 null. */
+  /** 204 면 null. FormData 의 content-type 은 브라우저가 정한다. */
   send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T>;
 }
 
@@ -86,13 +86,11 @@ export function createApi(deps: ApiDeps): Api {
 
   return {
     get: (path, query = {}) => request(withQuery(path, query), { method: 'GET' }),
-    send: (method, path, body) =>
-      request(
-        path,
-        body === undefined
-          ? { method }
-          : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
-      ),
+    send: (method, path, body) => {
+      if (body === undefined) return request(path, { method });
+      if (body instanceof FormData) return request(path, { method, body });
+      return request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    },
   };
 }
 

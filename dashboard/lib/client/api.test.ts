@@ -47,6 +47,22 @@ async function errorOf(request: Promise<unknown>) {
 }
 
 describe('createApi', () => {
+  it('파일은 JSON 헤더 없이 보내고 401 뒤에 같은 FormData를 다시 보낸다', async () => {
+    const { api, fetchImpl, order } = setup([unauthenticated(), json(200, { rows: [], invalid: [] })]);
+    const data = new FormData();
+    data.append('file', new Blob(['시술,가격\n피코토닝,110000']), 'prices.csv');
+
+    expect(await api.send('POST', '/api/price-items/parse-file', data)).toEqual({ rows: [], invalid: [] });
+    expect(order).toEqual(['요청', '갱신 끝', '요청']);
+    for (const [url, init] of fetchImpl.mock.calls) {
+      expect(url).toBe('/api/price-items/parse-file');
+      expect(init.method).toBe('POST');
+      expect(init.headers).toBeUndefined();
+      expect(init.body).toBe(data);
+      expect(data.getAll('file')).toHaveLength(1);
+    }
+  });
+
   it('1. 조건은 쿼리로(undefined 는 뺀다), 본문은 JSON 으로 보낸다', async () => {
     const { api, fetchImpl, refresh } = setup([1, 2, 3, 4].map((n) => json(200, { n })));
 
