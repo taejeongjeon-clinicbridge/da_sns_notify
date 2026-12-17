@@ -6,6 +6,17 @@ export function bookingMonthOf(reservation: BookingInput, today: string): string
   return (bookingDateOf(reservation) ?? today).slice(0, 7);
 }
 
+export function copyPriceItem(price: PriceItem): Item {
+  return {
+    name: price.name,
+    unitPrice: price.price,
+    qty: 1,
+    eventMonth: price.eventMonth,
+    custom: false,
+    priceItemId: price.id,
+  };
+}
+
 export function selectPriceRows(prices: readonly PriceItem[], bookingMonth: string): PriceItem[] {
   const common = new Map<string, PriceItem>();
   const events = new Map<string, PriceItem>();
@@ -41,12 +52,5 @@ export function matchItems(
       [name, ...keywords].some((term) => term.length > 0 && query.includes(term.toLowerCase())),
     )
     .slice(0, 50)
-    .map((price) => ({
-      name: price.name,
-      unitPrice: price.price,
-      qty: 1,
-      eventMonth: price.eventMonth,
-      custom: false,
-      priceItemId: price.id,
-    }));
+    .map(copyPriceItem);
 }

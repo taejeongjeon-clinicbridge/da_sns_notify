@@ -8,6 +8,8 @@ import type { DateRange, PeriodOptions } from '@/domain/period';
 import type { AdminTab, ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import { api, ApiError } from '@/lib/client/api';
+import { ReservationCreate } from './reservation-create';
+import { ReservationDetail } from './reservation-detail';
 import { BASIS_LABELS, ReservationFilters } from './reservation-filters';
 import type { FilterSelection } from './reservation-filters';
 import { ReservationList, ReservationListControls } from './reservation-list';
@@ -174,8 +176,43 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
   }
 
   function selectRow(id: string) {
+    if (focus && lastList) setPage(lastList.page);
+    setFocus(null);
     setSelectedId(id);
     setCreating(false);
+  }
+
+  function reloadReservations() {
+    setReloadSummary((count) => count + 1);
+    setReloadList((count) => count + 1);
+  }
+
+  function openCreate() {
+    if (focus && lastList) setPage(lastList.page);
+    setFocus(null);
+    setNotice('');
+    setCreating(true);
+  }
+
+  function closeDetail() {
+    if (focus && lastList) setPage(lastList.page);
+    setFocus(null);
+    setSelectedId(null);
+  }
+
+  function reservationCreated(id: string, status: number) {
+    setCreating(false);
+    setSelectedId(null);
+    setNotice(status === 201 ? '새 예약을 등록했습니다.' : '이미 저장된 예약입니다.');
+    setQuery(search.trim());
+    setFocus({ id, adjusted: false });
+    reloadReservations();
+  }
+
+  function reservationDeleted(id: string) {
+    setSelectedId((current) => current === id ? null : current);
+    setFocus((current) => current?.id === id ? null : current);
+    reloadReservations();
   }
 
   return (
@@ -186,7 +223,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
       {summary.state === 'error' && <LoadError error={summary.error} label="예약 요약" retry={() => setReloadSummary((count) => count + 1)} />}
       {summary.state === 'done' && <ReservationSummary summary={summary.data} basis={basis} onTab={chooseTab} />}
       <ReservationListControls tab={tab} tabCounts={lastList?.tabCounts} search={search}
-        onSearch={setSearch} onTab={chooseTab} onCreate={() => setCreating(true)} />
+        onSearch={setSearch} onTab={chooseTab} onCreate={openCreate} />
       {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice}</p>}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-2">
@@ -198,9 +235,11 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
               tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />
           )}
         </div>
-        <aside aria-label="예약 상세" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground xl:sticky xl:top-4">
-          {creating ? '예약 등록' : selectedId ? lastList?.rows.find((row) => row.id === selectedId)?.name : '예약을 선택하세요.'}
-          {canDelete && <span className="sr-only">관리자</span>}
+        <aside aria-label={creating ? '예약 등록' : '예약 상세'} className="min-w-0 rounded-xl border bg-card xl:sticky xl:top-4">
+          {creating
+            ? <ReservationCreate today={today} onClose={() => setCreating(false)} onCreated={reservationCreated} />
+            : <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
+                onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />}
         </aside>
       </div>
     </>

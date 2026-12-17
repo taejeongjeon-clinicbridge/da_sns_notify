@@ -114,7 +114,7 @@ interface ReservationFieldsEditorProps {
   onChange: (value: ReservationFields) => void;
   today: string;
   errors?: Record<string, string>;
-  flags?: Record<string, string>;
+  flags?: Partial<Record<string, string>>;
 }
 
 export function ReservationFieldsEditor({ value, onChange, today, errors = {}, flags = {} }: ReservationFieldsEditorProps) {

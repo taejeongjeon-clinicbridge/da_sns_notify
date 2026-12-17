@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { AuditLine } from '@/db/repos/reservations';
-import { LIMITS, STATUSES, type CancelReason, type ChangeStatus, type PatchReservation,
+import { LIMITS, STATUSES, type CancelReason, type ChangeStatus, type Item, type PatchReservation,
   type Preferred, type Reservation, type ReservationFields, type Status } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,8 @@ import { ANSWER_LABELS, FIELD_LABELS, GENDER_LABELS, INPUT_CLASS, REFERRAL_LABEL
   ReservationField, ReservationFieldsEditor, fieldError, kstWall } from './reservation-fields';
 import { CHANNEL_LABELS } from './reservation-filters';
 import { kstWallToInstant } from '@/domain/kst';
+import { bookingMonthOf } from '@/domain/price-match';
+import { ReservationItemsEditor, ReservationItemsSummary } from './reservation-items';
 
 const STATUS_LABELS = { reviewing: '검토중', confirmed: '확정', visited: '방문완료', cancelled: '취소' } as const;
 const STATUS_STYLE: Record<Status, string> = {
@@ -78,31 +80,12 @@ function ReservationHistory({ audit }: { audit: AuditLine[] }) {
   );
 }
 
-function ReservationDetailItems({ reservation }: { reservation: Reservation }) {
-  const hint: Record<Status, string> = {
-    reviewing: '예약 관리의 매출에는 확정된 뒤부터 들어갑니다.',
-    confirmed: '이 금액은 예약 관리의 매출에 들어갑니다. 방문완료가 되면 분석 화면의 매출에도 들어갑니다.',
-    visited: '이 금액은 분석 화면의 매출에 들어갑니다. 결제가 없었다면 0원을 입력합니다.',
-    cancelled: '취소된 예약이라 매출에 넣지 않습니다.',
-  };
-  return (
-    <section className={SECTION}>
-      <h3 className={HEADING}>시술·매출</h3>
-      {reservation.items.length > 0 && (
-        <ul className="space-y-1 text-sm">
-          {reservation.items.map((item, index) => (
-            <li key={index} className="flex justify-between gap-3">
-              <span className="break-words">{item.name} × {item.qty}</span>
-              <span className="shrink-0 tabular-nums">{won(item.unitPrice * item.qty)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-sm font-semibold">{reservation.amount === null ? '금액 미입력' : won(reservation.amount)}</p>
-      <p className="text-xs text-muted-foreground">{hint[reservation.status]}</p>
-    </section>
-  );
-}
+const REVENUE_HINT: Record<Status, string> = {
+  reviewing: '예약 관리의 매출에는 확정된 뒤부터 들어갑니다.',
+  confirmed: '이 금액은 예약 관리의 매출에 들어갑니다. 방문완료가 되면 분석 화면의 매출에도 들어갑니다.',
+  visited: '이 금액은 분석 화면의 매출에 들어갑니다. 결제가 없었다면 0원을 입력합니다.',
+  cancelled: '취소된 예약이라 매출에 넣지 않습니다.',
+};
 
 function fieldsOf(reservation: Reservation): ReservationFields {
   const { name, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred, referral } = reservation;
@@ -174,6 +157,8 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const [audit, setAudit] = useState(initial.audit);
   const [fields, setFields] = useState(() => fieldsOf(initial.reservation));
   const [channel, setChannel] = useState(initial.reservation.channel);
+  const [items, setItems] = useState(initial.reservation.items);
+  const [editingItems, setEditingItems] = useState(false);
   const [memo, setMemo] = useState(initial.reservation.memo);
   const [confirmed, setConfirmed] = useState(() => kstWall(initial.reservation.confirmedAt));
   const [visit, setVisit] = useState(initial.reservation.visitDate ?? '');
@@ -181,6 +166,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [itemsLocked, setItemsLocked] = useState(false);
   const [notice, setNotice] = useState('');
   const locked = useRef(false);
   const canEditConfirmation = reservation.status === 'reviewing' || reservation.status === 'confirmed';
@@ -205,7 +191,11 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     try {
       await operation();
     } catch (error) {
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError && error.code === 'ITEMS_LOCKED_CANCELLED') {
+        setItemsLocked(true);
+        setEditingItems(false);
+        setError('다른 곳에서 예약을 취소해 시술·금액을 저장할 수 없습니다. 상세 화면을 다시 여세요.');
+      } else if (error instanceof ApiError) {
         const input = { ...error.fields };
         if (error.code === 'CONFIRM_NEEDS_DATETIME' || error.code === 'CONFIRM_NEEDS_NEW_DATETIME') input.confirmedAt ??= error.message;
         if (error.code === 'VISIT_NEEDS_DATE') input.visitDate ??= error.message;
@@ -222,6 +212,8 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
 
   async function refresh(next: Reservation) {
     setReservation(next);
+    setItems((draft) => draft === reservation.items ? next.items : draft);
+    setItemsLocked(false);
     onSaved(next.id);
     try {
       const data = await api.get<DetailData>(path);
@@ -285,6 +277,30 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     });
   }
 
+  function saveItems() {
+    void run(async () => {
+      const { reservation: next } = await api.send<{ reservation: Reservation }>('PUT', `${path}/items`, { items });
+      setItems(next.items);
+      setEditingItems(false);
+      if (await refresh(next)) setNotice('시술·금액을 저장했습니다.');
+    });
+  }
+
+  let priceConfirmedAt = reservation.confirmedAt;
+  if (canEditConfirmation) {
+    try {
+      priceConfirmedAt = confirmation();
+    } catch {
+      // 편집 중인 시각을 해석할 수 없을 때는 저장된 일시로 가격표를 유지한다.
+    }
+  }
+  const bookingMonth = bookingMonthOf({
+    status: reservation.status,
+    confirmedAt: priceConfirmedAt,
+    visitDate: visit || reservation.visitDate,
+    preferred1Date: fields.preferred[0].date,
+  }, today);
+
   function remove() {
     if (!canDelete || locked.current || !window.confirm(`${reservation.name}님의 예약을 삭제할까요?`)) return;
     void run(async () => {
@@ -344,7 +360,28 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         </p>
       </fieldset>
 
-      <ReservationDetailItems reservation={reservation} />
+      {editingItems && reservation.status !== 'cancelled' && !itemsLocked ? (
+        <div className="space-y-2">
+          <ReservationItemsEditor value={items} onChange={setItems} concerns={fields.concerns} bookingMonth={bookingMonth}
+            savedAmount={items === reservation.items ? reservation.amount : undefined} onSave={saveItems}
+            disabled={busy} error={fieldError(errors, 'items')} hint={REVENUE_HINT[reservation.status]} />
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
+            setItems(reservation.items);
+            setEditingItems(false);
+            setError('');
+            setErrors({});
+          }}>시술 편집 취소</Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <ReservationItemsSummary items={reservation.items} amount={reservation.amount}
+            hint={itemsLocked ? undefined : REVENUE_HINT[reservation.status]} />
+          {reservation.status !== 'cancelled' && !itemsLocked && (
+            <Button type="button" size="sm" variant="outline" disabled={busy}
+              onClick={() => setEditingItems(true)}>시술·금액 수정</Button>
+          )}
+        </div>
+      )}
 
       <fieldset disabled={busy} className={SECTION}>
         <h3 className={HEADING}>예약 정보</h3>

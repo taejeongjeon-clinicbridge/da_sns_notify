@@ -24,11 +24,14 @@ export interface ApiDeps {
   goToLogin: () => void;
 }
 
+type SendMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 export interface Api {
   /** query 는 주소에 남는다. 이름·전화번호·폼 글을 넣지 않는다. undefined 는 뺀다. */
   get<T>(path: string, query?: Record<string, string | undefined>): Promise<T>;
   /** 204 면 null. FormData 의 content-type 은 브라우저가 정한다. */
-  send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T>;
+  send<T>(method: SendMethod, path: string, body?: unknown): Promise<T>;
+  sendWithStatus<T>(method: SendMethod, path: string, body?: unknown): Promise<{ status: number; body: T }>;
 }
 
 function withQuery(path: string, query: Record<string, string | undefined>): string {
@@ -68,7 +71,7 @@ function toApiError(status: number, body: unknown): ApiError {
 }
 
 export function createApi(deps: ApiDeps): Api {
-  async function request<T>(url: string, init: RequestInit): Promise<T> {
+  async function request<T>(url: string, init: RequestInit): Promise<{ status: number; body: T }> {
     let res = await received(deps.fetch(url, init));
     if (res.status === 401) {
       // 결과를 보지 않는다. refreshOnce 의 false 에는 "10초 안에 이미 갱신했다"도 들어 있다.
@@ -77,20 +80,24 @@ export function createApi(deps: ApiDeps): Api {
       res = await received(deps.fetch(url, init));
       if (res.status === 401) deps.goToLogin();
     }
-    if (res.status === 204) return null as T;
+    if (res.status === 204) return { status: res.status, body: null as T };
 
     const body = parseJson(await received(res.text()));
     if (!res.ok || body === undefined) throw toApiError(res.status, body);
-    return body as T;
+    return { status: res.status, body: body as T };
   }
 
+  function sendWithStatus<T>(method: SendMethod, path: string, body?: unknown) {
+    if (body === undefined) return request<T>(path, { method });
+    if (body instanceof FormData) return request<T>(path, { method, body });
+    return request<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  };
+
   return {
-    get: (path, query = {}) => request(withQuery(path, query), { method: 'GET' }),
-    send: (method, path, body) => {
-      if (body === undefined) return request(path, { method });
-      if (body instanceof FormData) return request(path, { method, body });
-      return request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    },
+    get: async <T>(path: string, query = {}) => (await request<T>(withQuery(path, query), { method: 'GET' })).body,
+    send: async <T>(method: SendMethod, path: string, body?: unknown) =>
+      (await sendWithStatus<T>(method, path, body)).body,
+    sendWithStatus,
   };
 }
 

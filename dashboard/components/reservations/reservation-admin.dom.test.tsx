@@ -11,7 +11,7 @@ import { ReservationAdmin } from './reservation-admin';
 
 vi.mock('@/lib/client/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/client/api')>(),
-  api: { get: vi.fn(), send: vi.fn() },
+  api: { get: vi.fn(), send: vi.fn(), sendWithStatus: vi.fn() },
 }));
 
 const ME = { user: { role: 'counselor' }, serverTime: '2026-12-16T15:00:00.000Z' };
@@ -41,7 +41,12 @@ const send = vi.mocked(api.send);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  get.mockImplementation(async (path) => (path === '/api/me' ? ME : EMPTY_SUMMARY) as never);
+  get.mockImplementation(async (path) => {
+    if (path === '/api/me') return ME as never;
+    if (path === `/api/reservations/${ROW.id}`) return { reservation: ROW, audit: [] } as never;
+    if (path === '/api/price-items') return { items: [] } as never;
+    return EMPTY_SUMMARY as never;
+  });
   send.mockResolvedValue(EMPTY_LIST);
 });
 afterEach(cleanup);
@@ -122,7 +127,7 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
   expect(document.activeElement).toBe(row);
   fireEvent.click(row, { detail: 0 });
   expect(row.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByText('0원')).toBeTruthy();
+  expect(within(screen.getByRole('table')).getByText('0원')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: '검토중 21' }));
   await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
@@ -189,4 +194,87 @@ it('요약과 목록이 함께 401이어도 공통 갱신과 원래 요청 재�
   expect(post).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/reservations/summary'))).toHaveLength(4);
   expect(fetch.mock.calls.filter(([url]) => url === '/api/reservations/list')).toHaveLength(4);
+});
+
+it.each([
+  { status: 201, notice: '새 예약을 등록했습니다.', adjust: false },
+  { status: 200, notice: '이미 저장된 예약입니다.', adjust: true },
+])('웹 등록 응답 $status 에서 예약 상세를 열고, 저장 재시도에는 같은 번호를 보낸다', async ({ status, notice, adjust }) => {
+  const save = vi.mocked(api.sendWithStatus);
+  const initialRaw = '[Appointment Request]\n- Full name: Sarah Johnson';
+  const correctedRaw = initialRaw + '\n- Nationality: USA';
+  send.mockImplementation(async (_method, path, body) => {
+    if (path === '/api/reservations/parse') {
+      return { fields: FIELDS, flags: { phone: '전화번호를 확인하세요.' }, formLike: true, freeText: false, itemsDraft: [] } as never;
+    }
+    const query = body as { focusId?: string; basis: string };
+    if (query.focusId !== ROW.id) return EMPTY_LIST as never;
+    if (adjust && query.basis === 'booking') {
+      return { ...EMPTY_LIST, focus: { found: false, registeredDate: ROW.registeredDate } } as never;
+    }
+    return {
+      ...EMPTY_LIST, rows: [ROW], total: 1, focus: { found: true, registeredDate: ROW.registeredDate },
+    } as never;
+  });
+  const ids = new Set<string>();
+  save.mockImplementation(async (_method, _path, body) => {
+    const { id } = body as { id: string };
+    if (!ids.has(id)) {
+      ids.add(id);
+      throw new ApiError('NETWORK', 0, '서버에 연결하지 못했습니다.');
+    }
+    return { status, body: { reservation: ROW } } as never;
+  });
+
+  render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
+  const panel = within(screen.getByRole('complementary', { name: '예약 등록' }));
+  fireEvent.change(panel.getByLabelText('예약폼 원문'), { target: { value: initialRaw } });
+  fireEvent.click(panel.getByRole('button', { name: '읽기', exact: true }));
+  expect(await panel.findByText('전화번호를 확인하세요.')).toBeTruthy();
+  expect(send).toHaveBeenCalledWith('POST', '/api/reservations/parse', { source: 'web', text: initialRaw });
+
+  const submit = panel.getByRole('button', { name: '저장 (검토중으로 등록)' });
+  fireEvent.click(submit);
+  expect(panel.getByText('채널을 골라 주세요.', { exact: true })).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(panel.getByLabelText('채널'), { target: { value: 'wec' } });
+  fireEvent.change(panel.getByLabelText('폼 원문 (고쳐 쓸 수 있음)'), { target: { value: correctedRaw } });
+  fireEvent.change(panel.getByLabelText('여권 영문 이름'), { target: { value: 'SARAH A JOHNSON' } });
+  fireEvent.click(submit);
+  expect((await panel.findByRole('alert')).textContent).toBe('서버에 연결하지 못했습니다.');
+  expect((panel.getByLabelText('폼 원문 (고쳐 쓸 수 있음)') as HTMLTextAreaElement).value).toBe(correctedRaw);
+  expect((panel.getByLabelText('여권 영문 이름') as HTMLInputElement).value).toBe('SARAH A JOHNSON');
+
+  fireEvent.click(submit);
+  expect(await screen.findByText(notice)).toBeTruthy();
+  const detail = within(screen.getByRole('complementary', { name: '예약 상세' }));
+  expect(await detail.findByRole('heading', { name: ROW.name })).toBeTruthy();
+  expect(ids.size).toBe(1);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith('POST', '/api/reservations', expect.objectContaining({
+    source: 'web', rawText: correctedRaw, channel: 'wec', name: 'SARAH A JOHNSON', items: [],
+  }));
+  expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list', expect.objectContaining({
+    focusId: ROW.id, basis: adjust ? 'registered' : 'booking',
+  }));
+});
+
+it.each([
+  [400, 'VALIDATION', '읽을 글을 확인하세요.', '읽을 글을 확인하세요.'],
+  [429, 'RATE_LIMITED', '잠시 뒤 다시 읽으세요.', '잠시 뒤 다시 읽으세요.'],
+  [503, 'AI_UNAVAILABLE', '사용할 수 없습니다.', '지금은 폼을 읽을 수 없습니다. 잠시 뒤 다시 시도하세요.'],
+])('폼 읽기 응답 %s 에서는 원문을 유지한다', async (status, code, message, shown) => {
+  send.mockImplementation(async (_method, path) => {
+    if (path === '/api/reservations/parse') throw new ApiError(code, status, message);
+    return EMPTY_LIST as never;
+  });
+  render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
+  const raw = screen.getByLabelText('예약폼 원문') as HTMLTextAreaElement;
+  fireEvent.change(raw, { target: { value: '예약 문의입니다.' } });
+  fireEvent.click(screen.getByRole('button', { name: '읽기', exact: true }));
+  expect((await screen.findByRole('alert')).textContent).toBe(shown);
+  expect(raw.value).toBe('예약 문의입니다.');
+  expect(screen.queryByRole('button', { name: '저장 (검토중으로 등록)' })).toBeNull();
 });

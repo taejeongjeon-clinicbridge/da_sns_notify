@@ -47,6 +47,19 @@ async function errorOf(request: Promise<unknown>) {
 }
 
 describe('createApi', () => {
+  it('등록의 성공 상태와 본문을 함께 반환하고 401 재시도에서 본문을 유지한다', async () => {
+    const body = { reservation: { id: 'same-id' } };
+    const input = { id: 'same-id', source: 'web' };
+    const { api, fetchImpl, refresh } = setup([json(201, body), unauthenticated(), json(200, body)]);
+
+    expect(await api.sendWithStatus('POST', '/api/reservations', input)).toEqual({ status: 201, body });
+    expect(await api.sendWithStatus('POST', '/api/reservations', input)).toEqual({ status: 200, body });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(fetchImpl.mock.calls.map(([, request]) => request.body)).toEqual([
+      JSON.stringify(input), JSON.stringify(input), JSON.stringify(input),
+    ]);
+  });
+
   it('파일은 JSON 헤더 없이 보내고 401 뒤에 같은 FormData를 다시 보낸다', async () => {
     const { api, fetchImpl, order } = setup([unauthenticated(), json(200, { rows: [], invalid: [] })]);
     const data = new FormData();

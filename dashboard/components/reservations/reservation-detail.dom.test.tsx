@@ -173,3 +173,41 @@ it('관리자 삭제를 확인한 뒤 빈 응답을 받으면 목록 갱신에 �
   expect(api.send).toHaveBeenCalledExactlyOnceWith('DELETE', path);
   await waitFor(() => expect(handlers.onDeleted).toHaveBeenCalledWith(base.id));
 });
+
+it('시술 저장에는 서버가 계산한 합계를 표시하고 저장 뒤 목록과 변경 기록을 갱신한다', async () => {
+  const handlers = await open();
+  vi.mocked(api.get).mockResolvedValueOnce({ items: [] });
+  click('시술·금액 수정');
+  click('직접 항목');
+  edit('항목 이름', '할인');
+  edit('단가 (원)', '-10000');
+  const items: Reservation['items'] = [
+    { name: '할인', unitPrice: -10000, qty: 1, custom: true, eventMonth: null, priceItemId: null },
+  ];
+  const next = { ...base, items, amount: -9999 };
+  vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
+  continueWith(next);
+  click('시술·금액 저장');
+  expect(await screen.findByText('-9,999원')).toBeTruthy();
+  expect(api.send).toHaveBeenCalledWith('PUT', `${path}/items`, { items });
+  expect(handlers.onSaved).toHaveBeenCalledWith(base.id);
+  expect(api.get).toHaveBeenLastCalledWith(path);
+});
+
+it('취소된 예약에서는 시술을 읽을 수 있고 편집 버튼은 표시하지 않는다', async () => {
+  await open(false, { ...base, status: 'cancelled' });
+  expect(screen.getByText('취소된 예약이라 매출에 넣지 않습니다.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '시술·금액 수정' })).toBeNull();
+  expect(api.get).toHaveBeenCalledExactlyOnceWith(path);
+});
+
+it('편집 중 취소되면 저장을 거절했다는 안내와 저장된 합계를 표시한다', async () => {
+  await open();
+  vi.mocked(api.get).mockResolvedValueOnce({ items: [] });
+  click('시술·금액 수정');
+  vi.mocked(api.send).mockRejectedValueOnce(new ApiError('ITEMS_LOCKED_CANCELLED', 422, '요청을 처리할 수 없습니다.'));
+  click('시술·금액 저장');
+  expect((await screen.findByRole('alert')).textContent).toContain('다른 곳에서 예약을 취소');
+  expect(screen.getByText('금액 미입력')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '시술·금액 수정' })).toBeNull();
+});
