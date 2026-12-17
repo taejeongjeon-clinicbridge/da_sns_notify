@@ -5,7 +5,8 @@ const runSerial = MBX.createSerialQueue();
 
 // 직렬 큐를 거치지 않는 핸들러. 오래 걸리는 외부 호출을 하는 것에 한해 쓴다. 저장소에 쓸 때는 runSerial 안에서만 짧게 쓴다.
 // sender 검사와 isAllowed 검사는 큐를 쓰는 핸들러와 똑같이 거친다.
-const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK', 'AUTH_LOGIN', 'AUTH_LOGOUT'];
+const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK', 'AUTH_LOGIN', 'AUTH_LOGOUT',
+  'RESV_LIST', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS', 'OPEN_WEB'];
 
 // handlers[type] = async (msg, sender) => response. 이후 Task는 여기에 핸들러만 추가한다.
 const handlers = {};
@@ -429,10 +430,25 @@ chrome.storage.onChanged.addListener(function (changes, area) {
   }).catch(function () { console.debug('settings push failed'); });
 });
 
-// 로그인 상태가 바뀌면 아이콘 배지와 풍선말이 따라간다.
+// 로그인 상태가 바뀌면 아이콘 배지와 사이드바가 따라간다.
 chrome.storage.onChanged.addListener(function (changes, area) {
   if (area !== 'local' || !changes.auth) return;
-  setAuthExpired(!!(changes.auth.newValue && changes.auth.newValue.state === 'expired'));
+  const { oldValue, newValue } = changes.auth;
+  setAuthExpired(!!(newValue && newValue.state === 'expired'));
+  if (!MBX.loginKey || !MBX.authStatus) return;
+  const oldState = (oldValue && oldValue.state) || 'out';
+  const newState = (newValue && newValue.state) || 'out';
+  const keyChanged = MBX.loginKey(oldValue) !== MBX.loginKey(newValue);
+  if (oldState === newState && !keyChanged) return;
+
+  // 만료된 상태에는 토큰이 없으므로 만료 전후의 사용자 비교에는 이메일을 쓴다.
+  const sameEmailAtExpiry = (oldState === 'expired' || newState === 'expired') &&
+    oldValue && newValue && oldValue.email && oldValue.email === newValue.email;
+  const auth = MBX.authStatus(newValue, Date.now());
+  const identityChanged = auth === 'out' || (keyChanged && !sameEmailAtExpiry);
+  ports.forEach(function (_, port) {
+    try { port.postMessage({ type: 'RESV_AUTH_CHANGED', auth, identityChanged }); } catch (e) { ports.delete(port); }
+  });
 });
 
 // ---- 배지 기준값 판단(기획서 6-1 신호 1) ----
@@ -957,7 +973,7 @@ releaseAndFlush();
 // ---- 서버 기능이 끼어드는 자리(구조 문서 7-5) ----
 // 아래 파일은 하나씩 따로 읽는다. 없거나 던지는 파일이 있어도 나머지 파일과 위의 Slack 경로는 그대로 돈다.
 MBX.sw = { handlers, runSerial, loadState, saveState, readFullSettings, slackReady, liveInboxPaths, onTick: [], onHandled: [] };
-const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js', 'lib/inboundq.js', 'lib/unnamed.js', 'sw/inbound.js'];
+const SW_EXTRA_FILES = ['lib/serverconfig.js', 'lib/kst.js', 'lib/pkce.js', 'lib/authstate.js', 'sw/server.js', 'sw/auth.js', 'lib/inboundq.js', 'lib/unnamed.js', 'sw/inbound.js', 'sw/reservations.js'];
 SW_EXTRA_FILES.forEach(function (f) {
   try { importScripts(f); } catch (e) { console.debug('extra script failed', f); }
 });

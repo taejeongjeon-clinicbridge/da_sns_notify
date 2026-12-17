@@ -34,6 +34,9 @@ test('timeouts, the redirect path and the server paths', () => {
     health: '/api/health',
     inboundBatch: '/api/inbound/batch',
     inboundHeartbeat: '/api/inbound/heartbeat',
+    reservations: '/api/reservations',
+    reservationsByThread: '/api/reservations/by-thread',
+    reservationParse: '/api/reservations/parse',
   });
 });
 

@@ -24,5 +24,8 @@
     health: '/api/health',
     inboundBatch: '/api/inbound/batch',
     inboundHeartbeat: '/api/inbound/heartbeat',
+    reservations: '/api/reservations',
+    reservationsByThread: '/api/reservations/by-thread',
+    reservationParse: '/api/reservations/parse',
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));
