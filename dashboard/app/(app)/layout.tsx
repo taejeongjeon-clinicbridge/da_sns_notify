@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b px-6 py-3">
         <AppNav />
         <div className="flex min-w-0 items-center gap-3 text-sm">
-          <span className="truncate">{identity.email}</span>
+          <span className="truncate">{identity.sub?.startsWith('temporary:web:') ? '임시 접속' : identity.email}</span>
           <span className="whitespace-nowrap text-muted-foreground">{ROLE_LABELS[identity.role]}</span>
           <LogoutButton />
         </div>

@@ -6,7 +6,7 @@ import { kstWallToInstant } from '@/domain/kst';
 import { bookingMonthOf } from '@/domain/price-match';
 import { createReservationSchema, LIMITS, type Channel, type Item, type Reservation, type ReservationFields } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
-import type { ParseResponse } from '@/server/handlers/reservation-parse';
+import type { ParseResponse } from '@/domain/parse-post';
 import { CHANNEL_LABELS } from './reservation-filters';
 import { fieldError, INPUT_CLASS, ReservationField, ReservationFieldsEditor } from './reservation-fields';
 import { ReservationItemsEditor } from './reservation-items';

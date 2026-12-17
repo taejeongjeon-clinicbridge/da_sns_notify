@@ -242,3 +242,15 @@ function parseUrl(value: string, key: string): URL {
 export function deepLFreeKey(env: Env = process.env): string {
   return required(env, 'DEEPL_API_KEY_FREE');
 }
+
+// 운영 서버에는 비밀번호 대신 검증용 해시와 독립적인 세션 서명 키만 둔다.
+export function temporaryAccess(env: Env = process.env) {
+  const config = env.TEMP_ACCESS_CONFIG;
+  if (!config) return null;
+  const [version, role, salt, hash, signingKey, ...rest] = config.split('.');
+  if (version !== 'v1' || (role !== 'counselor' && role !== 'admin') || rest.length ||
+      !/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{64}$/.test(hash) || !/^[a-f0-9]{64}$/.test(signingKey)) {
+    throw new ConfigError('TEMP_ACCESS_CONFIG: 임시 접속 설정이 올바르지 않습니다.');
+  }
+  return { role: role as 'counselor' | 'admin', salt, hash, signingKey };
+}

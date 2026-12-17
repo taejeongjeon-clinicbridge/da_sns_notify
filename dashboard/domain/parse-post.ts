@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { addDays, kstWallToInstant } from './kst';
 import { instantSchema } from './schemas/date';
-import { ANSWERS, cleanText, GENDERS, LIMITS, type REFERRALS, type ReservationFields } from './schemas/reservation';
+import { ANSWERS, cleanText, GENDERS, LIMITS, type Item, type REFERRALS, type ReservationFields } from './schemas/reservation';
 
 export const RAW_KEYS = [
   'name', 'nationality', 'birthDate', 'phone', 'gender', 'consultRequired', 'interpreterRequired',
@@ -10,6 +10,8 @@ export const RAW_KEYS = [
 
 export type RawKey = (typeof RAW_KEYS)[number];
 export type RawForm = Record<RawKey, string | null> & { layout: 'form' | 'free' | 'several' };
+
+export type ParseResponse = ParsedForm & { itemsDraft: Item[] };
 
 export interface ParsedForm {
   fields: ReservationFields;

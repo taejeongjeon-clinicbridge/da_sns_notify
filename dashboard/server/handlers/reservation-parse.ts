@@ -3,7 +3,7 @@ import { listPriceItems } from '@/db/repos/price-items';
 import { kstDateOf } from '@/domain/kst';
 import { postProcess, type ParsedForm } from '@/domain/parse-post';
 import { matchItems } from '@/domain/price-match';
-import type { Item } from '@/domain/schemas/reservation';
+import type { ParseResponse } from '@/domain/parse-post';
 import { formParser } from '@/lib/ai';
 import { AiError, parseWithin, type AiErrorCode, type FormParser } from '@/lib/ai/form-parser';
 import { log } from '@/lib/log';
@@ -15,7 +15,7 @@ export const AI_CALL_LIMITS: CallLimit[] = [
   { windowMs: 86_400_000, max: 300 },
 ];
 
-export type ParseResponse = ParsedForm & { itemsDraft: Item[] };
+export type { ParseResponse } from '@/domain/parse-post';
 
 function unavailable(code: AiErrorCode): never {
   log.error({ code });

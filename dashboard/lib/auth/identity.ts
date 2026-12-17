@@ -4,7 +4,8 @@
 
 import { getDb, type Db } from '@/db/client';
 import { upsertUserBySub } from '@/db/repos/users';
-import { loadAppConfig, loadAuthConfig } from '@/lib/config';
+import { validTemporarySession } from './temporary';
+import { loadAppConfig, loadAuthConfig, temporaryAccess } from '@/lib/config';
 import { appError } from '@/server/errors';
 import { ID_COOKIE, readCookie } from './cookies';
 import { verifyIdToken, type Claims, type VerifyFn } from './verifier';
@@ -102,13 +103,20 @@ export async function identityFromToken(
   // 값은 쓰지 않는다. 설정이 틀리면 토큰 없는 요청도 401 이 아니라 500 이어야 한다(구조 문서 4-3).
   authConfig();
   if (!token) throw appError('UNAUTHENTICATED');
-  const claims = await verify(token);
-
-  const email = companyEmailOf(claims, allowedEmailDomain());
-  if (email === null) throw appError('FORBIDDEN');
-
-  const { sub } = claims;
-  const user = { email, name: nameOf(claims), role: roleOf(claims) };
+  let sub: string;
+  let user: Pick<Identity, 'email' | 'name' | 'role'>;
+  if (token.startsWith('temp.')) {
+    const access = temporaryAccess();
+    if (via !== 'cookie' || !access || !validTemporarySession(token, access)) throw appError('UNAUTHENTICATED');
+    sub = 'temporary:web:' + access.role;
+    user = { email: 'temporary@access.invalid', name: '임시 접속', role: access.role };
+  } else {
+    const claims = await verify(token);
+    const email = companyEmailOf(claims, allowedEmailDomain());
+    if (email === null) throw appError('FORBIDDEN');
+    sub = claims.sub;
+    user = { email, name: nameOf(claims), role: roleOf(claims) };
+  }
   const now = clock();
 
   const cached = cache.get(sub, now);

@@ -10,6 +10,8 @@ export interface AuditEntry {
   changes: Changes;
 }
 
+export type AuditLine = AuditEntry & { at: string; actorName: string | null };
+
 export type StatusState = Pick<Reservation,
   'status' | 'confirmedAt' | 'visitDate' | 'cancelReason' | 'autoVisited' | 'everConfirmed' | 'everVisited'>;
 

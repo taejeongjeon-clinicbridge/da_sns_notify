@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { AuditLine } from '@/db/repos/reservations';
+import type { AuditLine } from '@/domain/reservation-status';
 import { LIMITS, STATUSES, type CancelReason, type ChangeStatus, type PatchReservation,
   type Preferred, type Reservation, type ReservationFields, type Status } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';

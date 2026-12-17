@@ -1,7 +1,7 @@
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import { bookingDateOf } from '../../domain/booking';
 import type { AdminRow } from '../../domain/reservation-admin';
-import type { AuditEntry, Changes, StatusState } from '../../domain/reservation-status';
+import type { AuditEntry, AuditLine, StatusState } from '../../domain/reservation-status';
 import type { Reservation } from '../../domain/schemas/reservation';
 import type { Db } from '../client';
 import type { ReservationsTable } from '../types';
@@ -19,14 +19,7 @@ export interface ChangedBy {
   at: Date;
 }
 
-export interface AuditLine {
-  at: string;
-  actorName: string | null;
-  actorKind: AuditEntry['actorKind'];
-  origin: AuditEntry['origin'];
-  action: AuditEntry['action'];
-  changes: Changes;
-}
+export type { AuditLine } from '../../domain/reservation-status';
 
 function toDate(value: string | null | undefined): Date | null | undefined {
   return value == null ? value : new Date(value);
