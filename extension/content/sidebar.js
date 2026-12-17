@@ -190,9 +190,54 @@
       !!current.thread && current.thread === previous.thread && current.thread.view === view;
   }
 
+  function appendText(original, text) {
+    const prefix = original.trimEnd();
+    return prefix ? prefix + '\n' + text : text;
+  }
+
+  function readBubble(thread, text) {
+    thread.form = root.newForm({
+      id: crypto.randomUUID(), source: 'inbox_bubble', text, channel: context.channel
+    });
+    thread.view = 'form';
+    startRead(thread, thread.form, text, 'bubble');
+  }
+
+  function registerBubble(bound, readText) {
+    const current = currentContext();
+    const { thread } = current;
+    if (!bound || !current.available || state.hiddenByDialog ||
+        current.assetId !== bound.assetId || current.threadId !== bound.threadId ||
+        current.channel !== bound.channel) return;
+    if (auth !== 'in') {
+      util.toast(auth === 'expired' ? '로그인이 만료됐습니다. 설정에서 다시 로그인하세요.' : '설정에서 로그인하세요.');
+      return;
+    }
+    if (!thread) {
+      util.toast('대화를 선택하면 예약이 보입니다');
+      return;
+    }
+    if (thread.form?.busy || thread.form?.existing?.pendingItems || thread.itemsEdit?.busy) return;
+    const text = readText();
+    if (!text.trim()) return;
+    if (!state.open) setOpen(true);
+    if (thread.form) {
+      thread.pendingBubble = text;
+      thread.view = 'form';
+      render(true);
+    } else if (thread.view === 'paste' && thread.paste) {
+      thread.paste.text = appendText(thread.paste.text, text);
+      thread.paste.error = null;
+      render(true);
+      util.toast('말풍선 글을 붙여넣기 칸 끝에 이어 붙였습니다. [AI로 읽기]를 눌러야 읽습니다.');
+    } else {
+      readBubble(thread, text);
+    }
+  }
+
   function formActions(previous) {
     const { thread } = previous;
-    const { view, paste, form } = thread;
+    const { view, paste, form, pendingBubble } = thread;
     function canUse() {
       return canUseDraft(previous, view) && thread.paste === paste && thread.form === form;
     }
@@ -225,6 +270,14 @@
       },
       save: function () {
         if (view === 'form' && canUse()) saveForm(previous, form);
+      },
+      chooseBubble: function (choice) {
+        if (!form || !pendingBubble || !canUse() || thread.pendingBubble !== pendingBubble ||
+            form.busy || form.existing?.pendingItems) return;
+        thread.pendingBubble = null;
+        if (choice === 'append') startRead(thread, form, appendText(form.rawText, pendingBubble), 'raw');
+        else if (choice === 'replace') readBubble(thread, pendingBubble);
+        else render(true);
       }
     };
   }
@@ -697,6 +750,6 @@
 
   root.sidebar = {
     refreshContext, currentContext, toggle, setOpen, toolbarState, lookup, applyReservation,
-    isCurrentSession, startRead, render: function () { render(true); }
+    isCurrentSession, startRead, registerBubble, render: function () { render(true); }
   };
 })(self.MBX = self.MBX || {});

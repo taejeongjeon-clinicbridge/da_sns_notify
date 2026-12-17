@@ -65,6 +65,7 @@ function reset(o) {
     reply: () => ({ ok: true, text: '안녕하세요', detectedLang: 'EN' })
   }, o);
   env.handlers = handlers;
+  delete global.MBX.sidebar;
   B.resetState();
   screen();
   doc.textReads.length = 0;
@@ -96,6 +97,39 @@ test('scanning does not read any bubble text, and scanning again does not duplic
   B.scan(); B.scan();
   assert.equal(hosts().length, 3);
   assert.equal(doc.textReads.length, 0);
+});
+
+test('reservation registration reads only the pressed bubble and keeps existing action controls', () => {
+  reset();
+  const registered = [];
+  const context = () => ({ available: true, assetId: '1', threadId: env.thread, channel: 'all' });
+  global.MBX.sidebar = {
+    currentContext: context,
+    registerBubble(bound, read) {
+      if (bound.threadId === env.thread) registered.push(read());
+    }
+  };
+  const unread = doc.querySelector('[data-message-id="m2"]').querySelector('[dir="auto"]');
+  Object.defineProperty(unread, 'innerText', { get() { throw new Error('unexpected bubble read'); } });
+  B.scan();
+  assert.equal(doc.textReads.length, 0);
+  const reserve = btn('m1', 'reserve');
+  assert.equal(reserve.textContent, '예약 등록');
+  assert.equal(btn('m4', 'reserve').hidden, false);
+  assert.ok(btn('m1', 'copy-src'));
+  assert.ok(btn('m1', 'toggle'));
+  let metaClicks = 0;
+  region.addEventListener('click', () => { metaClicks++; });
+  reserve.click();
+  assert.deepEqual(registered, ['Hello there']);
+  assert.equal(metaClicks, 0);
+  assert.equal(region.scrollTop, 0);
+
+  env.thread = 't2';
+  B.scan();
+  assert.equal(reserve.hidden, true);
+  reserve.click();
+  assert.deepEqual(registered, ['Hello there']);
 });
 
 test('translate reads only the pressed bubble, shows the box with names and a translation copy button', async () => {

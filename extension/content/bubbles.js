@@ -34,6 +34,7 @@
   const states = new Map(); // 메시지 ID → { open, busy, copied: 'src'|'tr'|'fail'|null }
   const errors = new Map(); // 메시지 ID → { code, text }
   const copyTimers = new Map();
+  const reservationContexts = new WeakMap();
   let notifiedThread = null; // "말풍선 버튼을 표시하지 못했습니다"를 알린 대화(대화마다 1회)
   let scanQueued = false;
 
@@ -88,11 +89,15 @@
   function removeAll() { allRows().forEach(function (h) { h.remove(); }); }
 
   // ---- 요소 만들기 ----
-  function makeRow(bubble) {
+  function makeRow(bubble, context) {
     const id = idOf(bubble);
     const host = document.createElement('div');
     host.setAttribute('data-mbx', 'actions');
     host.setAttribute('data-mbx-id', id);
+    if (context) {
+      const { assetId, threadId, channel } = context;
+      reservationContexts.set(host, { assetId, threadId, channel });
+    }
     // 좌우 정렬은 부모의 align-items 를 그대로 따른다. 줄 안의 정렬(보낸 메시지는 오른쪽)만 맞춘다.
     let side = 'in';
     try { if (getComputedStyle(bubble.parentNode).alignItems === 'flex-end') side = 'out'; } catch (e) { /* 왼쪽 */ }
@@ -103,7 +108,7 @@
     style.textContent = CSS;
     sh.appendChild(style);
     sh.appendChild(el('div', 'mbx-wrap'));
-    render(host, id);
+    render(host, id, context);
     return host;
   }
 
@@ -126,7 +131,7 @@
   function sameLang(c) { return !!c.detectedLang && root.sameLanguage(c.detectedLang, c.targetLang); }
 
   // 메시지 ID 의 상태로 줄 전체를 다시 그린다(Meta가 다시 그린 뒤에도 같은 모습으로 복원된다).
-  function render(host, id) {
+  function render(host, id, context = root.sidebar?.currentContext()) {
     const sh = host.shadowRoot;
     const wrap = sh && sh.querySelector('.mbx-wrap');
     if (!wrap) return;
@@ -150,6 +155,19 @@
       row.appendChild(button('mbx-copy', 'copy-tr', st.copied === 'tr' ? '복사됨' : st.copied === 'tr-fail' ? '복사 실패' : '번역 복사',
         '번역문 복사', function () { onCopy(id, 'tr'); }));
     }
+    if (root.sidebar) {
+      const reserve = button('', 'reserve', '예약 등록', null, function () {
+        if (!enabled() || blockedNow()) return;
+        root.sidebar.registerBubble(reservationContexts.get(host), function () {
+          const bubble = findBubble(id);
+          if (!bubble || bubble.nextElementSibling !== host) return '';
+          const text = sel.bubbleTextEl(bubble);
+          return text ? text.innerText || '' : '';
+        });
+      });
+      row.appendChild(reserve);
+      reserve.hidden = !sameReservationContext(reservationContexts.get(host), context);
+    }
     wrap.appendChild(row);
     if (!st.open) return;
     let box = null;
@@ -169,6 +187,16 @@
     if (!box) return;
     box.style.maxWidth = boxMaxWidth(id);
     wrap.appendChild(box);
+  }
+
+  function sameReservationContext(bound, current) {
+    return !!bound && !!current?.available && bound.assetId === current.assetId &&
+      bound.threadId === current.threadId && bound.channel === current.channel;
+  }
+
+  function updateReservationButton(host, current) {
+    const reserve = host.shadowRoot?.querySelector('[data-act="reserve"]');
+    if (reserve) reserve.hidden = !sameReservationContext(reservationContexts.get(host), current);
   }
 
   // 내용에 맞추되 최대 폭은 말풍선 폭과 360px 중 큰 값, 대화 영역 폭의 80%를 넘지 않는다(3-5).
@@ -266,6 +294,7 @@
     try {
       if (!enabled() || blockedNow()) { removeAll(); return; }
       const region = sel.messageRegion();
+      const context = root.sidebar?.currentContext();
       // 대화 영역 밖에 남은 줄, 말풍선이 사라진 줄은 지운다(2장 5번).
       allRows().forEach(function (h) {
         const p = h.previousElementSibling;
@@ -281,7 +310,11 @@
         if (!sel.bubbleHasText(b)) continue; // 구조만 본다(본문을 읽지 않는다)
         textBubbles++;
         const nx = b.nextElementSibling;
-        if (isRow(nx) && nx.getAttribute('data-mbx-id') === idOf(b)) { placed++; continue; }
+        if (isRow(nx) && nx.getAttribute('data-mbx-id') === idOf(b)) {
+          updateReservationButton(nx, context);
+          placed++;
+          continue;
+        }
         todo.push(b);
       }
       if (todo.length) {
@@ -290,7 +323,7 @@
             try {
               const nx = b.nextElementSibling;
               if (isRow(nx)) nx.remove(); // 다른 ID 의 줄이 붙어 있으면 바꾼다
-              b.parentNode.insertBefore(makeRow(b), b.nextSibling);
+              b.parentNode.insertBefore(makeRow(b, context), b.nextSibling);
               placed++;
             } catch (e) { console.debug('action row insert skipped'); }
           });

@@ -33,6 +33,7 @@ async function setup(path = 'all') {
   const requests = [];
   const saves = [];
   const messages = {};
+  const toasts = [];
   global.MBX = {
     ...require('../lib/sidebarstate.js'),
     ...require('../lib/resvform.js'),
@@ -41,6 +42,7 @@ async function setup(path = 'all') {
     ...require('../content/inject.js'),
     util: {
       host: () => host,
+      toast: text => { toasts.push(text); },
       onMessage: (type, callback) => { messages[type] = callback; },
       send(type, payload) {
         switch (type) {
@@ -95,11 +97,74 @@ async function setup(path = 'all') {
   }
 
   return {
-    sidebar, route, host, requests, saves, messages, findButton, press, field, write, paste,
+    sidebar, route, host, requests, saves, messages, toasts, findButton, press, field, write, paste,
+    bubble: text => sidebar.registerBubble(sidebar.currentContext(), () => text),
     thread: () => sidebar.currentContext().thread,
     body: () => host.querySelector('.mbx-resv-body')
   };
 }
+
+test('bubble text adds to the paste draft without reading and form choices preserve or replace its identity', async () => {
+  const env = await setup();
+  env.paste('first  ');
+  env.bubble('second');
+  assert.equal(env.field('pasteText').value, 'first\nsecond');
+  assert.equal(env.requests.length, 0);
+  env.press('AI로 읽기');
+  env.requests[0].resolve(parsed({ name: 'Jin' }));
+  await flush();
+  const form = env.thread().form;
+
+  env.bubble('unused');
+  env.press('그대로 두기');
+  assert.equal(env.thread().form, form);
+  assert.equal(form.rawText, 'first\nsecond');
+  assert.equal(env.requests.length, 1);
+
+  env.bubble('third');
+  env.press('원문에 이어 붙여 다시 읽기');
+  assert.equal(env.thread().form.id, form.id);
+  assert.deepEqual(env.requests[1].payload, { text: 'first\nsecond\nthird', source: 'inbox_paste' });
+  env.bubble('ignored while busy');
+  assert.equal(env.thread().pendingBubble, null);
+  env.requests[1].resolve(parsed());
+  await flush();
+
+  env.bubble('replacement');
+  env.press('이 말풍선으로 새로 읽기');
+  assert.notEqual(env.thread().form.id, form.id);
+  assert.deepEqual(env.requests[2].payload, { text: 'replacement', source: 'inbox_bubble' });
+  env.press('취소');
+  env.bubble('latest');
+  env.requests[2].resolve(parsed({ name: 'Old' }));
+  env.requests[3].resolve(parsed({ name: 'New' }));
+  await flush();
+  assert.equal(env.field('name').value, 'New');
+
+  const locked = env.thread().form;
+  locked.existing = { pendingItems: [] };
+  env.bubble('ignored while saving items');
+  assert.equal(env.thread().pendingBubble, null);
+  assert.equal(env.requests.length, 4);
+});
+
+test('unavailable reservation contexts are rejected before reading the selected bubble', async () => {
+  const env = await setup();
+  const previous = env.sidebar.currentContext();
+  const read = () => { assert.fail('read bubble in an unavailable context'); };
+  env.route.thread = 'B';
+  env.sidebar.registerBubble(previous, read);
+  env.route.dialog = true;
+  env.sidebar.registerBubble(env.sidebar.currentContext(), read);
+  env.route.dialog = false;
+  env.route.path = 'unsupported';
+  env.sidebar.registerBubble(env.sidebar.currentContext(), read);
+  env.route.path = 'all';
+  env.messages.RESV_AUTH_CHANGED({ auth: 'out' });
+  env.sidebar.registerBubble(env.sidebar.currentContext(), read);
+  assert.match(env.toasts.at(-1), /설정에서 로그인하세요/);
+  assert.equal(env.requests.length, 0);
+});
 
 test('pasting only updates the draft; explicit reading validates text and shows failures with the original', async () => {
   const env = await setup('instagram_direct');

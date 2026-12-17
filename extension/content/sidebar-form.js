@@ -141,7 +141,7 @@
     banner.appendChild(element('span', '', channel ? '(' + channel + ')에 붙습니다.' : '에 붙습니다. 채널은 등록 폼에서 고르세요.'));
     field(body, 'text', '고객이 보낸 글', paste,
       { id: 'pasteText', type: 'textarea', height: 200, placeholder: '여기에 붙여 넣기 (Ctrl+V / ⌘V)' });
-    hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.');
+    hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.');
     if (paste.error) note(footer, 'mbx-resv-error', paste.error, 'alert');
     button(footer, '취소', actions.cancel);
     button(footer, 'AI로 읽기', actions.read, true);
@@ -160,7 +160,7 @@
   }
 
   function renderForm(body, footer, context, actions) {
-    const { form, list } = context.thread;
+    const { form, list, pendingBubble } = context.thread;
     const existing = form.existing;
     const locked = form.busy || !!existing?.pendingItems;
     if (form.reading) {
@@ -168,6 +168,13 @@
       return;
     }
 
+    if (pendingBubble && !locked) {
+      const pending = note(body, 'mbx-resv-form-banner warn',
+        '이 대화에서 쓰고 있는 등록이 있습니다. 방금 누른 말풍선을 어떻게 할까요?');
+      button(pending, '원문에 이어 붙여 다시 읽기', function () { actions.chooseBubble('append'); }, true);
+      button(pending, '이 말풍선으로 새로 읽기', function () { actions.chooseBubble('replace'); });
+      button(pending, '그대로 두기', function () { actions.chooseBubble('drop'); });
+    }
     if (form.readError) note(body, 'mbx-resv-form-banner mbx-resv-error', form.readError, 'alert');
     if (form.readError && !form.hasRead) {
       field(body, 'rawText', '읽으려던 글', form, { type: 'textarea', height: 140 });
@@ -259,7 +266,7 @@
     const rawControl = field(raw, 'rawText', (form.source === 'inbox_paste' ? '붙여 넣은 글' : '폼 원문') +
       (locked ? '' : ' (고쳐 쓸 수 있음)'), form,
       { type: 'textarea', height: 110, error: errors.rawText, disabled: locked });
-    if (!existing?.pendingItems) hint(raw, '이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.');
+    if (!existing?.pendingItems) hint(raw, '고객이 폼을 여러 메시지로 나눠 보냈으면 이어지는 말풍선의 [예약 등록]을 누르고 [원문에 이어 붙여 다시 읽기]를 고릅니다. 이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.');
     if (existing) {
       const rawNotice = hint(raw, '기존 예약의 원문은 처음 저장한 내용이 유지됩니다.');
       function updateRawNotice() { rawNotice.hidden = form.rawText === existing.rawText; }
