@@ -1,6 +1,7 @@
 (function (root) {
   const sel = root.sel;
   const util = root.util;
+  const views = root.sidebarViews;
   const CSS = [
     '.mbx-resv-panel,.mbx-resv-edge{position:fixed;right:0;z-index:2147483645;background:#fff;',
     'color:#1c1e21;font:13px/1.5 system-ui,sans-serif;box-sizing:border-box;border:1px solid #e4e6eb;border-right:0}',
@@ -23,7 +24,7 @@
     '.mbx-resv-empty b,.mbx-resv-error b{display:block;color:#1c1e21;margin-bottom:4px}',
     '.mbx-resv-error{padding:10px;border-radius:8px;background:#fff1f0;color:#b3261e}',
     '.mbx-resv-count{border-radius:999px;padding:0 5px;background:#e7f3ff;color:#1877f2;font-size:11px}'
-  ].join('');
+  ].join('') + views.css;
 
   let state = root.createSidebarState(false);
   let session = 0;
@@ -153,32 +154,159 @@
     ui.title.textContent = view === 'detail' ? '예약 카드' : '예약';
     ui.back.hidden = view === 'list';
     ui.body.textContent = '';
-    if (!thread) {
-      ui.body.appendChild(element('div', 'mbx-resv-empty', '대화를 선택하면 예약이 보입니다'));
-    } else if (auth === null) {
-      ui.body.appendChild(element('div', 'mbx-resv-empty', '로그인 상태를 확인하는 중입니다…'));
-    } else if (auth !== 'in') {
-      const notice = element('div', 'mbx-resv-empty');
-      notice.appendChild(element('b', '', '로그인이 필요합니다'));
-      const prefix = auth === 'expired' ? '로그인이 만료됐습니다. ' : '';
-      notice.appendChild(element('div', '', prefix + '예약을 보거나 등록하려면 설정에서 회사 Google 계정으로 로그인하세요.'));
-      notice.appendChild(button('mbx-resv-primary', '설정 열기', function () {
-        util.send('OPEN_OPTIONS', { section: 'server' });
-      }));
-      ui.body.appendChild(notice);
-    } else if (list.status === 'error') {
-      const notice = element('div', 'mbx-resv-error');
-      notice.appendChild(element('b', '', '예약을 불러오지 못했습니다.'));
-      notice.appendChild(button('', '다시 시도', function () { lookup(context.assetId, context.threadId); }));
-      ui.body.appendChild(notice);
-    } else if (list.status === 'loading' && list.fetchedAt === null) {
-      ui.body.appendChild(element('div', 'mbx-resv-empty', '예약을 불러오는 중입니다…'));
-    } else if (list.fetchedAt !== null) {
-      ui.body.appendChild(element('div', '', '이 대화의 예약 ' + list.items.length + '건'));
-      if (list.items.length === 0) {
-        ui.body.appendChild(element('div', 'mbx-resv-empty', '등록된 예약이 없습니다'));
+    if (view === 'detail') {
+      const selected = list.items.find(function (item) { return item.id === thread.detailId; });
+      if (selected) {
+        ui.body.appendChild(element('b', '', selected.name || ''));
+        return;
       }
     }
+    views.renderList(ui.body, context, listActions(context));
+  }
+
+  function listActions(previous) {
+    function onCard(action) {
+      return function (id, value) {
+        const current = currentContext();
+        if (!isCurrentSession(previous) || current.thread !== previous.thread ||
+            !state.open || state.hiddenByDialog || current.thread.view !== 'list') return;
+        const reservation = current.thread.list.items.find(function (item) { return item.id === id; });
+        if (!reservation) return;
+        const card = current.thread.cardUi[id] ||= { confirmOpen: false, confirmedAtInput: '', busy: false };
+        if (!card.busy) action(reservation, card, value);
+      };
+    }
+
+    return {
+      openOptions: function () { util.send('OPEN_OPTIONS', { section: 'server' }); },
+      retry: function () { lookup(previous.assetId, previous.threadId); },
+      openCard: onCard(function (reservation) {
+        previous.thread.view = 'detail';
+        previous.thread.detailId = reservation.id;
+        render(true);
+      }),
+      changeStatus: onCard(function (reservation, card, to) {
+        if (reservation.status === to) return;
+        if (to === 'confirmed' && !canReuseConfirmedAt(reservation)) {
+          openDate(reservation, card, 'confirm');
+          render(true);
+        } else {
+          changeCard(previous, reservation, card, 'RESV_STATUS', { id: reservation.id, to });
+        }
+      }),
+      editDate: onCard(function (reservation, card) {
+        if (reservation.status !== 'confirmed') return;
+        openDate(reservation, card, 'change');
+        render(true);
+      }),
+      inputDate: onCard(function (reservation, card, value) {
+        if (card.confirmOpen) card.confirmedAtInput = value;
+      }),
+      closeDate: onCard(function (reservation, card) {
+        clearCardEdit(card);
+        card.error = '';
+        render(true);
+      }),
+      submitDate: onCard(function (reservation, card) {
+        if (!card.confirmOpen) return;
+        const value = card.confirmedAtInput;
+        const ms = root.kstWallToMs(value);
+        if (ms === null) {
+          card.error = value ? '올바른 확정 일시를 넣으세요.' : '확정 일시를 넣으세요.';
+          render(true);
+          return;
+        }
+        const payload = { id: reservation.id, confirmedAt: new Date(ms).toISOString() };
+        if (card.confirmOpen === 'change') {
+          changeCard(previous, reservation, card, 'RESV_SET_CONFIRMED_AT', payload);
+        } else {
+          changeCard(previous, reservation, card, 'RESV_STATUS', { ...payload, to: 'confirmed' });
+        }
+      })
+    };
+  }
+
+  function canReuseConfirmedAt(reservation) {
+    const day = root.kstDateOf(Date.parse(reservation.confirmedAt));
+    return !!day && day >= root.kstDateOf(Date.now());
+  }
+
+  function clearCardEdit(card) {
+    card.confirmOpen = false;
+    card.confirmedAtInput = '';
+    card.inputHint = '';
+  }
+
+  function openDate(reservation, card, mode) {
+    const preferred = reservation.preferred?.[0];
+    const instant = mode === 'change' ? reservation.confirmedAt : preferred?.at;
+    card.confirmOpen = mode;
+    card.confirmedAtInput = root.msToKstWall(Date.parse(instant));
+    card.inputHint = '';
+    if (mode === 'confirm') {
+      if (card.confirmedAtInput) card.inputHint = '희망 1순위로 채움';
+      else if (preferred?.date) card.inputHint = '희망 1순위 시각 확인 필요';
+      else if (reservation.confirmedAt) card.inputHint = '지난 일시라 새로 넣으세요';
+    }
+    card.error = '';
+    card.notice = '';
+  }
+
+  function cardResultNotice(reservation, result, type, payload, sentPastDate) {
+    const automatic = result.status === 'visited' && result.autoVisited && sentPastDate;
+    const autoNotice = '방문일이 이미 지난 날짜라 방문완료로 바로 바뀌었습니다.';
+    if (type === 'RESV_SET_CONFIRMED_AT') {
+      if (automatic) return autoNotice;
+      if (result.status !== 'confirmed') {
+        return '예약 상태가 바뀌었습니다. 새 일시를 확정하려면 [확정]을 누르세요.';
+      }
+      return '확정 일시를 ' + views.instantLabel(result.confirmedAt) + '(으)로 바꿨습니다.';
+    }
+    if (payload.to === 'confirmed') {
+      const expected = payload.confirmedAt || reservation.confirmedAt;
+      if (Date.parse(result.confirmedAt) !== Date.parse(expected)) {
+        return '이미 다른 일시로 확정됐습니다. [일시 변경]에서 바꿀 수 있습니다.';
+      }
+      if (automatic) return autoNotice;
+      if (result.status === 'confirmed') {
+        return result.amount === null ? '확정했습니다. 금액이 없어 “금액 미입력”으로 잡힙니다.'
+          : '확정했습니다. 이 금액이 예약 관리의 매출에 들어갑니다.';
+      }
+    }
+    return '상태를 ' + views.statuses[result.status] + '(으)로 바꿨습니다.';
+  }
+
+  async function changeCard(previous, reservation, card, type, payload) {
+    card.busy = true;
+    card.error = '';
+    card.notice = '';
+    render(true);
+    const sentDay = root.kstDateOf(Date.parse(payload.confirmedAt));
+    const sentPastDate = !!sentDay && sentDay < root.kstDateOf(Date.now());
+    const result = await util.send(type, payload).catch(function () { return null; });
+    card.busy = false;
+    if (!isCurrentSession(previous)) {
+      if (context.thread === previous.thread) render(true);
+      return;
+    }
+    if (result && result.ok && result.reservation?.id === reservation.id) {
+      clearCardEdit(card);
+      card.notice = cardResultNotice(reservation, result.reservation, type, payload, sentPastDate);
+      applyReservation(previous, result.reservation);
+      return;
+    }
+    if (result && (result.status === 401 || result.code === 'LOGIN_REQUIRED')) {
+      updateAuth('expired', false);
+      return;
+    }
+    const needsDate = result && ['CONFIRM_NEEDS_DATETIME', 'CONFIRM_NEEDS_NEW_DATETIME'].includes(result.code);
+    if (needsDate && !card.confirmOpen) {
+      openDate(reservation, card, type === 'RESV_SET_CONFIRMED_AT' ? 'change' : 'confirm');
+    }
+    card.error = result?.message || (needsDate ? '확정 일시를 넣으세요.'
+      : result?.status === 404 ? '예약을 찾지 못했습니다.'
+        : '예약을 변경하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+    if (context.thread === previous.thread) render(true);
   }
 
   function render(force) {
