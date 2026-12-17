@@ -39,6 +39,7 @@ export type AiConfig =
 
 const REGION_RE = /^[a-z]{2}-[a-z]+-\d$/;
 const POOL_SUFFIX_RE = /^[A-Za-z0-9]+$/;
+const JOB_SECRET_MIN = 32;
 // scheme, `/`, `:`, `@`, `?`, `#`, 공백이 없는 호스트 이름. 점이 하나 이상 있어야 한다.
 const HOSTNAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
@@ -99,6 +100,15 @@ export function loadDbConfig(env: Env = process.env): DbConfig {
     url: required(env, 'DATABASE_URL'),
     testUrl: env.DATABASE_URL_TEST?.trim() || null,
   };
+}
+
+/** 매일의 작업을 부르는 쪽과 나눠 가진 비밀값. 운영에서는 짧은 값을 받지 않는다. */
+export function loadJobSecret(env: Env = process.env): string {
+  const secret = required(env, 'JOB_SECRET');
+  if (isProduction(env) && secret.length < JOB_SECRET_MIN) {
+    throw new ConfigError(`JOB_SECRET: 운영에서는 ${JOB_SECRET_MIN}자 이상이어야 합니다.`);
+  }
+  return secret;
 }
 
 export function loadAiConfig(env: Env = process.env): AiConfig {

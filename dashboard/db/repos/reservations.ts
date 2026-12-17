@@ -1,6 +1,6 @@
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import { bookingDateOf } from '../../domain/booking';
-import type { AuditEntry, Changes } from '../../domain/reservation-status';
+import type { AuditEntry, Changes, StatusState } from '../../domain/reservation-status';
 import type { Reservation } from '../../domain/schemas/reservation';
 import type { Db } from '../client';
 import type { ReservationsTable } from '../types';
@@ -13,8 +13,8 @@ type ReservationRow = Selectable<ReservationsTable> & { creator_name: string | n
 type ReservationColumns = Updateable<ReservationsTable>;
 type RequiredInsertColumns = Pick<Insertable<ReservationsTable>, 'channel' | 'name' | 'items'>;
 
-interface Editor {
-  userId: string;
+export interface ChangedBy {
+  userId: string | null;
   at: Date;
 }
 
@@ -156,6 +156,28 @@ export async function lockReservation(trx: Db, id: string): Promise<Reservation 
   return row && toReservation(row);
 }
 
+export async function lockDueVisits(trx: Db, today: string, limit: number): Promise<(StatusState & { id: string })[]> {
+  const due = await trx
+    .selectFrom('reservations')
+    .select(['id', 'status', 'confirmed_at', 'visit_date', 'cancel_reason', 'auto_visited', 'ever_confirmed', 'ever_visited'])
+    .where('status', '=', 'confirmed')
+    .where('visit_date', '<', today)
+    .orderBy('id')
+    .limit(limit)
+    .forUpdate()
+    .execute();
+  return due.map((row) => ({
+    id: row.id,
+    status: row.status,
+    confirmedAt: row.confirmed_at?.toISOString() ?? null,
+    visitDate: row.visit_date,
+    cancelReason: row.cancel_reason,
+    autoVisited: row.auto_visited,
+    everConfirmed: row.ever_confirmed,
+    everVisited: row.ever_visited,
+  }));
+}
+
 export async function findByThread(db: Db, assetId: string, threadId: string): Promise<Reservation[]> {
   const rows = await reservationQuery(db)
     .where('r.asset_id', '=', assetId)
@@ -166,7 +188,7 @@ export async function findByThread(db: Db, assetId: string, threadId: string): P
   return rows.map(toReservation);
 }
 
-export async function updateReservation(trx: Db, id: string, patch: Partial<Reservation>, by: Editor): Promise<void> {
+export async function updateReservation(trx: Db, id: string, patch: Partial<Reservation>, by: ChangedBy): Promise<void> {
   await trx.updateTable('reservations')
     .set({ ...toColumns(patch), updated_at: by.at, updated_by: by.userId })
     .where('id', '=', id)
@@ -178,7 +200,7 @@ export async function deleteReservation(trx: Db, id: string): Promise<void> {
   await trx.deleteFrom('reservations').where('id', '=', id).execute();
 }
 
-export async function addAudit(trx: Db, id: string, entries: AuditEntry[], by: Editor): Promise<void> {
+export async function addAudit(trx: Db, id: string, entries: AuditEntry[], by: ChangedBy): Promise<void> {
   if (entries.length === 0) return;
   await trx.insertInto('reservation_audit')
     .values(entries.map((entry) => ({
