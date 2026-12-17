@@ -32,12 +32,15 @@ async function setup(path = 'all') {
   const host = doc.body.appendChild(doc.createElement('mbx-root')).attachShadow({ mode: 'open' });
   const requests = [];
   const saves = [];
+  const matches = [];
+  const prices = [];
   const messages = {};
   const toasts = [];
   global.MBX = {
     ...require('../lib/sidebarstate.js'),
     ...require('../lib/resvform.js'),
     ...require('../lib/kst.js'),
+    ...require('../lib/price-editor.js'),
     ...require('../content/selectors.js'),
     ...require('../content/inject.js'),
     util: {
@@ -49,6 +52,8 @@ async function setup(path = 'all') {
           case 'GET_UI_PREFS': return Promise.resolve({ ok: true, sidebarOpen: true });
           case 'GET_SERVER_STATUS': return Promise.resolve({ ok: true, auth: 'in' });
           case 'RESV_LIST': return Promise.resolve({ ok: true, reservations: [] });
+          case 'PRICE_LIST': return new Promise(resolve => { prices.push(resolve); });
+          case 'PRICE_MATCH': return new Promise(resolve => { matches.push({ payload, resolve }); });
           case 'RESV_PARSE': return new Promise(resolve => { requests.push({ payload, resolve }); });
           case 'RESV_CREATE':
           case 'RESV_SET_FIELDS':
@@ -61,7 +66,7 @@ async function setup(path = 'all') {
   };
   global.MBX.sel.blockedScreen = () => false;
   global.MBX.sel.dialogOpen = () => route.dialog;
-  for (const file of ['sidebar-views.js', 'sidebar-form.js', 'sidebar.js']) {
+  for (const file of ['sidebar-views.js', 'sidebar-items.js', 'sidebar-form.js', 'sidebar.js']) {
     const path = '../content/' + file;
     delete require.cache[require.resolve(path)];
     require(path);
@@ -97,7 +102,7 @@ async function setup(path = 'all') {
   }
 
   return {
-    sidebar, route, host, requests, saves, messages, toasts, findButton, press, field, write, paste,
+    sidebar, route, host, requests, saves, matches, prices, messages, toasts, findButton, press, field, write, paste,
     bubble: text => sidebar.registerBubble(sidebar.currentContext(), () => text),
     thread: () => sidebar.currentContext().thread,
     body: () => host.querySelector('.mbx-resv-body')
@@ -392,4 +397,131 @@ test('the bubble form sends only the supplied text and retains its source on rer
   assert.deepEqual(env.requests[1].payload, { text: '보충한 원문', source: 'inbox_bubble' });
   env.requests[1].resolve(parsed());
   await flush();
+});
+
+const MATCH_BUTTON = '희망 시술로 다시 찾기 (전체 교체)';
+
+function eventItem(overrides = {}) {
+  return {
+    name: '토닝', qty: 1, unitPrice: 81000, custom: false,
+    priceItemId: randomUUID(), eventMonth: '2026-12', ...overrides
+  };
+}
+
+test('registration edits a copy of the draft, rejects out-of-range values, and submits zero explicitly', async () => {
+  const env = await setup('instagram_direct');
+  const original = eventItem();
+  await draft(env, [original]);
+  env.prices[0]({ ok: false });
+  await completeRequests();
+  assert.match(env.body().textContent, /가격표를 받지 못했습니다/);
+  env.write('itemUnit0', '40000');
+  env.write('itemQty0', '2');
+  assert.match(env.body().textContent, /80,000원/);
+  env.write('itemQty0', '1000');
+  env.press('저장');
+  assert.equal(env.saves.length, 0);
+  assert.match(env.body().textContent, /1~999/);
+  env.host.querySelector('[aria-label="1번째 시술 빼기"]').click();
+  assert.match(env.body().textContent, /금액 미입력/);
+  env.press('직접 항목');
+  env.write('itemName0', '결제 없음');
+  env.press('저장');
+  assert.deepEqual(env.saves[0].payload.input.items, [{
+    name: '결제 없음', unitPrice: 0, qty: 1, eventMonth: null, priceItemId: null, custom: true
+  }]);
+  assert.equal(original.unitPrice, 81000);
+  assert.equal(original.qty, 1);
+});
+
+test('the price picker shows only the booking month and changing dates preserves a prior event price', async () => {
+  const env = await setup('instagram_direct');
+  await draft(env);
+  env.write('confirmedAtInput', '2026-12-02T11:00');
+  const rows = [
+    { id: randomUUID(), name: '토닝', price: 99000, eventMonth: null },
+    { id: randomUUID(), name: '토닝', price: 50000, eventMonth: '2026-12' },
+    { id: randomUUID(), name: '필링', price: 12000, eventMonth: '2027-01' }
+  ];
+  env.prices[0]({ ok: true, items: rows });
+  await completeRequests();
+  env.write('priceSearch', '필링');
+  env.press('넣기');
+  assert.match(env.body().textContent, /다른 달 이벤트 가격만/);
+  env.write('priceSearch', '없는 시술');
+  env.press('넣기');
+  assert.match(env.body().textContent, /가격표에 없는 시술/);
+  env.write('priceSearch', '토닝');
+  env.press('넣기');
+  env.write('confirmedAtInput', '2027-01-02T11:00');
+  assert.equal(env.thread().form.items[0].priceItemId, rows[1].id);
+  assert.equal(env.thread().form.items[0].unitPrice, 50000);
+  env.write('concerns', '필링도 관심 있음');
+  env.press(MATCH_BUTTON);
+  assert.deepEqual(env.matches[0].payload, { concerns: '필링도 관심 있음', bookingMonth: '2027-01' });
+  env.matches[0].resolve({ ok: true, items: [eventItem({ name: '필링', eventMonth: '2027-01' })] });
+  await completeRequests();
+  assert.deepEqual(env.thread().form.items.map(item => item.name), ['필링']);
+});
+
+test('match failures, changes during a match, navigation and logout discard stale drafts', async () => {
+  const env = await setup('instagram_direct');
+  const original = eventItem();
+  await draft(env, [original]);
+  env.press(MATCH_BUTTON);
+  env.matches[0].resolve({ ok: false });
+  await completeRequests();
+  assert.match(env.body().textContent, /희망 시술을 찾지 못했습니다/);
+  env.press(MATCH_BUTTON);
+  env.write('itemUnit0', '72000');
+  env.matches[1].resolve({ ok: true, items: [] });
+  await completeRequests();
+  assert.equal(env.thread().form.items[0].unitPrice, '72000');
+  env.press(MATCH_BUTTON);
+  env.route.thread = 'B';
+  env.sidebar.refreshContext();
+  env.route.thread = 'A';
+  env.sidebar.refreshContext();
+  env.matches[2].resolve({ ok: true, items: [] });
+  await completeRequests();
+  assert.equal(env.thread().form.items[0].unitPrice, '72000');
+  env.press(MATCH_BUTTON);
+  env.messages.RESV_AUTH_CHANGED({ auth: 'out', identityChanged: true });
+  env.matches[3].resolve({ ok: true, items: [original] });
+  await completeRequests();
+  assert.equal(env.thread().form, null);
+});
+
+test('reading again matches the confirmed month first and retains edited rows on failure', async () => {
+  const env = await setup('instagram_direct');
+  const original = eventItem();
+  await draft(env, [original]);
+  env.write('confirmedAtInput', '2027-01-02T11:00');
+  env.press('다시 읽기');
+  env.requests[1].resolve(parsed({
+    concerns: '필링', preferred: [{ date: '2026-12-15', at: null, raw: '' }]
+  }, { itemsDraft: [] }));
+  await completeRequests();
+  assert.deepEqual(env.matches[0].payload, { concerns: '필링', bookingMonth: '2027-01' });
+  env.matches[0].resolve({ ok: false });
+  await completeRequests();
+  assert.deepEqual(env.thread().form.items, [original]);
+  assert.match(env.body().textContent, /시술 목록을 유지했습니다/);
+});
+
+test('the existing UUID flow reapplies the edited price snapshot', async () => {
+  const env = await setup('instagram_direct');
+  const original = eventItem();
+  const saved = await draft(env, [original]);
+  env.press('저장');
+  env.saves[0].resolve({ ok: true, reservation: saved, existing: true });
+  await completeRequests();
+  env.write('itemUnit0', '50000');
+  env.write('itemQty0', '2');
+  env.press('이번 내용으로 고치기');
+  env.saves[1].resolve({ ok: true, reservation: saved });
+  await completeRequests();
+  assert.deepEqual(env.saves[2].payload, {
+    id: saved.id, items: [{ ...original, unitPrice: 50000, qty: 2 }]
+  });
 });

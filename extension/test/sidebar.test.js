@@ -29,7 +29,7 @@ function setup(options = {}) {
   const changes = [];
   let respondPrefs;
   let respondAuth;
-  global.MBX = Object.assign({}, require('../lib/sidebarstate.js'), require('../lib/resvform.js'), kst,
+  global.MBX = Object.assign({}, require('../lib/sidebarstate.js'), require('../lib/resvform.js'), require('../lib/price-editor.js'), kst,
     require('../content/selectors.js'), require('../content/inject.js'));
   global.MBX.sel.blockedScreen = () => route.blocked;
   global.MBX.sel.dialogOpen = () => route.dialog;
@@ -55,6 +55,8 @@ function setup(options = {}) {
   };
   delete require.cache[require.resolve('../content/sidebar-views.js')];
   require('../content/sidebar-views.js');
+  delete require.cache[require.resolve('../content/sidebar-items.js')];
+  require('../content/sidebar-items.js');
   delete require.cache[require.resolve('../content/sidebar-form.js')];
   require('../content/sidebar-form.js');
   delete require.cache[require.resolve('../content/sidebar.js')];

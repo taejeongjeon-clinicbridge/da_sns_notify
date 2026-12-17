@@ -121,7 +121,6 @@
     form.flags = result.flags;
     form.formLike = result.formLike;
     form.freeText = result.freeText;
-    form.items = result.itemsDraft;
     form.hasRead = true;
   }
 
@@ -232,7 +231,13 @@
     input('consultRequired', '상담 필요', { choices: answers });
     input('interpreterRequired', '통역 필요', { choices: answers });
     input('raw', '유입 경로 원문', { full: true, model: fields.referral, id: 'referralRaw' });
-    input('concerns', '피부 고민·관심 시술 (원문 그대로)', { type: 'textarea', full: true });
+    const concerns = input('concerns', '피부 고민·관심 시술 (원문 그대로)', { type: 'textarea', full: true });
+    concerns.addEventListener('input', actions.priceInputChanged);
+    let updateMonth;
+    function dateChanged() {
+      actions.priceInputChanged();
+      updateMonth();
+    }
     fields.preferred.forEach(function (preferred, index) {
       const key = 'preferred' + (index + 1);
       const group = element('div', 'full');
@@ -240,27 +245,22 @@
       group.appendChild(title);
       const pair = element('div', 'mbx-resv-form-pair');
       group.appendChild(pair);
-      field(pair, 'date', '날짜', preferred, { type: 'date', id: key + 'Date', disabled: locked });
+      const date = field(pair, 'date', '날짜', preferred, { type: 'date', id: key + 'Date', disabled: locked });
+      if (index === 0) date.addEventListener('input', dateChanged);
       field(pair, 'time', '시각', preferred, { type: 'time', id: key + 'Time', disabled: locked });
       field(group, 'raw', '희망 일시 원문', preferred,
         { id: key + 'Raw', flag: form.flags[key], error: errors[key], disabled: locked });
       grid.appendChild(group);
     });
-    input('confirmedAtInput', '확정 일시 (비워 둘 수 있음)',
+    const confirmed = input('confirmedAtInput', '확정 일시 (비워 둘 수 있음)',
       { type: 'datetime-local', full: true, model: form, messageKey: 'confirmedAt' });
+    confirmed.addEventListener('input', dateChanged);
     input('memo', '메모', { type: 'textarea', full: true, model: form });
     body.appendChild(grid);
 
-    const items = element('div', 'mbx-resv-form-section');
-    items.appendChild(element('h3', '', '시술·매출'));
-    if (form.items.length) {
-      hint(items, '희망 시술에서 가격표로 찾은 초안');
-      for (const item of form.items) items.appendChild(element('div', '', item.name));
-    } else {
-      hint(items, '고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.');
-    }
-    if (errors.items) note(items, 'mbx-resv-form-warning', errors.items);
-    body.appendChild(items);
+    updateMonth = root.sidebarItems.render(body, form, actions.items, {
+      month: () => root.priceEditor.formMonth(form), locked, error: errors.items
+    });
 
     const raw = element('div', 'mbx-resv-form-section');
     const rawControl = field(raw, 'rawText', (form.source === 'inbox_paste' ? '붙여 넣은 글' : '폼 원문') +

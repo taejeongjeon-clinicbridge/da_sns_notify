@@ -3,6 +3,8 @@
   const util = root.util;
   const views = root.sidebarViews;
   const forms = root.sidebarForm;
+  const price = root.priceEditor;
+  const itemViews = root.sidebarItems;
   const CSS = [
     '.mbx-resv-panel,.mbx-resv-edge{position:fixed;right:0;z-index:2147483645;background:#fff;',
     'color:#1c1e21;font:13px/1.5 system-ui,sans-serif;box-sizing:border-box;border:1px solid #e4e6eb;border-right:0}',
@@ -25,7 +27,7 @@
     '.mbx-resv-empty b,.mbx-resv-error b{display:block;color:#1c1e21;margin-bottom:4px}',
     '.mbx-resv-error{padding:10px;border-radius:8px;background:#fff1f0;color:#b3261e}',
     '.mbx-resv-count{border-radius:999px;padding:0 5px;background:#e7f3ff;color:#1877f2;font-size:11px}'
-  ].join('') + views.css + forms.css;
+  ].join('') + views.css + forms.css + itemViews.css;
 
   let state = root.createSidebarState(false);
   let session = 0;
@@ -36,6 +38,7 @@
   let userChoseOpen = false;
   let context = { available: false, thread: null };
   let requestNumber = 0;
+  let navigation = 0;
   let activeLookup = null;
   let ui = null;
   let rendered = null;
@@ -166,7 +169,11 @@
     }
     if (view === 'form' && thread.form) {
       ui.footer.hidden = false;
-      forms.renderForm(ui.body, ui.footer, context, formActions(context));
+      const form = thread.form;
+      form.priceEditor ||= price.createEditor();
+      const actions = formActions(context);
+      if (form.hasRead && !form.reading && !form.busy) actions.items.load();
+      forms.renderForm(ui.body, ui.footer, context, actions);
       return;
     }
     if (view === 'detail') {
@@ -251,7 +258,11 @@
     function canUse() {
       return canUseDraft(previous, view) && thread.paste === paste && thread.form === form;
     }
+    const canEdit = () => canUse() && !form.busy && !form.existing?.pendingItems;
     return {
+      items: form && editorActions(previous, form, 'form', canEdit, () => price.formMonth(form),
+        () => form.fields.concerns),
+      priceInputChanged: function () { form.priceEditor.revision++; },
       cancel: function () {
         if (!canUse() || (view === 'form' && form.busy && !form.reading)) return;
         if (view === 'paste') thread.paste = null;
@@ -292,6 +303,84 @@
     };
   }
 
+  function loginRequired(result) {
+    return result?.status === 401 || result?.code === 'LOGIN_REQUIRED';
+  }
+
+  function editorActions(previous, model, view, canEdit, month, concerns) {
+    const editor = model.priceEditor;
+    function active() {
+      return previous.navigation === context.navigation && isCurrentSession(previous) &&
+        previous.thread === context.thread && previous.thread.view === view &&
+        previous.thread[view] === model;
+    }
+
+    async function load(retry) {
+      if (editor.loading || (!retry && (editor.prices || editor.listError))) return;
+      const request = {};
+      editor.loading = request;
+      if (retry) {
+        editor.listError = '';
+        render(true);
+      }
+      const result = await util.send('PRICE_LIST', {}).catch(() => null);
+      refreshContext();
+      if (editor.loading !== request) return;
+      editor.loading = null;
+      if (!active()) {
+        if (context.thread === previous.thread && previous.thread[view] === model) render(true);
+        return;
+      }
+      if (loginRequired(result)) {
+        updateAuth('expired', false);
+        return;
+      }
+      if (result?.ok && Array.isArray(result.items)) editor.prices = result.items;
+      else editor.listError = '가격표를 받지 못했습니다. 시술·금액은 직접 입력할 수 있습니다.';
+      render(true);
+    }
+
+    return {
+      active: canEdit,
+      load,
+      reload: function () { if (canEdit()) load(true); },
+      match: async function () {
+        if (!canEdit() || editor.matching) return;
+        const bookingMonth = month();
+        const text = concerns();
+        if (text.length > 20_000) {
+          editor.matchError = '관심 시술은 20,000자까지 찾을 수 있습니다.';
+          render(true);
+          return;
+        }
+        const request = { revision: editor.revision };
+        editor.matching = request;
+        editor.matchError = '';
+        render(true);
+        const result = await util.send('PRICE_MATCH', { concerns: text, bookingMonth }).catch(() => null);
+        refreshContext();
+        if (editor.matching !== request) return;
+        editor.matching = null;
+        if (!active()) {
+          if (context.thread === previous.thread && previous.thread[view] === model) render(true);
+          return;
+        }
+        if (loginRequired(result)) {
+          updateAuth('expired', false);
+          return;
+        }
+        if (model.busy || bookingMonth !== month() || text !== concerns() || request.revision !== editor.revision) {
+          editor.matchError = '입력 내용이 바뀌었습니다. 필요하면 희망 시술로 다시 찾으세요.';
+        } else if (!result?.ok || !Array.isArray(result.items)) {
+          editor.matchError = '희망 시술을 찾지 못했습니다. 잠시 뒤 다시 찾으세요.';
+        } else {
+          model.items = price.copyItems(result.items);
+        }
+        render(true);
+      }
+    };
+  }
+
   async function startRead(thread, form, text, kind) {
     const previous = currentContext();
     if (auth !== 'in' || !previous.available || !state.open || state.hiddenByDialog ||
@@ -306,6 +395,7 @@
     }
     form.error = null;
     const reading = { kind: kind || (form.source === 'inbox_bubble' && !form.hasRead && !form.readAttempted ? 'bubble' : 'raw') };
+    if (form.priceEditor) form.priceEditor.revision++;
     form.readAttempted = true;
     form.reading = reading;
     form.busy = true;
@@ -313,12 +403,34 @@
 
     const result = await util.send('RESV_PARSE', { text, source: form.source });
     refreshContext();
-    if (!isCurrentSession(previous) || thread.form !== form || form.reading !== reading) return;
-    form.reading = null;
-    form.busy = false;
+    const readingActive = () => isCurrentSession(previous) && thread.form === form && form.reading === reading;
+    if (!readingActive()) return;
     if (result?.ok && result.fields) {
+      const parsedMonth = result.fields.preferred?.[0]?.date?.slice(0, 7) || price.todayMonth();
+      const confirmedMonth = price.confirmedMonth(form);
+      let draft = result.itemsDraft;
+      form.priceEditor ||= price.createEditor();
+      form.priceEditor.matchError = '';
+      if (previous.navigation === context.navigation && confirmedMonth && confirmedMonth !== parsedMonth) {
+        const rematched = await util.send('PRICE_MATCH', {
+          concerns: result.fields.concerns,
+          bookingMonth: confirmedMonth
+        }).catch(() => null);
+        refreshContext();
+        if (!readingActive()) return;
+        if (previous.navigation === context.navigation && loginRequired(rematched)) {
+          updateAuth('expired', false);
+          return;
+        }
+        draft = rematched?.ok ? rematched.items : null;
+      }
+      if (previous.navigation === context.navigation && Array.isArray(draft)) {
+        form.items = price.copyItems(draft);
+      } else {
+        form.priceEditor.matchError = '시술 목록을 유지했습니다. 필요하면 희망 시술로 다시 찾으세요.';
+      }
       forms.applyRead(form, result);
-    } else if (result?.status === 401 || result?.code === 'LOGIN_REQUIRED') {
+    } else if (loginRequired(result)) {
       updateAuth('expired', false);
       return;
     } else if (result?.status === 429) {
@@ -328,6 +440,8 @@
     } else {
       form.readError = '서버에 연결하지 못했습니다. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다. 잠시 뒤 [다시 읽기]를 누르세요.';
     }
+    form.reading = null;
+    form.busy = false;
     if (context.thread === thread) render(true);
   }
 
@@ -345,8 +459,15 @@
     let input;
     let patch;
     if (!existing?.pendingItems) {
+      const prepared = price.prepareItems(form.items);
+      if (prepared.error) {
+        form.error = { message: prepared.error, fields: { items: prepared.error } };
+        render(true);
+        return;
+      }
+      const draft = { ...form, items: prepared.items };
       // 재반영에는 원문이 포함되지 않으며, 시술은 생성과 동일한 형식으로 준비한다.
-      const result = root.toCreateInput(existing ? { ...form, rawText: '' } : form, previous);
+      const result = root.toCreateInput(existing ? { ...draft, rawText: '' } : draft, previous);
       if (!result.ok) {
         form.error = result.error;
         render(true);
@@ -371,7 +492,11 @@
       const result = await util.send(type, payload).catch(function () { return null; });
       refreshContext();
       if (!active()) return;
-      if (result?.status === 401 || result?.code === 'LOGIN_REQUIRED') {
+      if (previous.navigation !== context.navigation || thread.view !== 'form') {
+        settle();
+        return;
+      }
+      if (loginRequired(result)) {
         updateAuth('expired', false);
         return;
       }
@@ -684,6 +809,7 @@
           thread.form.saving = null;
           thread.form.busy = false;
         }
+        if (thread.form?.priceEditor) thread.form.priceEditor.matching = thread.form.priceEditor.loading = null;
       }
     }
     session++;
@@ -744,9 +870,12 @@
     const changed = context.assetId !== assetId || context.threadId !== threadId || context.available !== available;
     const displayChanged = changed || context.blocked !== blocked || state.hiddenByDialog !== dialog;
     const thread = changed ? root.getThread(state, assetId, threadId) : context.thread;
-    if (changed) invalidateLookup();
+    if (changed) {
+      navigation++;
+      invalidateLookup();
+    }
     state.hiddenByDialog = dialog;
-    context = { channel, assetId, threadId, thread, auth, available, blocked, session };
+    context = { channel, assetId, threadId, thread, auth, available, blocked, session, navigation };
     if ((changed || reopened === true) && canLookup(assetId, threadId)) lookup(assetId, threadId);
     else if (displayChanged) render(false);
     return context;
