@@ -618,7 +618,8 @@
       const result = await util.send(type, payload).catch(function () { return null; });
       refreshContext();
       if (!active()) return;
-      if (previous.navigation !== context.navigation || thread.view !== 'form') {
+      // 대화를 옮겨도 같은 세션의 원래 예약에서 시작한 저장은 끝까지 처리한다.
+      if (thread.view !== 'form') {
         settle();
         return;
       }

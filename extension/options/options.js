@@ -292,7 +292,7 @@
     const out = $('deepl-check-result');
     if (!out.dataset.fresh) {
       if (!d.hasKey) setMsg(out, '');
-      else if (!d.checkedAt) setMsg(out, '키를 저장한 뒤 아직 확인하지 않았습니다');
+      else if (!d.checkedAt) setMsg(out, d.serverKey ? '서버 키를 사용합니다. 키 확인을 눌러 사용량을 확인하세요.' : '키를 저장한 뒤 아직 확인하지 않았습니다');
       else if (d.ok) setMsg(out, H.fmtTime(d.checkedAt, now) + ' 확인', 'ok');
       else setMsg(out, '마지막 결과: 확인 실패' + (d.code ? ' (' + d.code + ')' : ''), 'error');
     }

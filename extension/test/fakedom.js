@@ -33,7 +33,7 @@ function matchesSimple(el, part) {
 }
 
 function matches(el, selector) {
-  const parts = selector.trim().split(/\s+/);
+  const parts = selector.trim().match(/(?:[^"\s]|"[^"]*")+/g);
   if (!matchesSimple(el, parts[parts.length - 1])) return false;
   let i = parts.length - 2;
   let a = el.parentNode;

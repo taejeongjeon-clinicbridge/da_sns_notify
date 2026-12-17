@@ -1,5 +1,5 @@
 import { AiError, type FormParser } from './form-parser';
-import { buildParseRequest, type ParseRequest } from './prompt';
+import { buildParseRequest, PARSE_TOOL_NAME, type ParseRequest } from './prompt';
 
 export interface AiMessage {
   stop_reason: string | null;
@@ -23,7 +23,7 @@ export function createAnthropicParser({
     const message = await send(buildParseRequest(modelName, text), { signal });
     if (message.stop_reason === 'max_tokens') throw new AiError('AI_BAD_OUTPUT');
     const tool = message.content.find((block) => block.type === 'tool_use');
-    if (!tool) throw new AiError('AI_BAD_OUTPUT');
+    if (!tool || tool.name !== PARSE_TOOL_NAME || !tool.input) throw new AiError('AI_BAD_OUTPUT');
     return tool.input;
   }
 

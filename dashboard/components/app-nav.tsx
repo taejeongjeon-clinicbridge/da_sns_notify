@@ -7,13 +7,14 @@ const MENU = [
   { href: '/analytics', label: '분석' },
   { href: '/reservations', label: '예약 관리' },
   { href: '/prices', label: '가격표' },
+  { href: '/translate', label: '번역' },
 ];
 
 export function AppNav() {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="주 메뉴" className="-ml-3 flex items-center gap-1">
+    <nav aria-label="주 메뉴" className="-ml-3 flex flex-wrap items-center gap-1">
       {MENU.map(({ href, label }) => {
         const current = pathname === href || pathname?.startsWith(`${href}/`);
         return (

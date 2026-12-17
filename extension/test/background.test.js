@@ -317,3 +317,20 @@ test('12-4: a queued alert is sent with the badge counts as they are at send tim
   assert.match(sent.text, /^\[Instagram\] 새 메시지 · 미확인 대화 3개/);
   assert.match(sent.text, /미확인 현황: Instagram 3 · WhatsApp -/);
 });
+
+test('서버 로그인 후 개인 키 없이 번역과 사용량을 요청한다', async () => {
+  const auth = { state: 'in', idToken: 'test', refreshToken: 'refresh', expiresAt: Date.now() + 3600000 };
+  const env = makeEnv({ auth }, { routes: {
+    'https://inbound.invalid/api/translate': (_, init) => {
+      assert.equal(init.headers.Authorization, 'Bearer test');
+      if (init.method === 'GET') return { status: 200, json: { ok: true, used: 12, limit: 500000 } };
+      assert.deepEqual(JSON.parse(init.body), { text: 'hi', targetLang: 'KO', purpose: 'bubble' });
+      return { status: 200, json: { ok: true, text: '안녕', detectedLang: 'EN' } };
+    }
+  } });
+  await env.settle();
+  const reply = await env.send({ type: 'TRANSLATE', text: 'hi', targetLang: 'KO', purpose: 'bubble' }, env.tabSender(1));
+  assert.equal(reply.text, '안녕');
+  const usage = await env.send({ type: 'CHECK_DEEPL_KEY' }, require('./swenv.js').OPTIONS_SENDER);
+  assert.equal(usage.used, 12);
+});

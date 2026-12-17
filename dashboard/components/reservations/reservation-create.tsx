@@ -154,7 +154,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            고객의 예약폼 글을 붙여 넣고 읽기를 누르세요. 희망 시술은 가격표에서 찾아 금액을 채웁니다.
+            읽기를 누르면 운영 서버에서 예약폼 원문을 Anthropic에 보냅니다. 불필요한 개인정보는 먼저 지워 주세요.
           </p>
         )}
         <ReservationField label={parsed ? '폼 원문 (고쳐 쓸 수 있음)' : '예약폼 원문'} error={errors.text ?? errors.rawText}>

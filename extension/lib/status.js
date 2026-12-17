@@ -52,7 +52,7 @@
   function translateStatus(st) {
     const d = st.deepl || {};
     if (!d.hasKey) return r('gray', '설정 필요', 'translate');
-    if (!allowed(st, d.free ? ORIGIN.deeplFree : ORIGIN.deepl)) return r('red', '권한 필요', 'start');
+    if (!d.serverKey && !allowed(st, d.free ? ORIGIN.deeplFree : ORIGIN.deepl)) return r('red', '권한 필요', 'start');
     if (!d.ok && (d.code === 'BAD_KEY' || d.code === 'QUOTA')) return r('red', '확인 필요', 'translate');
     if (!d.checkedAt) return r('yellow', '키 확인 필요', 'translate');
     if (d.limit > 0 && d.used / d.limit >= 0.9) return r('yellow', '사용량 주의', 'translate');

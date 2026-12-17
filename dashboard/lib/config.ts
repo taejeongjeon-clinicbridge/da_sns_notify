@@ -238,3 +238,7 @@ function parseUrl(value: string, key: string): URL {
     throw new ConfigError(`${key}: 올바른 URL 이 아닙니다.`);
   }
 }
+
+export function deepLFreeKey(env: Env = process.env): string {
+  return required(env, 'DEEPL_API_KEY_FREE');
+}

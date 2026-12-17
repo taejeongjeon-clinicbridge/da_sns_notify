@@ -299,7 +299,10 @@ test('options page: expired notice, login row, first visibility and styles', () 
 
 test('options page: the inbound card draws every row of the model and shows the notice only while the server is down', async () => {
   const ids = all(html, /id="(ib-[^"]*)"/g);
-  assert.deepEqual(ids, Object.keys(H.inboundCardModel({ server: null }, 0).rows).map((k) => 'ib-' + k));
+  assert.deepEqual(ids, [
+    ...Object.keys(H.inboundCardModel({ server: null }, 0).rows).map((k) => 'ib-' + k),
+    'ib-price-label', 'ib-price', 'ib-price-status', 'ib-price-result'
+  ]);
   assert.deepEqual(
     [...cardOf('h-inbound').matchAll(/<dt>([^<]*)<\/dt><dd id="([^"]*)">-<\/dd>/g)].map((m) => m[1] + ' ' + m[2]),
     ['서버 연결 ib-conn', '보내지 못한 인입 ib-queue', '오늘 보낸 인입 ib-sent', '이 브라우저의 역할 ib-role', '감지 신호 ib-beat']
@@ -356,16 +359,14 @@ test('options page: the inbound cards follow the login card and the current stat
   ['.alert.w {', '.kv dd small {'].forEach((rule) => assert.ok(css.includes(rule), rule));
 });
 
-test('options page: the sends card lists the three things that leave and no options file spells the server address', () => {
+test('options page: the sends card describes translation and form processing without disclosing the server address', () => {
   const card = cardOf('h-sends');
-  assert.deepEqual(all(card, /<li>(.*?)<\/li>/g), [
-    '<b>인입</b>: 계정, 채널, 목록에 보이는 이름(전화번호면 가리지 않은 번호), 감지 시각, 건수',
-    '<b>감지 신호</b>: 계정, 시각, 열려 있는 채널',
-    '<b>예약</b>: 상담사가 [예약 등록]을 누른 말풍선의 글, 사이드바에 붙여 넣고 [AI로 읽기]를 누른 글, 사이드바에 직접 넣은 내용(상태, 확정 일시, 시술·금액 포함), 대화 번호, 계정, 채널',
-  ]);
-  assert.ok(card.includes('회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다.'));
-  assert.ok(card.includes('아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>'));
-  assert.ok(card.includes('미리보기 문구와 누르지 않은 말풍선의 글은 보내지 않습니다.'));
+  assert.deepEqual(all(card, /<li><b>(.*?)<\/b>/g), ['인입', '감지 신호', '번역', '예약']);
+  for (const phrase of ['계정, 채널', '감지 시각', '열려 있는 채널', '번역할 문장과 대상 언어', 'DeepL',
+    '대화 번호', '[예약 등록]', '[AI로 읽기]', '[다시 읽기]', '시술·금액', 'Anthropic',
+    '회사 서버(<span id="sends-host">-</span>)', '누가 보냈는지도 서버에 남습니다.']) {
+    assert.ok(card.includes(phrase), phrase);
+  }
   ['options.html', 'options.js', 'helpers.js'].forEach((name) => assert.ok(!read(name).includes('inbound.invalid'), name));
 });
 

@@ -67,7 +67,7 @@
               </li>
               <li class="step" id="step-webhook"><span class="mark"></span><div><b>Slack Webhook 주소 입력</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="slack" data-focus="webhook">설정하기</button></div></li>
               <li class="step" id="step-account"><span class="mark"></span><div><b>알림 대상 계정 지정</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="slack" data-focus="account">설정하기</button></div></li>
-              <li class="step" id="step-deepl"><span class="mark"></span><div><b>DeepL 키 입력</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="translate" data-focus="deepl">설정하기</button></div></li>
+              <li class="step" id="step-deepl"><span class="mark"></span><div><b>DeepL 연결</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="translate" data-focus="deepl">설정하기</button></div></li>
               <li class="step" id="step-slackTest"><span class="mark"></span><div><b>Slack 테스트 메시지 보내기</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="slack" data-focus="test">설정하기</button></div></li>
               <li class="step" id="step-login"><span class="mark"></span><div><b>Google 로그인</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="server">로그인하기</button></div></li>
             </ol>
@@ -198,7 +198,7 @@
 
           <section class="card" id="card-deepl" aria-labelledby="h-deepl">
             <h2 id="h-deepl">DeepL 연결</h2>
-            <p class="sub">말풍선 번역과 보낼 때 번역에 같은 키를 씁니다.</p>
+            <p class="sub">서버에 로그인하면 공용 DeepL Free 키로 번역합니다. 아래에 개인 키를 저장하면 그 키를 우선 사용합니다.</p>
             <div class="field">
               <label for="deepl-input" id="lbl-deepl">DeepL API 키</label>
               <div class="masked" id="deepl-masked" hidden>
@@ -388,13 +388,14 @@
 
           <section class="card" id="card-sends" aria-labelledby="h-sends">
             <h2 id="h-sends">서버로 보내는 것</h2>
-            <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>
+            <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 네 가지입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>
             <ul class="lim">
               <li><b>인입</b>: 계정, 채널, 목록에 보이는 이름(전화번호면 가리지 않은 번호), 감지 시각, 건수</li>
               <li><b>감지 신호</b>: 계정, 시각, 열려 있는 채널</li>
+              <li><b>번역</b> 공용 키를 쓰면 번역할 문장과 대상 언어를 회사 서버를 거쳐 DeepL로 보냅니다.</li>
               <li><b>예약</b> 사이드바가 열려 있으면 현재 대화의 예약을 조회하기 위해 계정과 대화 번호를 보냅니다. 읽기를 시작하면 상담사가 [예약 등록]을 누른 말풍선의 글, 붙여 넣고 [AI로 읽기]를 누른 글, 원문을 고친 뒤 [다시 읽기]를 누른 글을 보냅니다. 예약을 저장하거나 바꿀 때는 사이드바에서 입력한 내용(상태, 확정 일시, 시술·금액 포함)과 대화 번호, 계정, 채널을 보냅니다.</li>
             </ul>
-            <p class="sub last">미리보기 문구와 누르지 않은 말풍선의 글은 보내지 않습니다.</p>
+            <p class="sub last">AI로 읽을 예약폼 원문은 Anthropic으로 보냅니다. 번역이나 예약폼 읽기에 불필요한 개인정보를 보내지 마세요.</p>
           </section>
         </section>
 

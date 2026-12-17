@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadAiConfig } from '../config';
 import { fakeFormParser } from './fake';
-import { AiError } from './form-parser';
 import { formParser } from './index';
 
 const anthropic = {
@@ -39,10 +38,9 @@ describe('폼 읽기 설정과 파서 선택', () => {
     expect(() => loadAiConfig({ ...anthropic, ANTHROPIC_API_KEY: undefined })).toThrow('ANTHROPIC_API_KEY: 값이 필요합니다.');
   });
 
-  it('3. 가짜 파서를 고르고 설정이 없거나 실제 연동 전이면 오류를 돌려준다', () => {
+  it('3. 가짜 파서를 고르고 실제 설정이 있으면 Anthropic을 연결한다', () => {
     expect(formParser({ AI_PROVIDER: 'fake' })).toBe(fakeFormParser);
     expect(() => formParser({})).toThrow(ConfigError);
-    expect(() => formParser(anthropic)).toThrow(AiError);
-    expect(() => formParser(anthropic)).toThrow('AI_NOT_CONFIGURED');
+    expect(formParser(anthropic).parse).toBeTypeOf('function');
   });
 });

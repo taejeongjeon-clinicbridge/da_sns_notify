@@ -26,6 +26,7 @@
     inboundHeartbeat: '/api/inbound/heartbeat',
     reservations: '/api/reservations',
     reservationsByThread: '/api/reservations/by-thread',
+    translate: '/api/translate',
     reservationParse: '/api/reservations/parse',
     priceItems: '/api/price-items',
     priceMatch: '/api/price-items/match',

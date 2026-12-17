@@ -31,7 +31,7 @@
       }
     }
     mutate();
-    if (atBottom) { region.scrollTop = reverse ? 0 : region.scrollHeight; return; }
+    if (atBottom) { region.scrollTop = reverse ? 0 : Math.max(0, region.scrollHeight - region.clientHeight); return; }
     if (anchor && anchor.isConnected) {
       const d = anchor.getBoundingClientRect().top - before;
       if (Math.abs(d) >= 1) region.scrollTop = (region.scrollTop || 0) + d;

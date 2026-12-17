@@ -156,6 +156,32 @@ async function getDeeplKey() {
 
 function fail(e) { return { ok: false, code: e.code, message: e.message }; }
 
+async function serverDeepL(body) {
+  if (!MBX.sw?.server) return fail(MBX.NO_KEY);
+  const result = await MBX.sw.server.request({
+    path: MBX.SERVER_PATHS.translate, method: body ? 'POST' : 'GET', body
+  });
+  if (!result.ok) {
+    if (result.code === 'LOGIN_REQUIRED') return fail(MBX.NO_KEY);
+    return fail(MBX.mapDeeplError(0));
+  }
+  const data = result.json;
+  if (!data?.ok) {
+    const error = MBX.mapDeeplError(data?.code === 'QUOTA' ? 456 : data?.code === 'BAD_KEY' ? 403 : 0);
+    await recordDeepl({ ok: false, code: error.code });
+    return fail(error);
+  }
+  if (body && typeof data.text === 'string') {
+    await recordDeepl({ ok: true, code: '' });
+    return { ok: true, text: data.text, detectedLang: data.detectedLang };
+  }
+  if (!body && Number.isFinite(data.used) && Number.isFinite(data.limit)) {
+    await recordDeepl({ checkedAt: Date.now(), ok: true, code: '', used: data.used, limit: data.limit });
+    return { ok: true, used: data.used, limit: data.limit };
+  }
+  return fail(MBX.mapDeeplError(0));
+}
+
 handlers.TRANSLATE = async function (msg) {
   const text = msg.text;
   if (typeof text !== 'string' || typeof msg.targetLang !== 'string' || (msg.purpose !== 'bubble' && msg.purpose !== 'send')) {
@@ -163,7 +189,7 @@ handlers.TRANSLATE = async function (msg) {
   }
   if (text.length > MBX.TRANSLATE_MAX_CHARS) return fail(MBX.TOO_LONG);
   const key = await getDeeplKey();
-  if (!key) return fail(MBX.NO_KEY);
+  if (!key) return serverDeepL({ text, targetLang: msg.targetLang, purpose: msg.purpose });
   const r = await deeplFetch(MBX.buildTranslateRequest({ text: text, targetLang: msg.targetLang, purpose: msg.purpose }, key));
   if (!r.ok) {
     if (r.error.code === 'BAD_KEY' || r.error.code === 'QUOTA') await recordDeepl({ ok: false, code: r.error.code });
@@ -177,7 +203,7 @@ handlers.TRANSLATE = async function (msg) {
 
 handlers.CHECK_DEEPL_KEY = async function () {
   const key = await getDeeplKey();
-  if (!key) return fail(MBX.NO_KEY);
+  if (!key) return serverDeepL();
   const r = await deeplFetch(MBX.buildUsageRequest(key));
   const now = Date.now();
   if (!r.ok) {
@@ -629,12 +655,13 @@ handlers.SET_ASSET_FROM_OPEN_TAB = async function (msg) {
 
 // 설정 화면 상태 표시(UI 수정 기획서 6-3, 7-2). DeepL·Slack 으로 요청을 보내지 않는다. 비밀값은 넣지 않는다.
 handlers.GET_STATUS = async function () {
-  const st = await loadState(['watcherState', 'lastSend', 'slackQueue', 'lastError', 'settings', 'statusInfo']);
+  const st = await loadState(['watcherState', 'lastSend', 'slackQueue', 'lastError', 'settings', 'statusInfo', 'auth']);
   const ws = st.watcherState || {};
   const full = Object.assign({}, MBX.DEFAULT_SETTINGS, st.settings);
   const queue = Array.isArray(st.slackQueue) ? st.slackQueue : [];
   const si = Object.assign(defaultStatusInfo(), st.statusInfo);
   const key = typeof full.deeplApiKey === 'string' ? full.deeplApiKey.trim() : '';
+  const serverKey = !key && MBX.authStatus?.(st.auth, Date.now()) === 'in';
   const fails = Array.isArray(ws.failAlerts) ? ws.failAlerts : [];
   const permissions = {};
   const allowed = await Promise.all(MBX.HOST_ORIGINS.map(hasAccess));
@@ -647,7 +674,7 @@ handlers.GET_STATUS = async function () {
     assetId: targetOf(full),
     ownerTabId: typeof ws.ownerTabId === 'number' ? ws.ownerTabId : null,
     permissions: permissions,
-    deepl: Object.assign(defaultDeeplStatus(), si.deepl, { hasKey: !!key, free: /:fx$/.test(key) }),
+    deepl: Object.assign(defaultDeeplStatus(), si.deepl, { hasKey: !!key || serverKey, serverKey, free: serverKey || /:fx$/.test(key) }),
     slackTestOkAt: typeof si.slackTestOkAt === 'number' ? si.slackTestOkAt : 0,
     webhookSet: typeof full.slackWebhookUrl === 'string' && full.slackWebhookUrl.trim() !== '',
     slackEnabled: full.slackEnabled !== false,
