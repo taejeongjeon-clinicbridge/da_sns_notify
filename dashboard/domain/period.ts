@@ -54,11 +54,11 @@ export function monthWeekOf(date: string): MonthWeek {
   return { year, month, week: Math.ceil(day / 7), start, end: addDays(start, 6) };
 }
 
-/** 최신 주부터 반환한다. 예약일 기준이면 예약이 잡힌 마지막 주까지 고를 수 있다. */
+/** 앞뒤 주를 최신순으로 반환한다. 날짜 제한을 주면 선택 가능한 마지막 주까지 반환한다. */
 export function monthWeeksAround(today: string, n: number, opts?: PeriodLimitOptions): MonthWeek[] {
   const currentStart = monthWeekOf(today).start;
   const earliest = addDays(currentStart, -n * 7);
-  const latest = monthWeekOf(periodEndLimit(today, opts)).start;
+  const latest = opts ? monthWeekOf(periodEndLimit(today, opts)).start : addDays(currentStart, n * 7);
   const weeks: MonthWeek[] = [];
   for (let date = latest; date >= earliest; date = addDays(date, -7)) {
     weeks.push(monthWeekOf(date));

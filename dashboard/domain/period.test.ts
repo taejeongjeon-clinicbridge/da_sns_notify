@@ -50,8 +50,11 @@ describe('resolvePeriod', () => {
     const options = { allowFuture: true, maxBookingDate: '2027-02-15' };
     const week = '2027-02-15';
     expect(monthWeeksAround(today, 2, options)[0]?.start).toBe(week);
-    expect(monthWeeksAround(today, 2).map(({ start }) => start)).toEqual([
+    expect(monthWeeksAround(today, 2, { allowFuture: false }).map(({ start }) => start)).toEqual([
       '2026-12-14', '2026-12-07', '2026-11-30',
+    ]);
+    expect(monthWeeksAround(today, 1).map(({ start }) => start)).toEqual([
+      '2026-12-21', '2026-12-14', '2026-12-07',
     ]);
     expect(resolvePeriod('custom', today, {
       ...options, custom: { from: '2026-12-20', to: '2027-03-01' },
