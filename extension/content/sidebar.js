@@ -2,6 +2,7 @@
   const sel = root.sel;
   const util = root.util;
   const views = root.sidebarViews;
+  const forms = root.sidebarForm;
   const CSS = [
     '.mbx-resv-panel,.mbx-resv-edge{position:fixed;right:0;z-index:2147483645;background:#fff;',
     'color:#1c1e21;font:13px/1.5 system-ui,sans-serif;box-sizing:border-box;border:1px solid #e4e6eb;border-right:0}',
@@ -17,14 +18,14 @@
     'border-radius:6px;color:#65676b;padding:5px 8px;cursor:pointer;font:600 12.5px system-ui,sans-serif}',
     '.mbx-resv-collapse{display:inline-flex;align-items:center;gap:5px}',
     '.mbx-resv-body{flex:1;overflow-y:auto;padding:12px 14px;min-height:0;scrollbar-width:thin}',
-    '.mbx-resv-body button{font:600 12px system-ui,sans-serif;border:1px solid #e4e6eb;border-radius:6px;',
+    '.mbx-resv-body button,.mbx-resv-form-footer button{font:600 12px system-ui,sans-serif;border:1px solid #e4e6eb;border-radius:6px;',
     'background:#fff;color:#1c1e21;padding:6px 10px;margin-top:8px;cursor:pointer}',
-    '.mbx-resv-body .mbx-resv-primary{background:#1877f2;color:#fff;border-color:#1877f2}',
+    '.mbx-resv-panel .mbx-resv-primary{background:#1877f2;color:#fff;border-color:#1877f2}',
     '.mbx-resv-empty{padding:16px 10px;text-align:center;color:#65676b}',
     '.mbx-resv-empty b,.mbx-resv-error b{display:block;color:#1c1e21;margin-bottom:4px}',
     '.mbx-resv-error{padding:10px;border-radius:8px;background:#fff1f0;color:#b3261e}',
     '.mbx-resv-count{border-radius:999px;padding:0 5px;background:#e7f3ff;color:#1877f2;font-size:11px}'
-  ].join('') + views.css;
+  ].join('') + views.css + forms.css;
 
   let state = root.createSidebarState(false);
   let session = 0;
@@ -89,8 +90,10 @@
     head.appendChild(collapse);
 
     const body = element('div', 'mbx-resv-body');
+    const footer = element('div', 'mbx-resv-form-footer');
     panel.appendChild(head);
     panel.appendChild(body);
+    panel.appendChild(footer);
 
     const edge = button('mbx-resv-edge', '예약', function () { setOpen(true); });
     addPanelIcon(edge);
@@ -104,7 +107,7 @@
     host.appendChild(style);
     host.appendChild(panel);
     host.appendChild(edge);
-    ui = { style, panel, back, title, body, edge, count };
+    ui = { style, panel, back, title, body, footer, edge, count };
   }
 
   function backToList() {
@@ -151,9 +154,21 @@
     const thread = context.thread;
     const list = thread && thread.list;
     const view = auth === 'in' && thread ? thread.view : 'list';
-    ui.title.textContent = view === 'detail' ? '예약 카드' : '예약';
-    ui.back.hidden = view === 'list';
+    ui.title.textContent = { detail: '예약 카드', paste: '붙여 넣어 등록', form: '예약 등록' }[view] || '예약';
+    ui.back.hidden = view !== 'detail' && view !== 'paste';
     ui.body.textContent = '';
+    ui.footer.textContent = '';
+    ui.footer.hidden = true;
+    if (view === 'paste' && thread.paste) {
+      ui.footer.hidden = false;
+      forms.renderPaste(ui.body, ui.footer, context, formActions(context));
+      return;
+    }
+    if (view === 'form' && thread.form) {
+      ui.footer.hidden = false;
+      forms.renderForm(ui.body, ui.footer, context, formActions(context));
+      return;
+    }
     if (view === 'detail') {
       const selected = list.items.find(function (item) { return item.id === thread.detailId; });
       if (selected) {
@@ -162,6 +177,85 @@
       }
     }
     views.renderList(ui.body, context, listActions(context));
+  }
+
+  function canUseDraft(previous, view) {
+    const current = currentContext();
+    return isCurrentSession(previous) && current.available && state.open && !state.hiddenByDialog &&
+      !!current.thread && current.thread === previous.thread && current.thread.view === view;
+  }
+
+  function formActions(previous) {
+    const { thread } = previous;
+    const { view, paste, form } = thread;
+    function canUse() {
+      return canUseDraft(previous, view) && thread.paste === paste && thread.form === form;
+    }
+    return {
+      cancel: function () {
+        if (!canUse() || (view === 'form' && form.busy && !form.reading)) return;
+        if (view === 'paste') thread.paste = null;
+        else thread.form = null;
+        thread.view = 'list';
+        render(true);
+      },
+      read: function () {
+        if (!canUse()) return;
+        if (view === 'paste') {
+          paste.error = forms.textError(paste.text);
+          if (paste.error) {
+            render(true);
+            return;
+          }
+          thread.form = root.newForm({
+            id: crypto.randomUUID(), source: 'inbox_paste', text: paste.text, channel: context.channel
+          });
+          thread.paste = null;
+          thread.view = 'form';
+          startRead(thread, thread.form, paste.text, 'paste');
+        } else {
+          startRead(thread, form, form.rawText);
+        }
+      }
+    };
+  }
+
+  async function startRead(thread, form, text, kind) {
+    const previous = currentContext();
+    if (auth !== 'in' || !previous.available || !state.open || state.hiddenByDialog ||
+        previous.thread !== thread || thread.view !== 'form' || thread.form !== form || form.busy) return;
+
+    form.rawText = text;
+    form.readError = forms.textError(text);
+    if (form.readError) {
+      render(true);
+      return;
+    }
+    form.error = null;
+    const reading = { kind: kind || (form.source === 'inbox_bubble' && !form.hasRead && !form.readAttempted ? 'bubble' : 'raw') };
+    form.readAttempted = true;
+    form.reading = reading;
+    form.busy = true;
+    render(true);
+
+    const result = await util.send('RESV_PARSE', { text, source: form.source });
+    refreshContext();
+    if (!isCurrentSession(previous) || thread.form !== form || form.reading !== reading) return;
+    form.reading = null;
+    form.busy = false;
+    if (result?.ok && result.fields) {
+      forms.applyRead(form, result);
+    } else if (result?.status === 401 || result?.code === 'LOGIN_REQUIRED') {
+      updateAuth('expired', false);
+      return;
+    } else if (result?.status === 429) {
+      const retry = result.retryAfterSec;
+      form.readError = 'AI 읽기 요청이 너무 많습니다. ' + (Number.isFinite(retry) && retry > 0
+        ? retry + '초 뒤 [다시 읽기]를 누르세요.' : '잠시 뒤 [다시 읽기]를 누르세요.');
+    } else {
+      form.readError = '서버에 연결하지 못했습니다. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다. 잠시 뒤 [다시 읽기]를 누르세요.';
+    }
+    if (context.thread === thread) render(true);
   }
 
   function listActions(previous) {
@@ -180,6 +274,12 @@
     return {
       openOptions: function () { util.send('OPEN_OPTIONS', { section: 'server' }); },
       retry: function () { lookup(previous.assetId, previous.threadId); },
+      openPaste: function () {
+        if (!canUseDraft(previous, 'list')) return;
+        previous.thread.paste ||= { text: '', error: null };
+        previous.thread.view = 'paste';
+        render(true);
+      },
       openCard: onCard(function (reservation) {
         previous.thread.view = 'detail';
         previous.thread.detailId = reservation.id;
@@ -392,6 +492,13 @@
     if (identityChanged || next === 'out') {
       state = root.createSidebarState(state.open);
       context = { available: false, thread: null };
+    } else {
+      for (const thread of Object.values(state.threads)) {
+        if (thread.form?.reading) {
+          thread.form.reading = null;
+          thread.form.busy = false;
+        }
+      }
     }
     session++;
     auth = next;
@@ -470,6 +577,6 @@
 
   root.sidebar = {
     refreshContext, currentContext, toggle, setOpen, toolbarState, lookup, applyReservation,
-    isCurrentSession, render: function () { render(true); }
+    isCurrentSession, startRead, render: function () { render(true); }
   };
 })(self.MBX = self.MBX || {});

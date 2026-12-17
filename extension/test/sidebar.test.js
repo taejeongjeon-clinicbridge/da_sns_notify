@@ -54,6 +54,8 @@ function setup(options = {}) {
   };
   delete require.cache[require.resolve('../content/sidebar-views.js')];
   require('../content/sidebar-views.js');
+  delete require.cache[require.resolve('../content/sidebar-form.js')];
+  require('../content/sidebar-form.js');
   delete require.cache[require.resolve('../content/sidebar.js')];
   require('../content/sidebar.js');
   const sidebar = global.MBX.sidebar;

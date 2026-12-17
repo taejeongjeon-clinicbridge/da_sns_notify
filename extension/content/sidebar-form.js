@@ -1,0 +1,261 @@
+(function (root) {
+  const channels = { instagram_direct: '인스타그램', wec: '왓츠앱' };
+  const answers = { unknown: '모름', yes: '예', no: '아니오' };
+  const genders = { unknown: '모름', female: '여', male: '남' };
+  const referrals = {
+    unknown: '모름', instagram: '인스타그램', google: '구글', friend: '지인 소개',
+    tiktok: '틱톡', youtube: '유튜브', other: '기타'
+  };
+  const css = [
+    '.mbx-resv-form-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;',
+    'border-top:1px solid #e4e6eb;padding:8px 14px 10px}',
+    '.mbx-resv-form-footer button{margin:0}',
+    '.mbx-resv-form-footer button:disabled{opacity:.55;cursor:default}',
+    '.mbx-resv-form-footer .mbx-resv-error{flex-basis:100%}',
+    '.mbx-resv-paste-action{margin-top:12px}',
+    '.mbx-resv-form-hint{margin-top:5px;color:#65676b;font-size:12px}',
+    '.mbx-resv-form-banner{padding:9px 10px;margin-bottom:10px;background:#e7f3ff;border-radius:8px}',
+    '.mbx-resv-form-banner.plain{background:#f0f2f5}',
+    '.mbx-resv-form-banner.warn{background:#fff3da}',
+    '.mbx-resv-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}',
+    '.mbx-resv-form-field{display:block;min-width:0;margin-bottom:4px}',
+    '.mbx-resv-form-grid .full{grid-column:1/-1}',
+    '.mbx-resv-form-label{display:block;margin-bottom:4px;font-weight:600}',
+    '.mbx-resv-form-field input,.mbx-resv-form-field select,.mbx-resv-form-field textarea{display:block;',
+    'box-sizing:border-box;width:100%;min-width:0;padding:6px 8px;border:1px solid #ccd0d5;',
+    'border-radius:6px;background:#fff;color:#1c1e21;font:inherit}',
+    '.mbx-resv-form-field textarea{min-height:60px;resize:vertical}',
+    '.mbx-resv-form-field input[aria-invalid],.mbx-resv-form-field select[aria-invalid],',
+    '.mbx-resv-form-field textarea[aria-invalid]{border-color:#b56b00}',
+    '.mbx-resv-form-warning{display:block;margin-top:4px;color:#7c4900;font-size:12px;overflow-wrap:anywhere}',
+    '.mbx-resv-form-flag{margin-left:5px;border-radius:999px;padding:1px 5px;background:#fff3da;color:#7c4900;font-size:11px}',
+    '.mbx-resv-form-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    '.mbx-resv-form-section{margin-top:12px;padding-top:9px;border-top:1px solid #e4e6eb}',
+    '.mbx-resv-form-section h3{margin:0 0 4px;font-size:13px}',
+    '.mbx-resv-form-reading{padding:18px 0}',
+    '.mbx-resv-form-reading::before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;',
+    'border:2px solid #ccd0d5;border-right-color:#1877f2;border-radius:50%;vertical-align:-2px}',
+    '@media(prefers-reduced-motion:no-preference){.mbx-resv-form-reading::before{animation:mbx-resv-spin 1s linear infinite}}',
+    '@keyframes mbx-resv-spin{to{transform:rotate(360deg)}}'
+  ].join('');
+
+  function element(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function button(container, text, action, primary, disabled = false) {
+    const el = element('button', primary ? 'mbx-resv-primary' : '', text);
+    el.type = 'button';
+    el.disabled = disabled;
+    if (action) el.addEventListener('click', action);
+    container.appendChild(el);
+  }
+
+  function note(container, className, text, role) {
+    const el = element('div', className, text);
+    if (role) el.setAttribute('role', role);
+    container.appendChild(el);
+    return el;
+  }
+
+  function hint(container, text) {
+    return note(container, 'mbx-resv-form-hint', text);
+  }
+
+  function field(container, key, label, model, options = {}) {
+    const { type = 'text', choices, full, flag, error, disabled, height, placeholder, id = key } = options;
+    const wrap = element('label', 'mbx-resv-form-field' + (full ? ' full' : ''));
+    const caption = element('span', 'mbx-resv-form-label', label);
+    if (flag) caption.appendChild(element('span', 'mbx-resv-form-flag', '확인 필요'));
+    wrap.appendChild(caption);
+
+    const control = element(choices ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+    if (control.tagName === 'INPUT') control.type = type;
+    control.setAttribute('name', id);
+    control.disabled = !!disabled;
+    if (choices) {
+      for (const [value, text] of Object.entries(choices)) {
+        const option = element('option', '', text);
+        option.value = value;
+        control.appendChild(option);
+      }
+    }
+    control.value = model[key] ?? '';
+    if (height) control.style.minHeight = height + 'px';
+    if (placeholder) control.placeholder = placeholder;
+    if (flag || error) {
+      control.setAttribute('aria-invalid', 'true');
+      control.setAttribute('aria-describedby', 'mbx-resv-message-' + id);
+    }
+    control.addEventListener(choices ? 'change' : 'input', function () {
+      if (!control.disabled) model[key] = control.value;
+    });
+    wrap.appendChild(control);
+    if (flag || error) {
+      const why = element('span', 'mbx-resv-form-warning', [flag, error].filter(Boolean).join(' '));
+      why.id = 'mbx-resv-message-' + id;
+      wrap.appendChild(why);
+    }
+    container.appendChild(wrap);
+    return control;
+  }
+
+  function textError(text) {
+    if (!text.trim()) return '읽을 글을 붙여 넣으세요.';
+    if (text.length > 20000) return '글이 너무 깁니다. 20,000자까지 읽습니다.';
+    return '';
+  }
+
+  function applyRead(form, result) {
+    const blank = root.blankFields();
+    const fields = result.fields;
+    const preferred = blank.preferred.map(function (empty, index) {
+      const value = fields.preferred?.[index] ?? empty;
+      const wall = root.msToKstWall(Date.parse(value.at));
+      return { date: value.date || wall.slice(0, 10) || null, time: wall.slice(11) || null, raw: value.raw ?? '' };
+    });
+    form.fields = { ...blank, ...fields, preferred, referral: { ...blank.referral, ...fields.referral } };
+    form.flags = result.flags;
+    form.formLike = result.formLike;
+    form.freeText = result.freeText;
+    form.items = result.itemsDraft;
+    form.hasRead = true;
+  }
+
+  function renderPasteAction(container, action) {
+    const section = element('div', 'mbx-resv-paste-action');
+    button(section, '글 붙여 넣어 등록', action);
+    hint(section, '고객이 양식을 지키지 않았거나 여러 메시지로 나눠 보냈으면, 복사한 글을 붙여 넣어 AI가 읽게 합니다.');
+    container.appendChild(section);
+  }
+
+  function renderPaste(body, footer, context, actions) {
+    const paste = context.thread.paste;
+    const channel = channels[context.channel];
+    const banner = note(body, 'mbx-resv-form-banner plain',
+      '고객이 보낸 글을 복사해 아래에 붙여 넣으세요. 양식을 지키지 않았거나 여러 메시지로 나눠 보낸 글도 한꺼번에 넣으면 됩니다. 예약은 ');
+    banner.appendChild(element('b', '', '지금 열린 대화'));
+    banner.appendChild(element('span', '', channel ? '(' + channel + ')에 붙습니다.' : '에 붙습니다. 채널은 등록 폼에서 고르세요.'));
+    field(body, 'text', '고객이 보낸 글', paste,
+      { id: 'pasteText', type: 'textarea', height: 200, placeholder: '여기에 붙여 넣기 (Ctrl+V / ⌘V)' });
+    hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.');
+    if (paste.error) note(footer, 'mbx-resv-error', paste.error, 'alert');
+    button(footer, '취소', actions.cancel);
+    button(footer, 'AI로 읽기', actions.read, true);
+  }
+
+  function renderReading(body, footer, form, actions) {
+    const messages = {
+      paste: ['AI가 붙여 넣은 글을 읽는 중입니다…', '붙여 넣은 글만 서버로 보냅니다.'],
+      bubble: ['AI가 이 말풍선의 글을 읽는 중입니다…', '누른 말풍선의 글만 서버로 보냅니다.'],
+      raw: ['AI가 원문 칸의 글을 읽는 중입니다…', '원문 칸에 있는 글만 서버로 보냅니다.']
+    };
+    const [progress, text] = messages[form.reading.kind];
+    note(body, 'mbx-resv-form-reading', progress, 'status');
+    hint(body, text);
+    button(footer, '취소', actions.cancel);
+  }
+
+  function renderForm(body, footer, context, actions) {
+    const { form, list } = context.thread;
+    if (form.reading) {
+      renderReading(body, footer, form, actions);
+      return;
+    }
+
+    if (form.readError) note(body, 'mbx-resv-form-banner mbx-resv-error', form.readError, 'alert');
+    if (form.readError && !form.hasRead) {
+      field(body, 'rawText', '읽으려던 글', form, { type: 'textarea', height: 140 });
+      button(footer, '취소', actions.cancel);
+      button(footer, '다시 읽기', actions.read, true);
+      return;
+    }
+
+    if (list.items.length) {
+      note(body, 'mbx-resv-form-banner plain', '이 대화에는 이미 예약 ' + list.items.length +
+        '건이 있습니다. 지금 저장하면 새 예약으로 따로 등록됩니다.');
+    }
+    const flagCount = Object.keys(form.flags).length;
+    if (!form.formLike) {
+      const prefix = form.source === 'inbox_paste' ? '예약 정보를 거의 읽지 못했습니다.' : '예약폼으로 보이지 않습니다.';
+      note(body, 'mbx-resv-form-banner warn', prefix +
+        ' 아래 원문을 고치거나 글을 더 붙여 넣고 [다시 읽기]를 누르세요. 칸을 직접 채워 저장해도 됩니다.');
+    } else {
+      const prefix = form.freeText ? '양식 없이 쓴 글에서 읽었습니다. ' : '';
+      note(body, 'mbx-resv-form-banner', prefix + (flagCount
+        ? '확인이 필요한 항목이 ' + flagCount + '개 있습니다. 고친 뒤 저장하세요.'
+        : '모든 항목을 읽었습니다. 확인하고 저장하세요.'));
+    }
+
+    const grid = element('div', 'mbx-resv-form-grid');
+    const fields = form.fields;
+    const errors = form.error?.fields || {};
+    function input(key, label, options = {}) {
+      const model = options.model || fields;
+      const messageKey = options.messageKey || key;
+      return field(grid, key, label, model, {
+        disabled: form.busy, flag: form.flags[messageKey], error: errors[messageKey], ...options
+      });
+    }
+
+    if (context.channel === 'all') {
+      input('channel', '채널', {
+        choices: { '': '고르세요', ...channels }, full: true, model: form,
+        flag: form.channel ? '' : 'All messages 탭에서는 주소로 채널을 알 수 없습니다. 골라 주세요.'
+      });
+    }
+    input('name', '여권 영문 이름');
+    input('nationality', '국적');
+    input('birthDate', '생년월일', { type: 'date' });
+    input('phone', '전화번호', { type: 'tel' });
+    input('gender', '성별', { choices: genders });
+    input('category', '유입 경로', { choices: referrals, model: fields.referral, id: 'referral', messageKey: 'referral' });
+    input('consultRequired', '상담 필요', { choices: answers });
+    input('interpreterRequired', '통역 필요', { choices: answers });
+    input('raw', '유입 경로 원문', { full: true, model: fields.referral, id: 'referralRaw' });
+    input('concerns', '피부 고민·관심 시술 (원문 그대로)', { type: 'textarea', full: true });
+    fields.preferred.forEach(function (preferred, index) {
+      const key = 'preferred' + (index + 1);
+      const group = element('div', 'full');
+      const title = element('b', 'mbx-resv-form-label', '희망 ' + (index + 1) + '순위 (KST)');
+      group.appendChild(title);
+      const pair = element('div', 'mbx-resv-form-pair');
+      group.appendChild(pair);
+      field(pair, 'date', '날짜', preferred, { type: 'date', id: key + 'Date', disabled: form.busy });
+      field(pair, 'time', '시각', preferred, { type: 'time', id: key + 'Time', disabled: form.busy });
+      field(group, 'raw', '희망 일시 원문', preferred,
+        { id: key + 'Raw', flag: form.flags[key], error: errors[key], disabled: form.busy });
+      grid.appendChild(group);
+    });
+    input('confirmedAtInput', '확정 일시 (비워 둘 수 있음)',
+      { type: 'datetime-local', full: true, model: form, messageKey: 'confirmedAt' });
+    input('memo', '메모', { type: 'textarea', full: true, model: form });
+    body.appendChild(grid);
+
+    const items = element('div', 'mbx-resv-form-section');
+    items.appendChild(element('h3', '', '시술·매출'));
+    if (form.items.length) {
+      hint(items, '희망 시술에서 가격표로 찾은 초안');
+      for (const item of form.items) items.appendChild(element('div', '', item.name));
+    } else {
+      hint(items, '고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.');
+    }
+    body.appendChild(items);
+
+    const raw = element('div', 'mbx-resv-form-section');
+    field(raw, 'rawText', (form.source === 'inbox_paste' ? '붙여 넣은 글' : '폼 원문') + ' (고쳐 쓸 수 있음)',
+      form, { type: 'textarea', height: 110, error: errors.rawText, disabled: form.busy });
+    hint(raw, '이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.');
+    body.appendChild(raw);
+
+    if (form.error?.message) note(footer, 'mbx-resv-error', form.error.message, 'alert');
+    button(footer, '취소', actions.cancel, false, form.busy);
+    button(footer, '다시 읽기', actions.read, false, form.busy);
+    button(footer, '저장', actions.save, true, form.busy || !actions.save);
+  }
+
+  root.sidebarForm = { css, textError, applyRead, renderPasteAction, renderPaste, renderForm };
+})(self.MBX = self.MBX || {});

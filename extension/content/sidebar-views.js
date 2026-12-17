@@ -195,6 +195,7 @@
       if (list.status === 'loading') {
         container.appendChild(element('div', 'mbx-resv-empty', '예약을 불러오는 중입니다…'));
       }
+      if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
       return;
     }
 
@@ -213,6 +214,7 @@
       empty.appendChild(element('b', '', '등록된 예약이 없습니다'));
       container.appendChild(empty);
     }
+    if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
   }
 
   root.sidebarViews = { css, renderList, amountLabel, instantLabel, preferredLabel, shortDate, statuses };

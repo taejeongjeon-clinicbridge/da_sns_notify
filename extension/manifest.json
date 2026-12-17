@@ -48,6 +48,7 @@
         "content/util.js",
         "content/inject.js",
         "content/sidebar-views.js",
+        "content/sidebar-form.js",
         "content/sidebar.js",
         "content/composer.js",
         "content/bubbles.js",
