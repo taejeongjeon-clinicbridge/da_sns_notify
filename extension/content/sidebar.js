@@ -157,7 +157,9 @@
     const thread = context.thread;
     const list = thread && thread.list;
     const view = auth === 'in' && thread ? thread.view : 'list';
-    ui.title.textContent = { detail: '예약 카드', paste: '붙여 넣어 등록', form: '예약 등록' }[view] || '예약';
+    ui.title.textContent = {
+      detail: '예약 카드', paste: '붙여 넣어 등록', form: '예약 등록', itemsEdit: '시술·금액 수정'
+    }[view] || '예약';
     ui.back.hidden = view !== 'detail' && view !== 'paste';
     ui.body.textContent = '';
     ui.footer.textContent = '';
@@ -176,10 +178,14 @@
       forms.renderForm(ui.body, ui.footer, context, actions);
       return;
     }
+    if (view === 'itemsEdit' && thread.itemsEdit) {
+      renderItemsEdit(context, thread.itemsEdit);
+      return;
+    }
     if (view === 'detail') {
       const selected = list.items.find(function (item) { return item.id === thread.detailId; });
       if (selected) {
-        views.renderDetail(ui.body, selected, detailActions(context, selected.id));
+        views.renderDetail(ui.body, selected, detailActions(context, selected));
         return;
       }
     }
@@ -197,14 +203,133 @@
       !!current.thread && current.thread === previous.thread && current.thread.view === view;
   }
 
-  function detailActions(previous, id) {
+  function detailActions(previous, reservation) {
+    const { thread } = previous;
+    const id = reservation.id;
+    function active() {
+      return canUseDraft(previous, 'detail') && thread.detailId === id;
+    }
+
     return {
       openWeb: function () {
-        if (canUseDraft(previous, 'detail') && previous.thread.detailId === id) {
-          util.send('OPEN_WEB', { path: '/reservations?focus=' + encodeURIComponent(id) });
-        }
+        if (active()) util.send('OPEN_WEB', { path: '/reservations?focus=' + encodeURIComponent(id) });
+      },
+      editItems: reservation.status === 'cancelled' ? null : function () {
+        if (!active()) return;
+        const latest = thread.list.items.find(item => item.id === id);
+        if (!latest || latest.status === 'cancelled') return;
+        const original = price.copyItems(latest.items || []);
+        thread.itemsEdit = {
+          id, original, items: price.copyItems(original), priceEditor: price.createEditor(),
+          bookingDate: latest.bookingDate, concerns: latest.concerns || '', name: latest.name,
+          saving: null, busy: false, cancelled: false, error: null
+        };
+        thread.view = 'itemsEdit';
+        render(true);
       }
     };
+  }
+
+  function closeItemsEdit(thread) {
+    thread.itemsEdit = null;
+    thread.view = 'detail';
+  }
+
+  function isItemsEditCurrent(previous, edit) {
+    return isCurrentSession(previous) && previous.navigation === context.navigation &&
+      context.thread === previous.thread && previous.thread.view === 'itemsEdit' &&
+      previous.thread.detailId === edit.id && previous.thread.itemsEdit === edit;
+  }
+
+  function renderItemsEdit(previous, edit) {
+    const { thread } = previous;
+    const usable = () => canUseDraft(previous, 'itemsEdit') && isItemsEditCurrent(previous, edit);
+    const editable = () => usable() && !edit.busy && !edit.cancelled;
+    const month = () => edit.bookingDate?.slice(0, 7) || price.todayMonth();
+    const actions = editorActions(previous, edit, 'itemsEdit', editable, month, () => edit.concerns);
+    if (!edit.cancelled && !edit.busy) actions.load();
+    ui.body.appendChild(element('b', '', edit.name));
+    itemViews.render(ui.body, edit, actions, {
+      month, locked: edit.busy || edit.cancelled, error: edit.error?.fields?.items
+    });
+
+    ui.footer.hidden = false;
+    if (edit.error?.message) {
+      const alert = element('div', 'mbx-resv-error', edit.error.message);
+      alert.setAttribute('role', 'alert');
+      ui.footer.appendChild(alert);
+    }
+    const cancel = button('', '취소', function () {
+      if (!usable() || edit.busy) return;
+      closeItemsEdit(thread);
+      render(true);
+    });
+    cancel.disabled = edit.busy;
+    ui.footer.appendChild(cancel);
+
+    if (edit.cancelled) {
+      const reload = button('mbx-resv-primary', '예약 새로고침', function () {
+        if (usable()) lookup(previous.assetId, previous.threadId);
+      });
+      reload.disabled = thread.list.status === 'loading';
+      ui.footer.appendChild(reload);
+      return;
+    }
+    const save = button('mbx-resv-primary', edit.busy ? '저장 중…' : '저장', function () {
+      if (editable()) saveItemsEdit(previous, edit);
+    });
+    save.disabled = edit.busy;
+    ui.footer.appendChild(save);
+  }
+
+  async function saveItemsEdit(previous, edit) {
+    const { thread } = previous;
+    const { items, error } = price.prepareItems(edit.items);
+    if (error) {
+      edit.error = { message: error, fields: { items: error } };
+      render(true);
+      return;
+    }
+    if (JSON.stringify(items) === JSON.stringify(edit.original)) {
+      closeItemsEdit(thread);
+      render(true);
+      return;
+    }
+
+    const saving = {};
+    edit.saving = saving;
+    edit.busy = true;
+    edit.error = null;
+    render(true);
+    const result = await util.send('RESV_SET_ITEMS', { id: edit.id, items }).catch(() => null);
+    refreshContext();
+    if (edit.saving !== saving) return;
+    edit.saving = null;
+    edit.busy = false;
+    if (!isItemsEditCurrent(previous, edit)) {
+      if (context.thread === thread && thread.itemsEdit === edit) render(true);
+      return;
+    }
+    if (loginRequired(result)) {
+      updateAuth('expired', false);
+      return;
+    }
+    const saved = result?.reservation;
+    if (result?.ok && saved?.id === edit.id && saved.assetId === previous.assetId &&
+        saved.threadId === previous.threadId) {
+      closeItemsEdit(thread);
+      applyReservation(previous, saved);
+      return;
+    }
+    if (result?.code === 'ITEMS_LOCKED_CANCELLED' || result?.status === 422) {
+      edit.cancelled = true;
+      const latest = thread.list.items.find(item => item.id === edit.id);
+      if (latest) root.upsertReservation(thread, { ...latest, status: 'cancelled' });
+      edit.error = { message: '다른 곳에서 이 예약을 취소했습니다. [예약 새로고침]을 눌러 상태를 확인하세요.' };
+    } else {
+      edit.error = saveError(result, '시술·금액을 저장하지 못했습니다. 잠시 뒤 다시 저장하세요.');
+    }
+    render(true);
   }
 
   function appendText(original, text) {
@@ -238,6 +363,7 @@
     const text = readText();
     if (!text.trim()) return;
     if (!state.open) setOpen(true);
+    if (thread.itemsEdit) closeItemsEdit(thread);
     if (thread.form) {
       thread.pendingBubble = text;
       thread.view = 'form';
@@ -759,9 +885,15 @@
     activeLookup = null;
     if (result && result.ok && Array.isArray(result.reservations)) {
       thread.list = { status: 'ok', items: result.reservations, fetchedAt: Date.now() };
-      if (thread.view === 'detail' && !thread.list.items.some(function (item) { return item.id === thread.detailId; })) {
-        thread.view = 'list';
-        thread.detailId = null;
+      if (thread.view === 'detail' || thread.view === 'itemsEdit') {
+        const selected = thread.list.items.find(item => item.id === thread.detailId);
+        if (!selected) {
+          closeItemsEdit(thread);
+          thread.view = 'list';
+          thread.detailId = null;
+        } else if (thread.itemsEdit && selected.status === 'cancelled') {
+          closeItemsEdit(thread);
+        }
       }
     } else if (result && (result.status === 401 || result.code === 'LOGIN_REQUIRED')) {
       updateAuth('expired', false);
@@ -810,6 +942,11 @@
           thread.form.busy = false;
         }
         if (thread.form?.priceEditor) thread.form.priceEditor.matching = thread.form.priceEditor.loading = null;
+        if (thread.itemsEdit) {
+          thread.itemsEdit.saving = null;
+          thread.itemsEdit.busy = false;
+          thread.itemsEdit.priceEditor.matching = thread.itemsEdit.priceEditor.loading = null;
+        }
       }
     }
     session++;

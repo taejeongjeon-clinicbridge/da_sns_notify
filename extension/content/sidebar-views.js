@@ -277,7 +277,9 @@
     }
     if (!items.length) section.appendChild(element('div', 'mbx-resv-web-hint', '고른 시술이 없습니다.'));
     const controls = element('div', 'mbx-resv-detail-actions');
-    if (actions.editItems) controls.appendChild(button('', '시술·금액 수정', actions.editItems));
+    if (reservation.status !== 'cancelled' && actions.editItems) {
+      controls.appendChild(button('', '시술·금액 수정', actions.editItems));
+    }
     controls.appendChild(button('mbx-resv-card-link', '웹에서 열기', actions.openWeb));
     section.appendChild(controls);
     container.appendChild(section);
