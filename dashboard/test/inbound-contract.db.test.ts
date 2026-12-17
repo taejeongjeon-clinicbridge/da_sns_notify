@@ -5,11 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_SEGMENT, type RouteFn } from '@/server/http';
+import { TEST_NOW } from './ctx';
 import { setupLocalAuthEnv } from './local-auth';
 import { getTestDb } from './setup-db';
 
 type Message = Record<string, unknown>;
 type FakeRoute = (url: string, init: RequestInit) => Promise<{ status: number; json: unknown; headers: Record<string, string> }>;
+type RouteAnswer = Awaited<ReturnType<FakeRoute>>;
 interface SwEnv {
   ctx: { crypto: { randomUUID: () => string } };
   /** Slack·DeepL 로 가지 않은 요청 */
@@ -19,6 +21,7 @@ interface SwEnv {
   send(msg: Message, sender: unknown): Promise<unknown>;
   fireAlarm(): Promise<void>;
   settle(): Promise<void>;
+  setLocal(patch: Record<string, unknown>): Promise<void>;
 }
 interface SwEnvModule {
   makeEnv(initial: Record<string, unknown>, opts: { routes: Record<string, FakeRoute> }): SwEnv;
@@ -36,6 +39,7 @@ const { makeEnv, baseSettings, heartbeat, badgeReport } = createRequire(import.m
 const SERVER = 'https://inbound.invalid';
 const BATCH = `${SERVER}/api/inbound/batch`;
 const HEARTBEAT = `${SERVER}/api/inbound/heartbeat`;
+const INITIAL_CLOCK_SKEW_MS = 30_000;
 
 const auth = setupLocalAuthEnv();
 let postBatch: RouteFn;
@@ -49,9 +53,12 @@ beforeAll(async () => {
 
 // 요청마다 console 로 나가는 로그를 막는다.
 beforeEach(() => {
+  // 날짜와 처리 시각을 한국 시간 오후로 고정한다. 저장소와 요청 타이머는 실제 시간으로 둔다.
+  vi.setSystemTime(TEST_NOW);
   for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -59,13 +66,19 @@ const inFlight = new Set<Promise<unknown>>();
 
 /** 가짜 fetch 의 경로 하나 = 실제 경로 함수 하나 */
 const through =
-  (route: () => RouteFn): FakeRoute =>
+  (path: string, route: () => RouteFn, record?: (reply: RouteAnswer) => void): FakeRoute =>
   async (url, init) => {
-    const answer = route()(new Request(url, init), EMPTY_SEGMENT);
+    expect(url).toBe(path);
+    expect(init.method).toBe('POST');
+    const answer = (async () => {
+      const res = await route()(new Request(url, init), EMPTY_SEGMENT);
+      const reply = { status: res.status, json: await res.json(), headers: Object.fromEntries(res.headers) };
+      record?.(reply);
+      return reply;
+    })();
     inFlight.add(answer);
     try {
-      const res = await answer;
-      return { status: res.status, json: await res.json(), headers: Object.fromEntries(res.headers) };
+      return await answer;
     } finally {
       inFlight.delete(answer);
     }
@@ -82,7 +95,7 @@ async function untilQuiet(env: SwEnv): Promise<void> {
 const extensionTokens = () => auth.tokensFor({ audience: 'local-ext' });
 
 /** 로그인했고 Slack 알림을 보내는 브라우저 하나 */
-async function openBrowser(): Promise<SwEnv> {
+async function openBrowser(recordBatch?: (reply: RouteAnswer) => void): Promise<SwEnv> {
   const { idToken, refreshToken } = extensionTokens();
   const login = {
     state: 'in',
@@ -95,8 +108,8 @@ async function openBrowser(): Promise<SwEnv> {
     updatedAt: Date.now(),
   };
   const env = makeEnv(
-    { settings: baseSettings(), auth: login },
-    { routes: { [BATCH]: through(() => postBatch), [HEARTBEAT]: through(() => postHeartbeat) } },
+    { settings: baseSettings(), auth: login, inboundState: { clockSkewMs: INITIAL_CLOCK_SKEW_MS } },
+    { routes: { [BATCH]: through(BATCH, () => postBatch, recordBatch), [HEARTBEAT]: through(HEARTBEAT, () => postHeartbeat) } },
   );
   env.ctx.crypto.randomUUID = randomUUID; // 가짜는 uuid 가 아닌 값을 주고 서버는 uuid 만 받는다
   await env.settle();
@@ -136,12 +149,17 @@ describe('익스텐션과 인입 경로의 규약', () => {
     await tell(env, candidate());
     await tell(env, candidate({ channel: 'instagram_direct', sender: 'Kim' }));
     await tell(env, badgeReport('A1', 4, true));
+    const afterBatch = env.store().inboundState;
+    expect(afterBatch.clockSkewMs).toBe(0);
+    expect(env.calls.some(({ url }) => url === HEARTBEAT)).toBe(false);
+
+    await env.setLocal({ inboundState: { ...afterBatch, clockSkewMs: INITIAL_CLOCK_SKEW_MS } });
     await tick(env);
 
     const { inboundQueue, inboundState } = env.store();
     expect(inboundQueue).toEqual([]);
     expect(inboundState).toMatchObject({ sentNamed: 2, sentUnnamed: 1, attempts: 0, lastFailCode: null, rejected: 0 });
-    expect(Math.abs(inboundState.clockSkewMs)).toBeLessThan(5000);
+    expect(inboundState.clockSkewMs).toBe(0);
     expect(inboundState.lastBeatOkAt).toBeGreaterThan(0);
 
     const date = (await namedRows())[0]?.kst_date;
@@ -173,7 +191,8 @@ describe('익스텐션과 인입 경로의 규약', () => {
   });
 
   it('3. 201글자 이름은 INVALID 로 지워져 다시 나가지 않고, 같은 묶음의 이름 미확인은 저장된다', async () => {
-    const env = await openBrowser();
+    const replies: RouteAnswer[] = [];
+    const env = await openBrowser((reply) => replies.push(reply));
     await tell(env, heartbeat({ ok: true }));
     await tell(env, badgeReport('A1', 0, true));
 
@@ -183,6 +202,9 @@ describe('익스텐션과 인입 경로의 규약', () => {
 
     expect(env.calls.filter(({ url }) => url === BATCH)).toMatchObject([
       { body: { items: [{ kind: 'named' }, { kind: 'unnamed' }] } },
+    ]);
+    expect(replies).toMatchObject([
+      { status: 200, json: { results: [{ status: 'rejected', reason: 'INVALID' }, { status: 'accepted' }] } },
     ]);
     const { inboundQueue, inboundState } = env.store();
     expect(inboundQueue).toEqual([]);
