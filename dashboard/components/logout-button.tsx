@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { postNoContent } from '@/lib/client/session';
+import { logoutSession } from '@/lib/client/session';
 
 export function LogoutButton() {
   const [pending, setPending] = useState(false);
@@ -13,7 +13,7 @@ export function LogoutButton() {
     setPending(true);
     setFailed(false);
     // 쿠키는 서버만 지울 수 있다. 실패했는데 로그인 화면으로 보내면 로그인된 채 남은 것을 알 수 없다.
-    if (await postNoContent('/api/auth/logout')) {
+    if (await logoutSession()) {
       window.location.assign('/login');
       return;
     }

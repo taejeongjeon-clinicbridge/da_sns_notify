@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRefresher, postNoContent } from './session';
+import { createRefresher, logoutSession, postNoContent, refreshOnce } from './session';
 
 describe('postNoContent', () => {
   it('204 면 true', async () => {
@@ -103,5 +103,62 @@ describe('createRefresher', () => {
 
     expect(await create()()).toBe(false);
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('로그아웃과 세션 갱신', () => {
+  it.each([true, false])('갱신의 응답이 도착한 뒤 로그아웃한다(Web Locks 지원: %s)', async (supportsLocks) => {
+    const tails = new Map<string, Promise<unknown>>();
+    const request = vi.fn((name: string, change: () => Promise<boolean>) => {
+      const next = (tails.get(name) ?? Promise.resolve()).then(change);
+      tails.set(name, next);
+      return next;
+    });
+    const refreshStarted = Promise.withResolvers<void>();
+    const refreshReply = Promise.withResolvers<Response>();
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url === '/api/auth/refresh') {
+        refreshStarted.resolve();
+        return refreshReply.promise;
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal('navigator', supportsLocks ? { locks: { request } } : {});
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
+    vi.stubGlobal('fetch', fetchImpl);
+
+    try {
+      const refreshing = refreshOnce();
+      await refreshStarted.promise;
+      const refreshingAgain = refreshOnce();
+      const loggingOut = logoutSession();
+      await Promise.resolve();
+
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(['/api/auth/refresh']);
+      if (supportsLocks) {
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0]);
+      }
+
+      refreshReply.resolve(new Response(null, { status: 204 }));
+      expect(await Promise.all([refreshing, refreshingAgain, loggingOut])).toEqual([true, true, true]);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(['/api/auth/refresh', '/api/auth/logout']);
+    } finally {
+      refreshReply.resolve(new Response(null, { status: 204 }));
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Web Locks 요청이 거절되면 로그아웃 요청을 보내지 않고 실패를 알린다', async () => {
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('navigator', { locks: { request: vi.fn().mockRejectedValue(new Error('lock denied')) } });
+    vi.stubGlobal('fetch', fetchImpl);
+
+    try {
+      expect(await logoutSession()).toBe(false);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

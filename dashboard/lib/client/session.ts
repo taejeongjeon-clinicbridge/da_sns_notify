@@ -2,6 +2,7 @@
 
 const REFRESH_AT_KEY = 'mbx_refresh_at';
 const RETRY_BLOCK_MS = 10_000;
+const SESSION_COOKIE_LOCK = 'mbx_session_cookie';
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -14,6 +15,24 @@ export async function postNoContent(url: string, body?: unknown, fetchImpl: Fetc
   try {
     return (await fetchImpl(url, init)).status === 204;
   } catch {
+    return false;
+  }
+}
+
+let pendingCookieChange = Promise.resolve();
+
+/** 쿠키를 쓰는 두 요청은 앞 요청의 답이 도착한 뒤에 보낸다. */
+async function changeSessionCookie(url: string): Promise<boolean> {
+  try {
+    const locks = globalThis.navigator?.locks;
+    if (locks) return await locks.request(SESSION_COOKIE_LOCK, () => postNoContent(url));
+
+    // Web Locks 를 쓸 수 없는 브라우저에서도 같은 탭의 요청 순서는 지킨다.
+    const change = pendingCookieChange.then(() => postNoContent(url));
+    pendingCookieChange = change.then(() => {}, () => {});
+    return await change;
+  } catch {
+    // 잠금을 요청했으나 얻지 못하면, 다른 탭의 요청과 겹치지 않도록 실패로 처리한다.
     return false;
   }
 }
@@ -53,10 +72,14 @@ export function createRefresher({ post, storage, now }: RefresherDeps): () => Pr
 
 /** 이 탭의 갱신. 성공하면 true. 실패했거나 10초 안에 되풀이되면 false. */
 export const refreshOnce = createRefresher({
-  post: () => postNoContent('/api/auth/refresh'),
+  post: () => changeSessionCookie('/api/auth/refresh'),
   storage: () => sessionStorage,
   now: () => Date.now(),
 });
+
+export function logoutSession(): Promise<boolean> {
+  return changeSessionCookie('/api/auth/logout');
+}
 
 /** 로그인 화면으로 보낸다. 만료된 화면을 기록에 남기지 않는다. 남기면 로그인 화면에서 뒤로 갈 때 다시 튕긴다. */
 export function goToLogin(location: Pick<Location, 'pathname' | 'search' | 'replace'> = window.location): void {
