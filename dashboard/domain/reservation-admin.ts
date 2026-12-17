@@ -8,6 +8,7 @@ export interface AdminRow {
   channel: Channel;
   status: Status;
   name: string;
+  nameKo?: string;
   phoneDigits: string;
   registeredAt: string;
   registeredDate: string;
@@ -120,7 +121,7 @@ export function listPage(rows: AdminRow[], query: AdminListQuery, today: string,
 
   for (const row of rows) {
     if (query.channel !== 'all' && row.channel !== query.channel) continue;
-    if (q && !row.name.toLowerCase().includes(q) && !(digits && row.phoneDigits.includes(digits))) continue;
+    if (q && !row.name.toLowerCase().includes(q) && !row.nameKo?.toLowerCase().includes(q) && !(digits && row.phoneDigits.includes(digits))) continue;
 
     const date = query.basis === 'booking' ? bookingDateOf(row) : row.registeredDate;
     const late = isLate(row, today);

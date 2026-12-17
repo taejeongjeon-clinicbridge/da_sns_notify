@@ -1,26 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AuditLine } from '@/domain/reservation-status';
-import { LIMITS, STATUSES, type CancelReason, type ChangeStatus, type PatchReservation,
+import { LIMITS, type CancelReason, type ChangeStatus, type PatchReservation,
   type Preferred, type Reservation, type ReservationFields, type Status } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
 import { Button } from '@/components/ui/button';
 import { ANSWER_LABELS, FIELD_LABELS, GENDER_LABELS, INPUT_CLASS, REFERRAL_LABELS,
   ReservationField, ReservationFieldsEditor, fieldError, kstWall } from './reservation-fields';
+import { ClinicMessage, CopyText, preferredText } from './reservation-fields';
+import { nextStep, ReservationStatus } from './reservation-list';
 import { CHANNEL_LABELS } from './reservation-filters';
 import { kstWallToInstant } from '@/domain/kst';
 import { bookingMonthOf } from '@/domain/price-match';
 import { ReservationItemsEditor, ReservationItemsSummary } from './reservation-items';
 
 const STATUS_LABELS = { reviewing: '검토중', confirmed: '확정', visited: '방문완료', cancelled: '취소' } as const;
-const STATUS_STYLE: Record<Status, string> = {
-  reviewing: 'bg-amber-100 text-amber-900',
-  confirmed: 'bg-blue-100 text-blue-900',
-  visited: 'bg-emerald-100 text-emerald-900',
-  cancelled: 'bg-rose-100 text-rose-900',
-};
-const CANCEL_LABELS = { no_show: '노쇼', customer_request: '고객 요청', schedule_unavailable: '일정 불가', other: '기타' } as const;
+const CANCEL_LABELS = { no_show: '기타', customer_request: '고객 요청', schedule_unavailable: '일정 불가', other: '기타' } as const;
 const ACTION_LABELS = {
   created: '예약 등록', fields_changed: '정보 수정', status_changed: '상태 변경',
   confirmed_at_changed: '확정 일시 변경', items_changed: '시술·금액 수정', deleted: '예약 삭제',
@@ -30,8 +26,8 @@ const AUDIT_FIELDS: Record<string, string> = {
   ...FIELD_LABELS, channel: '채널', status: '상태', confirmedAt: '확정 일시',
   visitDate: '방문일', cancelReason: '취소 사유', memo: '메모', amount: '금액', itemCount: '시술 줄 수',
 };
-const SECTION = 'space-y-3 border-t pt-4';
-const HEADING = 'text-sm font-semibold';
+
+
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
 
 type DetailData = { reservation: Reservation; audit: AuditLine[] };
@@ -88,8 +84,8 @@ const REVENUE_HINT: Record<Status, string> = {
 };
 
 function fieldsOf(reservation: Reservation): ReservationFields {
-  const { name, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred, referral } = reservation;
-  return { name, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred, referral };
+  const { name, nameKo, concernsKo, budget, visitKind, companion, treatmentHistory, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred, referral } = reservation;
+  return { name, nameKo, concernsKo, budget, visitKind, companion, treatmentHistory, nationality, birthDate, phone, gender, consultRequired, interpreterRequired, concerns, preferred, referral };
 }
 
 function changedFields(value: ReservationFields, reservation: Reservation): Omit<PatchReservation, 'id'> {
@@ -105,7 +101,14 @@ function changedFields(value: ReservationFields, reservation: Reservation): Omit
   return patch;
 }
 
+export type DetailMode = 'overview' | 'more' | 'edit' | 'guest' | 'items' | 'schedule' | 'book' | 'visit' | 'cancel' | 'delete';
+
 export interface ReservationDetailProps {
+  mode?: DetailMode;
+  onMode?: (mode: DetailMode) => void;
+  position?: string;
+  onPrevious?: () => void;
+  onNext?: () => void;
   selectedId: string | null;
   today: string;
   canDelete: boolean;
@@ -152,34 +155,96 @@ function SelectedReservation({ id, ...props }: SelectedProps) {
 
 type EditorProps = Omit<SelectedProps, 'id'> & { initial: DetailData; path: string };
 
-function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted, onClose }: EditorProps) {
+
+const dialogTitles = {
+  edit: '예약 수정', guest: '동행자', items: '정산 계산기', schedule: '일정 확정',
+  book: '예약 확정', visit: '방문완료', cancel: '예약 취소', delete: '예약 삭제',
+};
+
+function ActionDialog({ title, busy, close, children, wide, actions, error }: {
+  title: string; busy: boolean; close: () => void; children: ReactNode; wide: boolean; actions: ReactNode; error: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return <dialog ref={ref} aria-labelledby="reservation-action" aria-busy={busy}
+    className={`m-auto max-h-[92dvh] w-[96%] overflow-y-auto overscroll-contain rounded-xl bg-card text-card-foreground shadow-xl backdrop:bg-slate-950/35 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-5 py-3">
+      <h2 id="reservation-action" className="text-lg font-semibold">{title}</h2>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={close}>닫기</Button>
+    </div>
+    <fieldset disabled={busy} className="min-w-0 space-y-4 p-5">{children}</fieldset>
+    <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t bg-card px-5 py-3">
+      {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
+      {busy && <span role="status" className="text-sm text-muted-foreground">저장 중…</span>}
+      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={close}>돌아가기</Button>
+      {actions}
+    </div>
+  </dialog>;
+}
+
+function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted, onClose,
+  position, onPrevious, onNext, mode: selectedMode, onMode }: EditorProps) {
   const [reservation, setReservation] = useState(initial.reservation);
   const [audit, setAudit] = useState(initial.audit);
-  const [fields, setFields] = useState(() => fieldsOf(initial.reservation));
-  const [channel, setChannel] = useState(initial.reservation.channel);
-  const [items, setItems] = useState(initial.reservation.items);
-  const [editingItems, setEditingItems] = useState(false);
-  const [memo, setMemo] = useState(initial.reservation.memo);
-  const [confirmed, setConfirmed] = useState(() => kstWall(initial.reservation.confirmedAt));
-  const [visit, setVisit] = useState(initial.reservation.visitDate ?? '');
-  const [reason, setReason] = useState<CancelReason | ''>(initial.reservation.cancelReason ?? '');
+  const [localMode, setLocalMode] = useState<DetailMode>('overview');
+  const mode = selectedMode ?? localMode;
+  const setMode = onMode ?? setLocalMode;
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [itemsLocked, setItemsLocked] = useState(false);
-  const [notice, setNotice] = useState('');
   const locked = useRef(false);
-  const canEditConfirmation = reservation.status === 'reviewing' || reservation.status === 'confirmed';
+  const [fields, setFields] = useState(() => fieldsOf(reservation));
+  const [channel, setChannel] = useState(reservation.channel);
+  const [memo, setMemo] = useState(reservation.memo);
+  const [items, setItems] = useState(reservation.items);
+  const [reason, setReason] = useState<CancelReason | ''>('');
+  const [visit, setVisit] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const [pick, setPick] = useState(-1);
+  const r = reservation;
+  const name = r.nameKo && r.nameKo !== r.name ? `${r.nameKo} (${r.name})` : r.name;
+  const next = nextStep(r);
+  const active = r.status === 'reviewing' || r.status === 'confirmed';
+  const scheduled = kstWall(r.confirmedAt).replace('T', ' ');
+  const month = bookingMonthOf({ ...r, preferred1Date: r.preferred[0].date }, today);
+  const concerns = [r.concernsKo, r.concerns].filter(Boolean).join(' ');
+  const isDialog = mode !== 'overview' && mode !== 'more';
 
-  function confirmation(): string | null {
-    if (confirmed === kstWall(reservation.confirmedAt)) return reservation.confirmedAt;
-    if (!confirmed) return null;
-    try {
-      return kstWallToInstant(confirmed).toISOString();
-    } catch {
-      throw new ApiError('VALIDATION', 400, '확정 일시를 확인하세요.', { confirmedAt: '올바른 날짜와 시각을 넣으세요.' });
+  useLayoutEffect(() => {
+    setError('');
+    setErrors({});
+    setFields(fieldsOf(r));
+    setMemo(r.memo);
+    setChannel(r.channel);
+    setItems(r.items);
+    setReason('');
+    setVisit(r.visitDate && r.visitDate <= today ? r.visitDate : today);
+    const first = r.preferred.findIndex(p => p.at || p.date);
+    const index = r.confirmedAt ? r.preferred.findIndex(p => p.at === r.confirmedAt) : first;
+    const initialAt = r.confirmedAt ?? r.preferred[index]?.at ?? null;
+    setPick(index);
+    setDate(kstWall(initialAt).slice(0, 10) || r.preferred[index]?.date || '');
+    setTime(kstWall(initialAt).slice(11));
+  }, [mode, r, today]);
+
+  useEffect(() => {
+    if (isDialog) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        if (mode === 'more') setMode('overview');
+        else onClose();
+      }
     }
-  }
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [mode, setMode, isDialog, onClose]);
 
   async function run(operation: () => Promise<void>) {
     if (locked.current) return;
@@ -190,234 +255,230 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     setNotice('');
     try {
       await operation();
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'ITEMS_LOCKED_CANCELLED') {
-        setItemsLocked(true);
-        setEditingItems(false);
-        setError('다른 곳에서 예약을 취소해 시술·금액을 저장할 수 없습니다. 상세 화면을 다시 여세요.');
-      } else if (error instanceof ApiError) {
-        const input = { ...error.fields };
-        if (error.code === 'CONFIRM_NEEDS_DATETIME' || error.code === 'CONFIRM_NEEDS_NEW_DATETIME') input.confirmedAt ??= error.message;
-        if (error.code === 'VISIT_NEEDS_DATE') input.visitDate ??= error.message;
-        setErrors(input);
-        setError(error.status === 404 ? '예약을 찾을 수 없습니다.' : error.message);
-      } else {
-        setError('예약 변경을 마치지 못했습니다.');
-      }
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setErrors(e.fields);
+        setError(e.status === 404 ? '이 예약을 찾을 수 없습니다.' : e.message);
+      } else setError('예약을 저장하지 못했습니다. 다시 시도하세요.');
     } finally {
       locked.current = false;
       setBusy(false);
     }
   }
 
-  async function refresh(next: Reservation) {
-    setReservation(next);
-    setItems((draft) => draft === reservation.items ? next.items : draft);
-    setItemsLocked(false);
-    onSaved(next.id);
+  async function save(method: 'PUT' | 'POST' | 'PATCH', suffix: string, body: unknown, message: string) {
+    const { reservation: saved } = await api.send<{ reservation: Reservation }>(method, path + suffix, body);
+    setReservation(saved);
+    setNotice(saved.autoVisited ? '지난 예약이라 방문완료 처리했습니다.' : message);
+    setMode('overview');
+    onSaved(saved.id);
     try {
-      const data = await api.get<DetailData>(path);
-      setAudit(data.audit);
-      return true;
+      const updated = await api.get<DetailData>(path);
+      setAudit(updated.audit);
     } catch {
-      setNotice('저장했습니다. 변경 기록을 다시 불러오려면 상세 화면을 다시 여세요.');
-      return false;
+      setNotice('저장했습니다. 변경 기록은 상세 화면을 다시 열면 갱신됩니다.');
     }
   }
 
-  function updateStatusInputs(next: Reservation) {
-    setConfirmed(kstWall(next.confirmedAt));
-    setVisit(next.visitDate ?? '');
-    setReason(next.cancelReason ?? '');
-  }
-
-  function saveFields() {
+  function submit() {
     void run(async () => {
-      const patch = changedFields(fields, reservation);
-      if (channel !== reservation.channel) patch.channel = channel;
-      if (memo !== reservation.memo) patch.memo = memo;
-      if (canEditConfirmation && confirmed !== kstWall(reservation.confirmedAt)) patch.confirmedAt = confirmation();
-      if (reservation.status === 'visited' && visit !== (reservation.visitDate ?? '')) patch.visitDate = visit || null;
-      if (reservation.status === 'cancelled' && reason !== (reservation.cancelReason ?? '')) patch.cancelReason = reason || null;
-      if (Object.keys(patch).length === 0) {
-        setNotice('바뀐 항목이 없습니다.');
-        return;
-      }
-      const { reservation: next } = await api.send<{ reservation: Reservation }>('PATCH', path, patch);
-      setFields(fieldsOf(next));
-      setChannel(next.channel);
-      setMemo(next.memo);
-      updateStatusInputs(next);
-      if (await refresh(next)) setNotice('예약 정보를 저장했습니다.');
-    });
-  }
-
-  function changeStatus(to: Status) {
-    void run(async () => {
-      let body: ChangeStatus;
-      switch (to) {
-        case 'confirmed':
-          body = confirmed !== kstWall(reservation.confirmedAt) ? { to, confirmedAt: confirmation() } : { to };
+      switch (mode) {
+        case 'edit':
+        case 'guest': {
+          const patch = changedFields(fields, r);
+          if (channel !== r.channel) patch.channel = channel;
+          if (memo !== r.memo) patch.memo = memo;
+          if (r.status === 'visited' && visit !== r.visitDate) patch.visitDate = visit || null;
+          if (!Object.keys(patch).length) { setMode('overview'); return; }
+          await save('PATCH', '', patch, '예약 정보를 저장했습니다.');
           break;
-        case 'visited':
-          body = visit && visit !== reservation.visitDate ? { to, visitDate: visit } : { to };
+        }
+        case 'items':
+          await save('PUT', '/items', { items }, '정산을 저장했습니다.');
           break;
-        case 'cancelled':
-          body = { to, cancelReason: reason || null };
+        case 'schedule': {
+          if (r.amount === null) throw new ApiError('VALIDATION', 400, '정산을 먼저 저장하세요.');
+          let confirmedAt: string;
+          try { confirmedAt = kstWallToInstant(date + 'T' + time).toISOString(); }
+          catch { throw new ApiError('VALIDATION', 400, '예약 날짜와 시간을 확인하세요.'); }
+          await save('PATCH', '', { confirmedAt }, r.status === 'confirmed' ? '예약 일시를 변경했습니다.' : '일정을 저장했습니다. 예약을 최종 확정하세요.');
           break;
-        case 'reviewing':
-          body = { to };
+        }
+        case 'book':
+        case 'visit':
+        case 'cancel': {
+          const status: ChangeStatus = mode === 'book' ? { to: 'confirmed', confirmedAt: r.confirmedAt } :
+            mode === 'visit' ? { to: 'visited', visitDate: visit } : { to: 'cancelled', cancelReason: reason || null };
+          await save('POST', '/status', status, mode === 'book' ? '예약을 확정했습니다.' : mode === 'visit' ? '방문완료 처리했습니다.' : '예약을 취소했습니다.');
+          break;
+        }
+        case 'delete':
+          if (!canDelete) return;
+          await api.send<null>('DELETE', path);
+          onDeleted(r.id);
           break;
       }
-      const { reservation: next } = await api.send<{ reservation: Reservation }>('POST', `${path}/status`, body);
-      updateStatusInputs(next);
-      if (await refresh(next)) {
-        setNotice(next.autoVisited ? '지난 날짜로 확정되어 자동으로 방문완료 처리됐습니다.' : '예약 상태를 바꿨습니다.');
-      }
     });
   }
 
-  function saveItems() {
-    void run(async () => {
-      const { reservation: next } = await api.send<{ reservation: Reservation }>('PUT', `${path}/items`, { items });
-      setItems(next.items);
-      setEditingItems(false);
-      if (await refresh(next)) setNotice('시술·금액을 저장했습니다.');
-    });
-  }
-
-  let priceConfirmedAt = reservation.confirmedAt;
-  if (canEditConfirmation) {
-    try {
-      priceConfirmedAt = confirmation();
-    } catch {
-      // 편집 중인 시각을 해석할 수 없을 때는 저장된 일시로 가격표를 유지한다.
-    }
-  }
-  const bookingMonth = bookingMonthOf({
-    status: reservation.status,
-    confirmedAt: priceConfirmedAt,
-    visitDate: visit || reservation.visitDate,
-    preferred1Date: fields.preferred[0].date,
-  }, today);
-
-  function remove() {
-    if (!canDelete || locked.current || !window.confirm(`${reservation.name}님의 예약을 삭제할까요?`)) return;
-    void run(async () => {
-      await api.send<null>('DELETE', path);
-      onDeleted(reservation.id);
-    });
-  }
-
+  const visitField = <ReservationField label="방문일" error={errors.visitDate}>
+    {input => <input {...input} type="date" className={INPUT_CLASS} max={today} value={visit} onChange={e => setVisit(e.target.value)} />}
+  </ReservationField>;
+  const scheduledLabel = r.status === 'visited' ? '방문일' : scheduled ? '예약 일시' : '희망 일시';
+  const disabled = busy || (mode === 'schedule' && (!date || !time || r.amount === null)) ||
+    (mode === 'book' && (!r.confirmedAt || r.amount === null || r.status !== 'reviewing')) ||
+    (mode === 'visit' && (!visit || visit > today)) || (mode === 'delete' && !canDelete);
   return (
-    <div className="space-y-4 p-4" aria-busy={busy}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="break-words font-semibold">{reservation.name}</h2>
-          <p className="text-xs text-muted-foreground">
-            {CHANNEL_LABELS[reservation.channel]} · 등록 {reservation.registeredDate}
+    <div aria-busy={busy} className="min-w-0 break-words text-sm">
+      <header className="sticky top-0 z-10 flex items-center gap-1 border-b bg-card px-4 py-3">
+        <h2 className="mr-auto text-base font-semibold">예약 상세</h2>
+        <span className="mr-2 text-xs tabular-nums text-muted-foreground">{position}</span>
+        {([['이전 예약', onPrevious], ['다음 예약', onNext]] as const).map(([title, action], i) =>
+          <Button key={title} type="button" title={title} aria-label={title} size="icon" variant="ghost" className="h-8 w-8"
+            onClick={action} disabled={!action || busy}><svg width="16" height="16" viewBox="0 0 16 16" className={i ? '' : 'rotate-180'}>
+            <path d="m3 6 5 5 5-5" stroke="currentColor" strokeWidth="1.6" fill="none"/></svg></Button>)}
+        <Button type="button" aria-label="닫기" variant="ghost" size="icon" className="h-8 w-8" onClick={onClose}>
+          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.5"/></svg>
+        </Button>
+      </header>
+      <div className="space-y-4 px-5 py-4">
+        <section className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <h3 className="min-w-0 flex-1 break-words text-lg font-semibold">{r.nameKo || r.name}</h3>
+            <CopyText text={name} label="이름 복사" />
+            <ReservationStatus row={r} />
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {[r.nameKo ? r.name : '', r.nationality, r.visitKind, CHANNEL_LABELS[r.channel]].filter(Boolean).join(' · ')}
           </p>
+          <details>
+            <summary className="cursor-pointer text-xs text-muted-foreground">고객 정보</summary>
+            <dl className="mt-2 grid grid-cols-[68px_1fr] gap-2 text-[13px]">
+              <dt>생년월일</dt><dd>{r.birthDate || '미입력'} · {GENDER_LABELS[r.gender]}</dd>
+              <dt>전화번호</dt><dd>{r.phone || '미입력'}</dd>
+              <dt>상담 / 통역</dt><dd>{ANSWER_LABELS[r.consultRequired]} / {ANSWER_LABELS[r.interpreterRequired]}</dd>
+              <dt>시술 이력</dt><dd>{r.treatmentHistory || '미입력'}</dd>
+              <dt>유입 경로</dt><dd>{REFERRAL_LABELS[r.referral.category]}</dd>
+              <dt>등록일</dt><dd>{r.registeredDate}</dd>
+            </dl>
+          </details>
+        </section>
+        <section className="space-y-2 border-t pt-4">
+          <p className="text-base font-semibold tabular-nums">
+            {r.status === 'visited' ? r.visitDate : scheduled || preferredText(r.preferred[0])}
+            <span className="ml-2 text-xs font-normal text-muted-foreground">{scheduledLabel}</span>
+          </p>
+          {(scheduled || r.preferred.slice(1).some(p => p.raw || p.date)) &&
+            <details className="space-y-1 text-xs text-muted-foreground">
+              <summary className="cursor-pointer">다른 희망 일시</summary>
+              {r.preferred.map((p, i) => (i || scheduled) && (p.raw || p.date) ?
+                <p key={i}>{i+1}순위 · {preferredText(p)}</p> : null)}
+            </details>}
+          <dl className="grid grid-cols-[70px_minmax(0,1fr)] gap-2 pt-2 text-[13px] [&_dt]:text-muted-foreground">
+            <dt>시술</dt><dd>{r.concernsKo || r.concerns || '미입력'}</dd>
+            <dt>희망 예산</dt><dd>{r.budget || '미입력'}</dd>
+            <dt>매출 정산</dt><dd className="font-semibold">{r.amount === null ? '미정산' : won(r.amount)}</dd>
+            <dt>동행자</dt><dd>{r.companion || '미입력'}</dd>
+            {r.cancelReason && <><dt>취소 사유</dt><dd>{CANCEL_LABELS[r.cancelReason]}</dd></>}
+            {r.memo && <><dt>메모</dt><dd className="whitespace-pre-wrap">{r.memo}</dd></>}
+          </dl>
+        </section>
+        {r.status !== 'cancelled' && <ClinicMessage fields={r} confirmedAt={r.confirmedAt} compact />}
+        <div className="space-y-3 border-t pt-3 text-xs text-muted-foreground">
+          {!!r.items.length && <details><summary className="cursor-pointer">정산 내역</summary>
+            <ReservationItemsSummary items={r.items} amount={r.amount} hint={REVENUE_HINT[r.status]} /></details>}
+          <details><summary className="cursor-pointer">폼 원문</summary>
+            <p className="mt-2 whitespace-pre-wrap">{r.rawText || '저장된 원문이 없습니다.'}</p></details>
+          <details><summary className="cursor-pointer">변경 기록</summary><ReservationHistory audit={audit} /></details>
         </div>
-        <span className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLE[reservation.status]}`}>
-          {reservation.cancelReason === 'no_show' ? '취소 · 노쇼' : STATUS_LABELS[reservation.status]}
-          {reservation.autoVisited && ' · 자동'}
-        </span>
-        <Button type="button" size="sm" variant="outline" onClick={onClose}>닫기</Button>
       </div>
-
-      <fieldset disabled={busy} className={SECTION}>
-        <h3 className={HEADING}>상태 바꾸기</h3>
-        <div className="flex flex-wrap items-end gap-2">
-          {STATUSES.filter((status) => status !== 'cancelled').map((status) => (
-            <Button key={status} type="button" variant="outline" size="sm" disabled={reservation.status === status}
-              onClick={() => changeStatus(status)}>{STATUS_LABELS[status]}</Button>
-          ))}
-          <ReservationField label="취소 사유" error={fieldError(errors, 'cancelReason')}>
-            {(input) => (
-              <select {...input} className={INPUT_CLASS} value={reason}
-                onChange={(event) => setReason(event.target.value as CancelReason | '')}>
-                <option value="">취소 사유 (선택)</option>
-                {Object.entries(CANCEL_LABELS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-              </select>
-            )}
-          </ReservationField>
-          <Button type="button" variant="outline" size="sm" disabled={reservation.status === 'cancelled'}
-            onClick={() => changeStatus('cancelled')}>취소로 바꾸기</Button>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <ReservationField label="확정 일시 (KST)" error={fieldError(errors, 'confirmedAt')}>
-            {(input) => <input {...input} type="datetime-local" className={INPUT_CLASS} value={confirmed}
-              onChange={(event) => setConfirmed(event.target.value)} />}
-          </ReservationField>
-          <ReservationField label="방문일" error={fieldError(errors, 'visitDate')}>
-            {(input) => <input {...input} type="date" className={INPUT_CLASS} value={visit} max={today}
-              onChange={(event) => setVisit(event.target.value)} />}
-          </ReservationField>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          검토중·확정 예약의 확정 일시를 저장하면 방문일도 같은 날짜로 바뀝니다.
-          확정된 예약은 방문일 다음 날 0시에 자동으로 방문완료 처리됩니다.
-        </p>
-      </fieldset>
-
-      {editingItems && reservation.status !== 'cancelled' && !itemsLocked ? (
-        <div className="space-y-2">
-          <ReservationItemsEditor value={items} onChange={setItems} concerns={fields.concerns} bookingMonth={bookingMonth}
-            savedAmount={items === reservation.items ? reservation.amount : undefined} onSave={saveItems}
-            disabled={busy} error={fieldError(errors, 'items')} hint={REVENUE_HINT[reservation.status]} />
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
-            setItems(reservation.items);
-            setEditingItems(false);
-            setError('');
-            setErrors({});
-          }}>시술 편집 취소</Button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <ReservationItemsSummary items={reservation.items} amount={reservation.amount}
-            hint={itemsLocked ? undefined : REVENUE_HINT[reservation.status]} />
-          {reservation.status !== 'cancelled' && !itemsLocked && (
-            <Button type="button" size="sm" variant="outline" disabled={busy}
-              onClick={() => setEditingItems(true)}>시술·금액 수정</Button>
-          )}
-        </div>
-      )}
-
-      <fieldset disabled={busy} className={SECTION}>
-        <h3 className={HEADING}>예약 정보</h3>
-        <ReservationFieldsEditor value={fields} onChange={setFields} today={today} errors={errors} />
-        <ReservationField label="채널" error={fieldError(errors, 'channel')}>
-          {(input) => (
-            <select {...input} className={INPUT_CLASS} value={channel}
-              onChange={(event) => setChannel(event.target.value as Reservation['channel'])}>
-              <option value="instagram_direct">{CHANNEL_LABELS.instagram_direct}</option>
-              <option value="wec">{CHANNEL_LABELS.wec}</option>
-            </select>
-          )}
-        </ReservationField>
-        <ReservationField label="메모" error={fieldError(errors, 'memo')}>
-          {(input) => <textarea {...input} className={INPUT_CLASS} value={memo} maxLength={LIMITS.memo} rows={2}
-            onChange={(event) => setMemo(event.target.value)} />}
-        </ReservationField>
-        <Button type="button" size="sm" onClick={saveFields}>예약 정보 저장</Button>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-      </fieldset>
-
-      <section className={SECTION}>
-        <h3 className={HEADING}>폼 원문</h3>
-        <p className="whitespace-pre-wrap break-words rounded-md bg-muted/60 p-3 text-sm">
-          {reservation.rawText || '저장된 원문이 없습니다.'}
-        </p>
-      </section>
-      <section className={SECTION}>
-        <h3 className={HEADING}>변경 기록</h3>
-        <ReservationHistory audit={audit} />
-      </section>
-      {canDelete && (
-        <div className={SECTION}>
-          <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={remove}>예약 삭제</Button>
-        </div>
+      <div className="sticky bottom-0 space-y-2 border-t bg-card px-4 py-3">
+        {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+        <fieldset disabled={busy} className="flex gap-1.5">
+          <Button variant="outline" size="sm" className="flex-1" onClick={() => setMode('edit')}>수정</Button>
+          {r.status !== 'cancelled' && <Button variant={r.amount === null ? 'default' : 'outline'} size="sm" className="flex-1"
+            onClick={() => setMode('items')}>정산</Button>}
+          {next && <Button variant={r.amount === null ? 'secondary' : 'default'} size="sm" className="flex-1"
+            disabled={r.status === 'reviewing' && r.amount === null} onClick={() => setMode(next.mode)}>{next.label}</Button>}
+          {(active || canDelete) && <Button size="sm" variant="outline" aria-label="더보기" aria-expanded={mode === 'more'}
+            onClick={() => setMode(mode === 'more' ? 'overview' : 'more')}>···</Button>}
+        </fieldset>
+        {mode === 'more' && <div className="flex flex-wrap items-center gap-1">
+          {active && <>
+            <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setMode('guest')}>{r.companion ? '동반 수정' : '동반 추가'}</Button>
+            {r.confirmedAt && <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setMode('schedule')}>일정 변경</Button>}
+            <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setMode('cancel')}>예약 취소</Button>
+          </>}
+          {canDelete && <Button size="sm" variant="ghost" className="ml-auto px-2 text-xs text-red-700" onClick={() => setMode('delete')}>삭제</Button>}
+        </div>}
+        {r.status === 'reviewing' && r.amount === null && <p className="text-xs text-muted-foreground">정산을 저장하면 확정할 수 있습니다.</p>}
+        {r.status === 'confirmed' && <p className="text-xs text-muted-foreground">예약일이 지나면 자동으로 방문완료 처리됩니다.</p>}
+      </div>
+      {mode !== 'overview' && mode !== 'more' && (
+        <ActionDialog title={dialogTitles[mode]} busy={busy} wide={mode === 'edit'} error={error}
+          close={() => setMode('overview')}
+          actions={mode !== 'items' && <Button type="button" size="sm" disabled={disabled}
+            variant={mode === 'cancel' || mode === 'delete' ? 'destructive' : 'default'} onClick={submit}>
+            {mode === 'edit' || mode === 'guest' ? '수정 저장' : mode === 'schedule' && r.status === 'confirmed' ? '일정 변경' : dialogTitles[mode]}
+          </Button>}>
+          {mode !== 'edit' && <p className="text-sm font-semibold">{name}
+            <span className="ml-2 text-xs font-normal text-muted-foreground">{scheduled || preferredText(r.preferred[0])}</span>
+          </p>}
+          {mode === 'edit' && <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_1fr]">
+            <div className="min-w-0 space-y-3">
+              <ReservationFieldsEditor value={fields} onChange={setFields} today={today} errors={errors}
+                channelField={<ReservationField label="채널" error={errors.channel}>
+                  {input => <select {...input} className={INPUT_CLASS} value={channel} onChange={e => setChannel(e.target.value as Reservation['channel'])}>
+                    <option value="instagram_direct">{CHANNEL_LABELS.instagram_direct}</option>
+                    <option value="wec">{CHANNEL_LABELS.wec}</option>
+                  </select>}
+                </ReservationField>} />
+              {r.status === 'visited' && visitField}
+              <ReservationField label="메모" error={errors.memo}>
+                {input => <textarea {...input} className={INPUT_CLASS} value={memo} maxLength={LIMITS.memo} rows={2}
+                  onChange={e => setMemo(e.target.value)} />}
+              </ReservationField>
+            </div>
+            <ClinicMessage fields={fields} confirmedAt={r.confirmedAt} />
+          </div>}
+          {mode === 'guest' && <ReservationField label="동행자 (이름·생년월일)" error={errors.companion}>
+            {input => <textarea {...input} value={fields.companion ?? ''} maxLength={LIMITS.raw} className={INPUT_CLASS}
+              onChange={e => setFields({ ...fields, companion: e.target.value })} />}
+          </ReservationField>}
+          {mode === 'items' && <ReservationItemsEditor value={items} onChange={setItems} concerns={concerns}
+            bookingMonth={month} onSave={submit} disabled={busy || r.status === 'cancelled'}
+            hint={r.budget ? '희망 예산 ' + r.budget : undefined} error={fieldError(errors, 'items')} />}
+          {mode === 'schedule' && <>
+            <h3 className="font-semibold">클리닉과 조율한 일시를 선택하세요.</h3>
+            {r.preferred.map((p, i) => p.at || p.date ? (
+              <label key={i} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-[:checked]:border-primary has-[:checked]:bg-blue-50">
+                <input type="radio" name="schedule" checked={pick === i} onChange={() => {
+                  setPick(i); setDate(p.date || kstWall(p.at).slice(0, 10)); setTime(kstWall(p.at).slice(11));
+                }} />
+                {preferredText(p)} <span className="ml-auto text-xs text-muted-foreground">{i + 1}순위</span>
+              </label>
+            ) : null)}
+            <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
+              <input type="radio" name="schedule" checked={pick < 0} onChange={() => setPick(-1)} />직접 입력
+            </label>
+            {(pick < 0 || !r.preferred[pick]?.at) && <div className="grid grid-cols-2 gap-2">
+              <input aria-label="예약 날짜" type="date" className={INPUT_CLASS} value={date} onChange={e => { setPick(-1); setDate(e.target.value); }} />
+              <input aria-label="예약 시각" type="time" className={INPUT_CLASS} value={time} onChange={e => setTime(e.target.value)} />
+            </div>}
+            <p className="text-xs text-muted-foreground">한국 시간 기준 · {r.amount === null ? '정산을 먼저 저장하세요.' : '정산 완료 ' + won(r.amount)}</p>
+          </>}
+          {mode === 'book' && <p>{r.amount !== null && scheduled ? `정산 금액 ${won(r.amount)}으로 위 예약을 확정할까요?` : '금액과 일정을 먼저 저장하세요.'}</p>}
+          {mode === 'visit' && visitField}
+          {mode === 'cancel' && <ReservationField label="취소 사유" error={errors.cancelReason}>
+            {input => <select {...input} className={INPUT_CLASS} value={reason} onChange={e => setReason(e.target.value as CancelReason | '')}>
+              <option value="">선택 사항</option>
+              <option value="customer_request">고객 요청</option>
+              <option value="schedule_unavailable">일정 조율 불가</option>
+              <option value="other">기타</option>
+            </select>}
+          </ReservationField>}
+          {mode === 'delete' && <p>예약과 정산 내역을 삭제할까요? 삭제하면 복구할 수 없습니다.</p>}
+        </ActionDialog>
       )}
     </div>
   );

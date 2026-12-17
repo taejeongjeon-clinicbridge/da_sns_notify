@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { ListPagination } from '@/components/ui/list-pagination';
 import { addDays, kstDateOf } from '@/domain/kst';
 import { priceRowErrorReason } from '@/domain/price-import';
 import { priceRowSchema, type PriceItem, type PriceRow } from '@/domain/schemas/price';
@@ -10,6 +11,7 @@ import { api, ApiError } from '@/lib/client/api';
 import { PriceImport } from './price-import';
 
 const PRICE_PATH = '/api/price-items';
+const PAGE_SIZE = 20;
 const CARD = 'rounded-lg border bg-card p-4';
 const INPUT = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const ERROR = 'break-keep text-sm text-red-700';
@@ -135,15 +137,17 @@ function AddPrice({ months, onAdded }: { months: string[]; onAdded: (item: Price
   );
 }
 
-function EditablePrice({ item, months, onSaved, onDeleted }: {
+type PriceEdit = { changes?: Draft; pending?: boolean; error?: string };
+
+function EditablePrice({ item, months, edit, onEdit, onSaved, onDeleted }: {
   item: PriceItem;
   months: string[];
+  edit?: PriceEdit;
+  onEdit: (patch: PriceEdit | null) => void;
   onSaved: (item: PriceItem) => void;
   onDeleted: (id: string) => void;
 }) {
-  const [changes, setChanges] = useState<Draft | null>(null);
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const { changes, pending = false, error } = edit ?? {};
   const locked = useRef(false);
   const draft = changes ?? draftOf(item);
 
@@ -151,8 +155,7 @@ function EditablePrice({ item, months, onSaved, onDeleted }: {
     if (locked.current) return;
     if (method === 'DELETE' && !window.confirm(`"${item.name}" (${item.eventMonth ? monthLabel(item.eventMonth) : '공통'}) 가격을 삭제할까요?`)) return;
     locked.current = true;
-    setPending(true);
-    setError('');
+    onEdit({ pending: true, error: '' });
     try {
       const path = `${PRICE_PATH}/${item.id}`;
       if (method === 'PATCH') {
@@ -166,22 +169,21 @@ function EditablePrice({ item, months, onSaved, onDeleted }: {
           const { item: updated } = await api.send<{ item: PriceItem }>('PATCH', path, patch);
           onSaved(updated);
         }
-        setChanges(null);
       } else {
         await api.send<null>('DELETE', path);
         onDeleted(item.id);
       }
+      onEdit(null);
     } catch (err) {
-      setError(errorMessage(err));
+      onEdit({ pending: false, error: errorMessage(err) });
     } finally {
       locked.current = false;
-      setPending(false);
     }
   }
 
   return (
     <tr className="border-t align-top">
-      <PriceFields inCells draft={draft} months={months} disabled={pending} onChange={setChanges} />
+      <PriceFields inCells draft={draft} months={months} disabled={pending} onChange={changes => onEdit({ changes })} />
       <td className={CELL}>
         <div className="flex gap-1">
           <Button type="button" size="sm" variant="outline" disabled={pending || !changes} onClick={() => void write('PATCH')}>저장</Button>
@@ -213,6 +215,26 @@ export function PriceTable() {
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const table = useRef<HTMLDivElement>(null);
+  // 화면에서 사라지는 행의 수정 내용과 진행 중인 저장 상태도 유지한다.
+  const [edits, setEdits] = useState(() => new Map<string, PriceEdit>());
+  function updateEdit(id: string, patch: PriceEdit | null) {
+    setEdits(previous => {
+      const next = new Map(previous);
+      if (patch) next.set(id, { ...previous.get(id), ...patch });
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function changePage(next: number) {
+    if (page === next) return;
+    setPage(next);
+    if (table.current && table.current.getBoundingClientRect().top < 0) {
+      table.current.scrollIntoView({ block: 'start' });
+    }
+  }
   const changesDuringRefresh = useRef<Map<string, PriceItem | null> | null>(null);
 
   useEffect(() => {
@@ -254,17 +276,21 @@ export function PriceTable() {
     }
   }
 
-  const items = loaded?.items ?? [];
+  const items = useMemo(() => loaded?.items ?? [], [loaded]);
   const admin = loaded?.role === 'admin';
-  const months = eventMonths(items);
+  const months = useMemo(() => eventMonths(items), [items]);
   const filterMonths = [...new Set([...months, ...(filter !== 'all' && filter !== 'common' ? [filter] : [])])].sort();
   const today = loaded ? kstDateOf(new Date(loaded.serverTime)) : '';
   const nextMonth = today && addDays(`${today.slice(0, 7)}-01`, 32).slice(0, 7);
   const selectableMonths = today ? [...new Set([today.slice(0, 7), nextMonth, ...months])] : months;
   const search = query.trim().toLowerCase();
-  const visible = items.filter((item) =>
+  const visible = useMemo(() => items.filter((item) =>
     (filter === 'all' || (item.eventMonth ?? 'common') === filter) &&
-    [item.name, ...item.keywords].some((text) => text.toLowerCase().includes(search)));
+    [item.name, ...item.keywords].some((text) => text.toLowerCase().includes(search))), [items, filter, search]);
+  const lastPage = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  if (page > lastPage) setPage(lastPage);
+  const offset = (page - 1) * PAGE_SIZE;
+  const pageRows = visible.slice(offset, offset + PAGE_SIZE);
 
   return (
     <div className="mx-auto max-w-7xl space-y-3">
@@ -286,12 +312,12 @@ export function PriceTable() {
               <span className="mr-1 text-sm text-muted-foreground">적용</span>
               {[['all', '전체'], ['common', '공통'], ...filterMonths.map((month) => [month, monthLabel(month)])].map(([value, label]) => (
                 <Button key={value} type="button" size="sm" variant={value === filter ? 'default' : 'outline'}
-                  aria-pressed={value === filter} onClick={() => setFilter(value)}>{label}</Button>
+                  aria-pressed={value === filter} onClick={() => { setFilter(value); setPage(1); }}>{label}</Button>
               ))}
             </div>
             <div className="min-w-44 flex-1">
               <input className={INPUT} type="search" aria-label="시술명 또는 찾는 말 검색" placeholder="시술명 또는 찾는 말 검색"
-                value={query} onChange={(e) => setQuery(e.target.value)} />
+                value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
             </div>
             <p className="text-sm text-muted-foreground" aria-live="polite">{items.length}개 중 {visible.length}개</p>
           </div>
@@ -303,7 +329,8 @@ export function PriceTable() {
             </section>
           )}
 
-          <div role="region" aria-label="가격표 목록" tabIndex={0} className="overflow-x-auto rounded-lg border bg-card">
+          <div ref={table} className="scroll-mt-3 overflow-hidden rounded-lg border bg-card">
+            <div role="region" aria-label="가격표 목록" tabIndex={0} className="overflow-x-auto">
             <table className={`${admin ? 'min-w-[54rem]' : 'min-w-[34rem]'} w-full text-sm`}>
               <thead className="bg-muted text-left">
                 <tr>
@@ -315,14 +342,18 @@ export function PriceTable() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((item) => admin
-                  ? <EditablePrice key={item.id} item={item} months={selectableMonths} onSaved={save} onDeleted={remove} />
+                {pageRows.map((item) => admin
+                  ? <EditablePrice key={item.id} item={item} months={selectableMonths} edit={edits.get(item.id)}
+                      onEdit={patch => updateEdit(item.id, patch)} onSaved={save} onDeleted={remove} />
                   : <ReadOnlyPrice key={item.id} item={item} />)}
                 {!visible.length && (
                   <tr><td colSpan={admin ? 5 : 4} className="p-6 text-center text-muted-foreground">조건에 맞는 시술이 없습니다.</td></tr>
                 )}
               </tbody>
             </table>
+            </div>
+            <ListPagination label="가격표 목록" page={page} pageSize={PAGE_SIZE} rowCount={pageRows.length}
+              total={visible.length} onPage={changePage} />
           </div>
           <aside className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
             <strong>희망 시술을 찾는 방법</strong>

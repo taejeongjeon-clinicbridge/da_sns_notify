@@ -1,7 +1,11 @@
-import type { RawForm, RawKey } from '../../domain/parse-post';
+import type { RawForm } from '../../domain/parse-post';
 import type { FormParser } from './form-parser';
 
-const LABELS: [RegExp, RawKey][] = [
+const LABELS: [RegExp, Exclude<keyof RawForm, 'layout'>][] = [
+  [/^(visit type|초진|방문 구분)/i, 'visitKind'],
+  [/^(budget|희망 예산|예산)/i, 'budget'],
+  [/^(treatment history|시술 이력|성형·시술 이력)/i, 'treatmentHistory'],
+  [/^(companion|동행자|동반자)/i, 'companion'],
   [/^full name\b/i, 'name'],
   [/^nationality\b/i, 'nationality'],
   [/^date of birth\b/i, 'birthDate'],

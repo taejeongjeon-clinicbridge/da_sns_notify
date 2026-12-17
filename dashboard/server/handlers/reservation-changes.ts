@@ -52,7 +52,18 @@ export function changeStatusHandler(
 ): Promise<{ reservation: Reservation }> {
   const request = { ...input, origin: originOf(ctx) };
   const today = kstDateOf(ctx.now);
-  return change(ctx, id, (reservation) => applyStatusChange(reservation, request, today));
+  return change(ctx, id, (reservation) => {
+    if (request.origin === 'web' && request.to === 'confirmed') {
+      if (reservation.amount === null) throw appError('VALIDATION', '정산을 먼저 저장하세요.');
+      if (!reservation.confirmedAt || (request.confirmedAt && request.confirmedAt !== reservation.confirmedAt)) {
+        throw appError('CONFIRM_NEEDS_DATETIME', '먼저 일정을 확정하세요.');
+      }
+    }
+    if (request.origin === 'web' && request.to === 'visited' && reservation.status !== 'confirmed') {
+      throw appError('VALIDATION', '예약을 확정한 뒤 방문완료로 변경하세요.');
+    }
+    return applyStatusChange(reservation, request, today);
+  });
 }
 
 export async function patchReservationHandler(
@@ -62,7 +73,12 @@ export async function patchReservationHandler(
   assertBirthDate(input.birthDate, ctx);
   const origin = originOf(ctx);
   const today = kstDateOf(ctx.now);
-  return change(ctx, id, (reservation) => applyPatch(reservation, input, origin, today));
+  return change(ctx, id, (reservation) => {
+    if (origin === 'web' && input.confirmedAt && reservation.amount === null) {
+      throw appError('VALIDATION', '정산을 먼저 저장하세요.');
+    }
+    return applyPatch(reservation, input, origin, today);
+  });
 }
 
 export function putItemsHandler(
@@ -72,6 +88,7 @@ export function putItemsHandler(
   const origin = originOf(ctx);
   return change(ctx, id, (reservation) => {
     if (reservation.status === 'cancelled') return { error: 'ITEMS_LOCKED_CANCELLED' };
+    if (origin === 'web' && !items.length) throw appError('VALIDATION', '정산할 항목을 추가하세요.');
     if (JSON.stringify(reservation.items) === JSON.stringify(items)) return { patch: {}, audit: [] };
 
     const amount = amountOf(items);

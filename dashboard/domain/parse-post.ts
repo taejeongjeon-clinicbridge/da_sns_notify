@@ -8,8 +8,11 @@ export const RAW_KEYS = [
   'concerns', 'preferred1', 'preferred2', 'preferred3', 'referral',
 ] as const;
 
+export const KOREAN_KEYS = ['nameKo', 'nationalityKo', 'concernsKo'] as const;
+
 export type RawKey = (typeof RAW_KEYS)[number];
-export type RawForm = Record<RawKey, string | null> & { layout: 'form' | 'free' | 'several' };
+export const CLINIC_KEYS = ['visitKind', 'budget', 'treatmentHistory', 'companion'] as const;
+export type RawForm = Partial<Record<typeof CLINIC_KEYS[number], string | null>> & Record<RawKey, string | null> & { layout: 'form' | 'free' | 'several' };
 
 export type ParseResponse = ParsedForm & { itemsDraft: Item[] };
 
@@ -253,10 +256,34 @@ export function postProcess(raw: unknown, text: string, today: string): ParsedFo
     return { date, at, raw: rawValue };
   };
 
+  // 번역은 원문 대조와 예약폼 판정에서 제외하고, 대응하는 원문이 있을 때만 사용한다.
+  function korean(key: typeof KOREAN_KEYS[number], original: string, limit: number) {
+    const translated = input[key];
+    if (!original || typeof translated !== 'string') return '';
+    const value = cleanText(translated.trim());
+    return value.length <= limit && /[가-힣]/.test(value) ? value : '';
+  }
+  const nameKo = korean('nameKo', values.name, LIMITS.name).replace(/[\r\n]+/g, ' ');
+  const concernsKo = korean('concernsKo', values.concerns, LIMITS.concerns);
+  const nationality = /^(singapore(an)?|sgp?|싱가포르|싱가폴)$/i.test(values.nationality)
+    ? '싱가폴'
+    : korean('nationalityKo', values.nationality, LIMITS.nationality).replace(/[\r\n]+/g, ' ') || values.nationality;
+
+  const clinic: Partial<ReservationFields> = {};
+  for (const key of CLINIC_KEYS) {
+    const rawField = input[key];
+    if (typeof rawField !== 'string') continue;
+    const value = cleanText(rawField.trim()).slice(0, key === 'budget' ? 200 : key === 'visitKind' ? 100 : LIMITS.raw);
+    if (value && isWrittenIn(value, source)) clinic[key] = value;
+  }
+
   return {
     fields: {
+      ...clinic,
       name: values.name,
-      nationality: values.nationality,
+      ...(nameKo && { nameKo }),
+      ...(concernsKo && { concernsKo }),
+      nationality,
       birthDate: birth?.date ?? null,
       phone: values.phone,
       gender: values.gender as ReservationFields['gender'],

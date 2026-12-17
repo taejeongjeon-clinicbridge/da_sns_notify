@@ -54,6 +54,12 @@ export interface ReservationsTable {
   thread_id: string | null;
   thread_customer_name: string | null;
   name: string;
+  name_ko: Generated<string>;
+  visit_kind: Generated<string>;
+  budget: Generated<string>;
+  treatment_history: Generated<string>;
+  companion: Generated<string>;
+  concerns_ko: Generated<string>;
   nationality: Generated<string>;
   birth_date: string | null;
   phone: Generated<string>;

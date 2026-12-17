@@ -9,14 +9,13 @@ import type { AdminTab, ReservationAdminSummary } from '@/domain/reservation-adm
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import { api, ApiError } from '@/lib/client/api';
 import { ReservationCreate } from './reservation-create';
-import { ReservationDetail } from './reservation-detail';
+import styles from './reservation-list.module.css';
+import { ReservationDetail, type DetailMode } from './reservation-detail';
 import { BASIS_LABELS, ReservationFilters } from './reservation-filters';
 import type { FilterSelection } from './reservation-filters';
 import { ReservationList, ReservationListControls } from './reservation-list';
 import { ReservationSummary } from './reservation-summary';
 
-type Me = { user: { role: 'admin' | 'counselor' }; serverTime: string };
-type FocusRequest = { id: string; adjusted: boolean };
 type Load<T> =
   | { state: 'pending' }
   | { state: 'done'; data: T }
@@ -54,7 +53,7 @@ export function ReservationAdmin({ initialFocusId = null }: { initialFocusId?: s
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">예약 관리</h1>
+      {me.state !== 'done' && <h1 className="text-xl font-semibold">예약 관리</h1>}
       {me.state === 'pending' && <p role="status">사용자 정보를 불러오는 중입니다.</p>}
       {me.state === 'error' && <LoadError error={me.error} label="사용자"
         retry={() => { setMe({ state: 'pending' }); setReloadMe((count) => count + 1); }} />}
@@ -76,6 +75,8 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
   const [page, setPage] = useState(1);
   const [focus, setFocus] = useState<FocusRequest | null>(initialFocusId ? { id: initialFocusId, adjusted: false } : null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<DetailMode>('overview');
+  const [filters, setFilters] = useState(false);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState('');
   const [summary, setSummary] = useState<Load<ReservationAdminSummary>>({ state: 'pending' });
@@ -92,6 +93,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
   useEffect(() => {
     if (!searchPending) return;
     const timer = window.setTimeout(() => {
+      setSelectedId(null);
       setQuery(search.trim());
       setPage(1);
       setFocus(null);
@@ -124,6 +126,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
         if (!current) return;
         if (focus && data.focus) {
           if (data.focus.found) {
+            setMode('overview');
             setSelectedId(focus.id);
             setCreating(false);
           } else if (data.focus.registeredDate && !focus.adjusted) {
@@ -153,6 +156,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
     // 등록일 기준으로 바꿀 때 미래 주 선택을 이번 주로 되돌린다.
     const limit = periodEndLimit(today, { ...options, allowFuture: next.basis === 'booking' });
     if (next.week && next.week > limit) next = { ...next, week: undefined };
+    setSelectedId(null);
     setSelection(next);
     setPage(1);
     setFocus(null);
@@ -165,6 +169,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
   }
 
   function chooseTab(next: AdminTab) {
+    setSelectedId(null);
     setTab(next);
     setPage(1);
     setFocus(null);
@@ -172,10 +177,13 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
 
   function choosePage(next: number) {
     setFocus(null);
+    setSelectedId(null);
     setPage(next);
   }
 
-  function selectRow(id: string) {
+  function selectRow(id: string, next: DetailMode = 'overview') {
+    setMode(next);
+    setNotice('');
     if (focus && lastList) setPage(lastList.page);
     setFocus(null);
     setSelectedId(id);
@@ -215,34 +223,47 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
     reloadReservations();
   }
 
+  const rows = lastList?.rows ?? [];
+  const index = rows.findIndex(row => row.id === selectedId);
+  const special = tab === 'late' || tab === 'no_amount';
   return (
-    <>
-      <ReservationFilters selection={selection} range={{ from, to }} today={today} options={options}
-        onChange={changeFilter} onApply={applyCustom} />
-      {summary.state === 'pending' && <p role="status" className="text-sm text-muted-foreground">예약 요약을 불러오는 중입니다.</p>}
-      {summary.state === 'error' && <LoadError error={summary.error} label="예약 요약" retry={() => setReloadSummary((count) => count + 1)} />}
-      {summary.state === 'done' && <ReservationSummary summary={summary.data} basis={basis} onTab={chooseTab} />}
-      <ReservationListControls tab={tab} tabCounts={lastList?.tabCounts} search={search}
-        onSearch={setSearch} onTab={chooseTab} onCreate={openCreate} />
-      {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice}</p>}
-      <div className={selectedId ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]' : 'w-full'}>
-        <div className="min-w-0 space-y-2">
-          {(list.state === 'pending' || searchPending) && <p role="status" className="text-sm text-muted-foreground">예약 목록을 불러오는 중입니다.</p>}
-          {list.state === 'error' && !searchPending && <LoadError error={list.error} label="예약 목록" retry={() => setReloadList((count) => count + 1)} />}
-          {lastList && (
-            <ReservationList result={lastList} today={today}
-              sortLabel={tab === 'late' ? '오래 기다린 순' : `${BASIS_LABELS[basis]}이 늦은 순`}
-              tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />
-          )}
+    <div className={styles.workspace}>
+      <div className={styles.main}>
+        <div className="space-y-3">
+          <ReservationListControls tab={tab} tabCounts={lastList?.tabCounts} search={search}
+            onSearch={setSearch} onTab={chooseTab} onCreate={openCreate}
+            filter={<Button size="sm" variant={filters ? 'secondary' : 'outline'} aria-expanded={filters}
+              onClick={() => setFilters(!filters)}>
+              <svg width="16" height="16" className="mr-1" viewBox="0 0 20 20" stroke="currentColor" fill="none" aria-hidden="true">
+                <path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>
+              </svg>필터
+            </Button>} />
+          {filters && <div className="space-y-3 rounded-xl border p-4">
+            <ReservationFilters selection={selection} range={{ from, to }} today={today} options={options}
+              onChange={changeFilter} onApply={applyCustom} />
+            {summary.state === 'pending' && <p role="status" className="text-sm text-muted-foreground">예약 요약을 불러오는 중입니다.</p>}
+            {summary.state === 'error' && <LoadError error={summary.error} label="예약 요약" retry={() => setReloadSummary(n => n + 1)} />}
+            {summary.state === 'done' && <ReservationSummary summary={summary.data} basis={basis} onTab={chooseTab} />}
+          </div>}
+          {special && <Button size="sm" variant="secondary" onClick={() => chooseTab('all')}>
+            {tab === 'late' ? '응대 지연' : '금액 미입력'} 해제
+          </Button>}
+          {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice}</p>}
+          {list.state === 'pending' && !lastList && <p role="status" className="text-sm">예약을 불러오는 중입니다.</p>}
+          {list.state === 'error' && <LoadError error={list.error} label="예약 목록" retry={() => setReloadList(n => n + 1)} />}
+          {lastList && <ReservationList result={lastList} today={today}
+            sortLabel={tab === 'late' ? '오래 기다린 순' : q ? '전체 기간 검색' : `${BASIS_LABELS[basis]} ${from} ~ ${to} · 한국 시간`}
+            tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />}
         </div>
-        {selectedId && (
-          <aside aria-label="예약 상세" className="min-w-0 rounded-xl border bg-card xl:sticky xl:top-4">
-            <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
-              onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />
-          </aside>
-        )}
       </div>
+      {selectedId && <aside className={styles.sidebar} aria-label="예약 상세" key={selectedId}>
+        <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
+          mode={mode} onMode={setMode} position={index >= 0 ? `${index + 1} / ${rows.length}` : ''}
+          onPrevious={index > 0 ? () => selectRow(rows[index - 1].id) : undefined}
+          onNext={index >= 0 && index + 1 < rows.length ? () => selectRow(rows[index + 1].id) : undefined}
+          onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />
+      </aside>}
       {creating && <ReservationCreate today={today} onClose={() => setCreating(false)} onCreated={reservationCreated} />}
-    </>
+    </div>
   );
 }

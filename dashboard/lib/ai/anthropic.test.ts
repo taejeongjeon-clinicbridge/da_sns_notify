@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RAW_KEYS } from '../../domain/parse-post';
+import { CLINIC_KEYS, KOREAN_KEYS, RAW_KEYS } from '../../domain/parse-post';
 import { createAnthropicParser, type AiMessage, type SendMessage } from './anthropic';
 import { buildParseRequest, PARSE_TOOL_NAME } from './prompt';
 
@@ -26,8 +26,8 @@ describe('예약 폼 AI 파서', () => {
     expect(request.tools).toHaveLength(1);
     const [tool] = request.tools;
     expect(tool.name).toBe(PARSE_TOOL_NAME);
-    expect(Object.keys(tool.input_schema.properties)).toEqual(['layout', ...RAW_KEYS]);
-    expect(tool.input_schema.required).toEqual(['layout', ...RAW_KEYS]);
+    expect(Object.keys(tool.input_schema.properties)).toEqual(['layout', ...RAW_KEYS, ...CLINIC_KEYS, ...KOREAN_KEYS]);
+    expect(tool.input_schema.required).toEqual(['layout', ...RAW_KEYS, ...KOREAN_KEYS, ...CLINIC_KEYS]);
     expect(tool.input_schema.properties.layout.enum).toEqual(['form', 'free', 'several']);
     expect(tool.input_schema.additionalProperties).toBe(false);
   });

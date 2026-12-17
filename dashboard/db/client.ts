@@ -1,5 +1,5 @@
 // DB 접속을 만드는 유일한 곳(구조 문서 3장). 다른 곳에서 pg.Pool·Kysely 를 새로 만들지 않는다.
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { isDevelopment, loadDbConfig } from '../lib/config';
 import { log } from '../lib/log';
@@ -103,4 +103,26 @@ export async function closeDb(): Promise<void> {
   const db = store.__inboundDb;
   store.__inboundDb = undefined;
   await db?.destroy();
+}
+
+// 개발 서버를 재시작하면 메모리의 예약도 사라진다. 변경 전부터 열린 DB에만 새 열을 추가한다.
+const prepared = new WeakMap<Db, Promise<void>>();
+export async function prepareDevReservations(db: Db): Promise<void> {
+  if (!isDevelopment() || db !== store.__inboundDb) return;
+  let task = prepared.get(db);
+  if (!task) {
+    task = (async () => {
+      const { rows } = await sql<{ ready: boolean }>`
+        select exists(select 1 from information_schema.columns
+          where table_name = 'reservations' and column_name = 'companion') as ready
+      `.execute(db);
+      if (rows[0]?.ready) return;
+      const { readFile } = await import('node:fs/promises');
+      const ddl = await readFile('db/migrations/0006_reservation_clinic.sql', 'utf8');
+      await sql.raw(ddl).execute(db);
+    })();
+    prepared.set(db, task);
+    task.catch(() => prepared.delete(db));
+  }
+  return task;
 }

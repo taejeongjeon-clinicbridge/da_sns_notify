@@ -1,4 +1,4 @@
-import { RAW_KEYS, type RawKey } from '../../domain/parse-post';
+import { CLINIC_KEYS, KOREAN_KEYS, RAW_KEYS, type RawKey } from '../../domain/parse-post';
 
 export const PARSE_TOOL_NAME = 'return_reservation_form';
 
@@ -29,8 +29,9 @@ const PROPERTIES: Record<RawKey, { type: unknown; enum?: readonly string[]; desc
 export const SYSTEM_PROMPT = `You copy appointment details out of messages that customers of a Korean skin clinic sent.
 
 Call ${PARSE_TOOL_NAME} once.
-- Copy each value exactly as the customer wrote it. Do not translate, correct, reformat or complete it.
-- If the text does not contain a value, return null (or "unknown"). Never invent a value and never infer one from another field.
+- For all fields except nameKo, nationalityKo and concernsKo, copy each value exactly as the customer wrote it. Do not translate, correct, reformat or complete it.
+- If the text does not contain a value, return null (or "unknown"). Never invent details.
+- For the three Korean fields only, render the corresponding original value in Korean. Return null when the original is missing or unclear.
 - An empty line after a form label means null. The label itself and the examples in parentheses are not values.
 - Two labels may be stuck together on one line, such as "3rd choice:10. How did you hear about us?". Read them as two lines.
 - If one person gives the same detail twice, use the later one.
@@ -46,8 +47,15 @@ const TOOL = {
     properties: {
       layout: { type: 'string', enum: ['form', 'free', 'several'] },
       ...PROPERTIES,
+      visitKind: { ...TEXT, description: 'First visit or return visit, only as explicitly written.' },
+      budget: { ...TEXT, description: 'Customer budget including currency, exactly as written.' },
+      treatmentHistory: { ...TEXT, description: 'Prior or planned procedures stated by the customer, verbatim.' },
+      companion: { ...TEXT, description: 'Explicit companion details or absence of a companion, verbatim. Not a second appointment.' },
+      nameKo: { ...TEXT, description: 'Transcribe the full passport name phonetically into Hangul in the original order. Jamie Lee → 제이미 리. Never invent a Korean alias.' },
+      nationalityKo: { ...TEXT, description: 'Korean country name for the stated nationality. Singapore or Singaporean → 싱가폴. Do not infer from phone or name.' },
+      concernsKo: { ...TEXT, description: 'Translate all concerns and requested treatments faithfully into natural Korean, preserving brand names, quantities, uncertainty and negation. Do not recommend additional treatments. lifting and calming face → 얼굴 리프팅 및 피부 진정.' },
     },
-    required: ['layout', ...RAW_KEYS],
+    required: ['layout', ...RAW_KEYS, ...KOREAN_KEYS, ...CLINIC_KEYS],
     additionalProperties: false,
   },
 };

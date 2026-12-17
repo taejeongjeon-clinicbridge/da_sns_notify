@@ -3,7 +3,7 @@
 // 둘 다 던져진 것을 오류 형식으로 바꾸고 로그를 한 줄 남긴다. CORS 헤더는 어디에도 달지 않는다.
 
 import { z } from 'zod';
-import { getDb, type Db } from '@/db/client';
+import { getDb, prepareDevReservations, type Db } from '@/db/client';
 import { identityFrom, type Identity, type Role } from '@/lib/auth/identity';
 import { loadAppConfig } from '@/lib/config';
 import { log, type Logger } from '@/lib/log';
@@ -106,7 +106,9 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
         if (minRole === 'admin' && identity.role !== 'admin') throw appError('FORBIDDEN');
 
         const input = await readInput(req, seg, schema, options?.readBody);
-        const output = await handler({ identity, db: d.getDb(), now: d.now() }, input);
+        const db = d.getDb();
+        if (d.getDb === getDb) await prepareDevReservations(db);
+        const output = await handler({ identity, db, now: d.now() }, input);
         // 그대로 두면 상태와 본문이 버려지고 200 `{}` 가 나간다. 이 글은 debugError 로만 나온다.
         if (output instanceof Response) {
           throw new Error('핸들러가 Response 를 돌려줬다. server/reply.ts 의 created(body) 나 noContent() 를 쓴다.');

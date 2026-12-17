@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { amountOf } from '@/domain/amount';
-import { copyPriceItem, selectPriceRows } from '@/domain/price-match';
+import { copyPriceItem, matchItems, selectPriceRows } from '@/domain/price-match';
 import type { PriceItem } from '@/domain/schemas/price';
 import { putItemsSchema, type Item } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
@@ -66,6 +66,8 @@ export function ReservationItemsEditor({
   const revision = useRef(0);
   const inFlight = useRef(false);
   const active = useRef(false);
+  const autoFill = useRef(value.length === 0);
+  const initial = useRef({ concerns, bookingMonth, onChange });
 
   useLayoutEffect(() => {
     active.current = true;
@@ -80,7 +82,15 @@ export function ReservationItemsEditor({
     let current = true;
     setPriceError(false);
     api.get<{ items: PriceItem[] }>('/api/price-items').then(
-      (data) => { if (current) setPrices(data.items); },
+      (data) => {
+        if (!current) return;
+        setPrices(data.items);
+        if (autoFill.current) {
+          autoFill.current = false;
+          const draft = matchItems(initial.current.concerns, data.items, initial.current.bookingMonth);
+          if (draft.length) initial.current.onChange(draft);
+        }
+      },
       () => { if (current) setPriceError(true); },
     );
     return () => { current = false; };
@@ -91,6 +101,7 @@ export function ReservationItemsEditor({
   const amount = savedAmount !== undefined ? savedAmount : valid ? amountOf(value) : null;
 
   function change(items: Item[]) {
+    autoFill.current = false;
     revision.current++;
     setMessage('');
     onChange(items);
@@ -147,7 +158,7 @@ export function ReservationItemsEditor({
     <fieldset disabled={disabled} className="space-y-3 border-t pt-4" aria-label="시술·매출">
       <h3 className="text-sm font-semibold">시술·매출</h3>
       <p className="text-xs text-muted-foreground">{bookingMonth} 가격표</p>
-      {value.length === 0 && <p className="text-sm text-muted-foreground">시술을 비워 두면 금액 미입력으로 저장합니다.</p>}
+      {value.length === 0 && <p className="text-sm text-muted-foreground">가격표에서 시술을 선택하거나 직접 항목을 추가하세요.</p>}
       {value.map((item, index) => (
         <div key={index} className="space-y-2 rounded-md border p-2">
           {item.custom
@@ -172,7 +183,9 @@ export function ReservationItemsEditor({
           </div>
         </div>
       ))}
-      <p className="text-sm font-semibold">합계 {valid ? amountLabel(amount) : '–'}</p>
+      <div className="flex items-center justify-between border-t pt-3 font-semibold">
+        <span>매출 합계</span><output className="text-xl tabular-nums text-primary">{valid ? amountLabel(amount) : '–'}</output>
+      </div>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {priceError
         ? <Button type="button" variant="outline" size="sm" onClick={() => setRetry((count) => count + 1)}>
@@ -195,7 +208,7 @@ export function ReservationItemsEditor({
         <Button type="button" variant="outline" size="sm" disabled={matching} onClick={() => void match()}>
           {matching ? '다시 찾는 중…' : '희망 시술로 다시 찾기'}
         </Button>
-        {onSave && <Button type="button" size="sm" disabled={!valid} onClick={onSave}>시술·금액 저장</Button>}
+        {onSave && <Button type="button" size="sm" disabled={!valid || !value.length || matching} onClick={onSave}>정산 저장</Button>}
       </div>
       {!valid && <p className="text-xs text-destructive">항목 이름, 단가(-10억~10억 원), 수량(1~999)을 확인하세요.</p>}
       {message && <p role="alert" className="text-xs text-destructive">{message}</p>}

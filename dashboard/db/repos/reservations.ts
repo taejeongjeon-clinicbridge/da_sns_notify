@@ -36,6 +36,12 @@ function toColumns(r: Partial<Omit<Reservation, 'createdBy'>>): ReservationColum
     thread_id: r.threadId,
     thread_customer_name: r.threadCustomerName,
     name: r.name,
+    name_ko: r.nameKo,
+    visit_kind: r.visitKind,
+    budget: r.budget,
+    treatment_history: r.treatmentHistory,
+    companion: r.companion,
+    concerns_ko: r.concernsKo,
     nationality: r.nationality,
     birth_date: r.birthDate,
     phone: r.phone,
@@ -78,6 +84,12 @@ function toReservation(row: ReservationRow): Reservation {
     threadId: row.thread_id,
     threadCustomerName: row.thread_customer_name,
     name: row.name,
+    nameKo: row.name_ko,
+    visitKind: row.visit_kind,
+    budget: row.budget,
+    treatmentHistory: row.treatment_history,
+    companion: row.companion,
+    ...(row.concerns_ko && { concernsKo: row.concerns_ko }),
     nationality: row.nationality,
     birthDate: row.birth_date,
     phone: row.phone,
@@ -125,7 +137,7 @@ function reservationQuery(db: Db) {
 export async function adminRows(db: Db): Promise<AdminRow[]> {
   const rows = await db.selectFrom('reservations')
     .select([
-      'id', 'channel', 'status', 'name', 'phone_digits', 'registered_at', 'registered_date',
+      'id', 'channel', 'status', 'name', 'name_ko', 'phone_digits', 'registered_at', 'registered_date',
       'confirmed_at', 'visit_date', 'preferred1_date', 'amount', 'cancel_reason',
     ])
     .execute();
@@ -135,6 +147,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
     channel: row.channel,
     status: row.status,
     name: row.name,
+    nameKo: row.name_ko,
     phoneDigits: row.phone_digits,
     registeredAt: row.registered_at.toISOString(),
     registeredDate: row.registered_date,

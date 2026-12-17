@@ -1,27 +1,31 @@
+import { ListPagination } from '@/components/ui/list-pagination';
+import styles from './reservation-list.module.css';
 import { Button } from '@/components/ui/button';
-import { bookingDateOf, hasNoAmount, isLate } from '@/domain/booking';
+import { bookingDateOf, isLate } from '@/domain/booking';
 import { kstDateOf } from '@/domain/kst';
 import type { AdminTab } from '@/domain/reservation-admin';
 import type { Reservation } from '@/domain/schemas/reservation';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
-import { CHANNEL_LABELS, daysBetween } from './reservation-filters';
+import type { DetailMode } from './reservation-detail';
+import type { ReactNode } from 'react';
 import { won } from './reservation-summary';
 
 const TABS: readonly [AdminTab, string][] = [
-  ['reviewing', '검토중'], ['confirmed', '확정'], ['visited', '방문완료'], ['cancelled', '취소'],
-  ['all', '전체'], ['no_amount', '금액 미입력'], ['late', '응대 지연'],
+  ['all', '전체'], ['reviewing', '검토중'], ['confirmed', '확정'], ['visited', '방문완료'], ['cancelled', '취소'],
 ];
 
-const STATUS = {
-  reviewing: ['검토중', 'bg-amber-100 text-amber-950'],
-  confirmed: ['확정', 'bg-sky-100 text-sky-950'],
-  visited: ['방문완료', 'bg-emerald-100 text-emerald-950'],
-  cancelled: ['취소', 'bg-slate-100 text-slate-950'],
-} as const;
+export function ReservationStatus({ row }: { row: Reservation }) {
+  const label = { reviewing: row.confirmedAt && row.amount !== null ? '일정 확정' : '검토중',
+    confirmed: '예약 확정', visited: '방문완료', cancelled: '취소' }[row.status];
+  return <span className={styles.status} data-state={row.status}>{label}</span>;
+}
 
-const REASON = {
-  no_show: '노쇼', customer_request: '고객 요청', schedule_unavailable: '일정 불가', other: '기타',
-};
+export function nextStep(row: Reservation): { mode: DetailMode; label: string } | null {
+  if (row.status === 'reviewing') return row.confirmedAt && row.amount !== null
+    ? { mode: 'book', label: '예약 확정' } : { mode: 'schedule', label: '확정' };
+  if (row.status === 'confirmed') return { mode: 'visit', label: '방문완료' };
+  return null;
+}
 
 const TIME = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
@@ -36,69 +40,42 @@ function bookingLabel(row: Reservation) {
     return confirmed && kstDateOf(confirmed) === date ? `${date} ${TIME.format(confirmed)}` : date;
   }
   if (row.confirmedAt) return `${date} ${TIME.format(new Date(row.confirmedAt))}`;
-  return `희망 ${date}${preferred.at ? ` ${TIME.format(new Date(preferred.at))}` : ''}`;
+  return `${date}${preferred.at ? ` ${TIME.format(new Date(preferred.at))}` : ''}`;
 }
 
-export function ReservationListControls({ tab, tabCounts, search, onSearch, onTab, onCreate }: {
+export function ReservationListControls({ tab, tabCounts, search, onSearch, onTab, onCreate, filter }: {
   tab: AdminTab;
   tabCounts?: ReservationAdminListResponse['tabCounts'];
   search: string;
   onSearch: (value: string) => void;
   onTab: (tab: AdminTab) => void;
   onCreate: () => void;
+  filter: ReactNode;
 }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
-      <div role="group" aria-label="예약 상태" className="flex flex-wrap gap-1">
-        {TABS.map(([key, label]) => (
-          <Button key={key} size="sm" type="button" variant={key === tab ? 'default' : 'outline'}
-            aria-pressed={key === tab} onClick={() => onTab(key)}>
-            {label} <b className="ml-1.5 tabular-nums">{tabCounts?.[key] ?? '—'}</b>
-          </Button>
-        ))}
+  return <div className="space-y-4">
+    <div className="flex items-center justify-between">
+      <h1 className="text-[22px] font-semibold tracking-tight">예약 관리</h1>
+      <Button type="button" onClick={onCreate} aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="mr-1"><path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5"/></svg>
+        예약 등록
+      </Button>
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div role="group" aria-label="예약 상태" className="flex max-w-full gap-4 overflow-auto">
+        {TABS.map(([key, label]) => <button key={key} type="button" aria-pressed={key === tab} onClick={() => onTab(key)}
+          className={`flex min-h-9 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm ${key === tab
+            ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+          {label} <span className="text-xs tabular-nums">{tabCounts?.[key] ?? '–'}</span></button>)}
       </div>
-      <input type="search" aria-label="이름 또는 전화번호 검색"
-        placeholder="이름 또는 전화번호 검색 (기간과 상관없이 찾음)" maxLength={200}
-        className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm"
-        value={search} onChange={(event) => onSearch(event.target.value)} />
-      <Button size="sm" type="button" aria-haspopup="dialog" onClick={onCreate}>예약 등록 (폼 붙여넣기)</Button>
+      <div className="flex min-w-0 items-center gap-2">
+        <input type="search" aria-label="이름 또는 전화번호 검색" placeholder="이름 · 전화번호" maxLength={200}
+          className="h-9 min-w-0 rounded-md border px-3 text-sm focus-visible:outline-primary"
+          value={search} onChange={e => onSearch(e.target.value)} />
+        {filter}
+      </div>
     </div>
-  );
+  </div>;
 }
-
-function Pagination({ result, sortLabel, pending, onPage }: {
-  result: ReservationAdminListResponse;
-  sortLabel: string;
-  pending: boolean;
-  onPage: (page: number) => void;
-}) {
-  const { page, rows, pageSize, total } = result;
-  const last = Math.max(1, Math.ceil(total / pageSize));
-  const buttons = [...new Set([1, page - 1, page, page + 1, last])].filter((number) => number >= 1 && number <= last);
-  const offset = (page - 1) * pageSize;
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
-      <p className="text-xs tabular-nums text-muted-foreground">
-        <b className="text-foreground">{total ? `${offset + 1}–${offset + rows.length}` : '0'}</b> / 전체 {total}건 · {sortLabel}
-      </p>
-      <nav aria-label="예약 목록 쪽 이동" className="flex flex-wrap items-center gap-1">
-        <Button size="sm" type="button" variant="outline" disabled={pending || page === 1} onClick={() => onPage(page - 1)}>이전</Button>
-        {buttons.map((number, index) => (
-          <span key={number} className="inline-flex items-center gap-1">
-            {index > 0 && number > buttons[index - 1] + 1 && <span aria-hidden="true">…</span>}
-            <Button size="sm" type="button" variant={page === number ? 'default' : 'outline'}
-              aria-label={`${number}쪽`} aria-current={page === number ? 'page' : undefined}
-              disabled={pending} onClick={() => onPage(number)}>{number}</Button>
-          </span>
-        ))}
-        <Button size="sm" type="button" variant="outline" disabled={pending || page === last} onClick={() => onPage(page + 1)}>다음</Button>
-      </nav>
-    </div>
-  );
-}
-
-const CELL = 'px-2.5 py-2 align-top';
 
 export function ReservationList({ result, today, sortLabel, tab, selectedId, pending, onPage, onSelect }: {
   result: ReservationAdminListResponse;
@@ -108,67 +85,67 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
   selectedId: string | null;
   pending: boolean;
   onPage: (page: number) => void;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, mode?: DetailMode) => void;
 }) {
   return (
-    <section aria-label="예약 목록" aria-busy={pending} className="min-w-0 rounded-xl border bg-card">
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
-            <tr>
-              <th scope="col" className={CELL}>이름<span className="block font-normal">국적</span></th>
-              <th scope="col" className={CELL}>채널</th>
-              <th scope="col" className={CELL}>상태</th>
-              <th scope="col" className={CELL}>등록일</th>
-              <th scope="col" className={CELL}>예약일시</th>
-              <th scope="col" className={`${CELL} text-right`}>매출</th>
-            </tr>
-          </thead>
+    <section aria-label="예약 목록" aria-busy={pending} className="min-w-0 overflow-hidden rounded-xl border bg-card">
+      <div className={styles.container}>
+        <table className={styles.table}>
+          <thead><tr><th>고객</th><th>채널</th><th>등록일</th><th>예약 일시</th><th>상태</th><th className="text-right">매출</th><th className="text-center">처리</th></tr></thead>
           <tbody>
-            {result.rows.length === 0 && (
-              <tr><td colSpan={6} className="p-6 text-center text-sm text-muted-foreground">
-                조건에 맞는 예약이 없습니다. 위쪽 기간이나 상태 탭을 바꿔 보세요.
-              </td></tr>
-            )}
-            {result.rows.map((row) => {
-              const [status, color] = STATUS[row.status];
-              const late = isLate({ ...row, preferred1Date: row.preferred[0].date }, today);
-              const age = daysBetween(row.registeredDate, today);
+            {!result.rows.length && <tr><td colSpan={7} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
+            {result.rows.map(row => {
               const selected = selectedId === row.id;
-              return (
-                <tr key={row.id} onClick={() => onSelect(row.id)}
-                  className={`cursor-pointer border-t hover:bg-muted/55 ${selected ? 'bg-accent' : ''}`}>
-                  <td className={CELL}>
-                    <button type="button" aria-pressed={selected} className="font-semibold underline-offset-2 hover:underline"
-                      onClick={(event) => { event.stopPropagation(); onSelect(row.id); }}>{row.name}</button>
-                    <p className="text-xs text-muted-foreground">
-                      {[row.nationality, row.interpreterRequired === 'yes' ? '통역 필요' : ''].filter(Boolean).join(' · ')}
-                    </p>
-                  </td>
-                  <td className={CELL}><span className="whitespace-nowrap rounded-md bg-muted px-1.5 py-0.5 text-xs">{CHANNEL_LABELS[row.channel]}</span></td>
-                  <td className={CELL}>
-                    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${color}`}>
-                      {status}{row.cancelReason && ` · ${REASON[row.cancelReason]}`}
-                    </span>
-                    {row.status === 'reviewing' && (
-                      <span className={`ml-1 whitespace-nowrap rounded px-1 text-xs ${late ? 'bg-amber-100 font-semibold text-amber-950' : 'text-muted-foreground'}`}
-                        title={`등록한 지 ${age}일`}>D+{age}</span>
-                    )}
-                    {hasNoAmount(row) && <span className="block text-xs text-muted-foreground">금액 미입력</span>}
-                  </td>
-                  <td className={`${CELL} whitespace-nowrap tabular-nums`}>{row.registeredDate}</td>
-                  <td className={`${CELL} whitespace-nowrap tabular-nums`}>{bookingLabel(row)}</td>
-                  <td className={`${CELL} whitespace-nowrap text-right tabular-nums`}>{row.amount === null ? '—' : won(row.amount)}</td>
-                </tr>
-              );
+              const next = nextStep(row);
+              const locked = row.status === 'reviewing' && row.amount === null;
+              const late = isLate({ ...row, preferred1Date: row.preferred[0].date }, today);
+              const date = bookingLabel(row);
+              return <tr key={row.id} className={styles.row} data-selected={selected}
+                onClick={() => onSelect(row.id)}>
+                <td>
+                  <button type="button" className={styles.name} aria-expanded={selected}
+                    title={[row.name, row.nameKo, row.nationality, row.registeredDate].filter(Boolean).join(' · ')}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
+                    <strong>{row.nameKo || row.name}</strong>
+                    {row.nameKo && row.name !== row.name && <small>{row.name}</small>}
+                  </button>
+                </td>
+                <td>{row.channel === 'wec' ? '왓츠앱' : '인스타'}</td>
+                <td className="text-muted-foreground"><time dateTime={row.registeredDate}>{row.registeredDate}</time></td>
+                <td title={row.confirmedAt ? date : '희망 일시 '+date}>
+                  <span className={styles.fullDate}>{date}</span><span className={styles.shortDate}>{date.replace(/^\d{4}-/, '')}</span>
+                </td>
+                <td title={late ? '응대 지연' : undefined}><ReservationStatus row={row} /></td>
+                <td className="text-right">
+                  {row.status === 'cancelled' ? row.amount == null ? '–' : won(row.amount) :
+                    <button type="button" className={row.amount === null ? styles.settle : 'font-medium hover:text-primary hover:underline'}
+                      title="정산 계산기" onClick={event => { event.stopPropagation(); onSelect(row.id, 'items'); }}>
+                      {row.amount === null ? '정산' : won(row.amount)}
+                    </button>}
+                </td>
+                <td onClick={e => e.stopPropagation()}>
+                  <div className="flex items-center justify-end gap-1">
+                    {next && <span title={locked ? '정산을 먼저 저장하세요.' : undefined}>
+                      <Button size="sm" variant={next.mode === 'book' ? 'default' : locked ? 'secondary' : 'outline'}
+                        className="h-8 gap-1 px-2 text-xs" disabled={locked} onClick={() => onSelect(row.id, next.mode)}>
+                        {locked && <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                          <rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>}
+                        {next.label}
+                      </Button>
+                    </span>}
+                    <Button type="button" size="icon" variant="ghost" className="h-8 w-7" aria-label={row.name+' 더보기'} onClick={() => onSelect(row.id, 'more')}>
+                      <svg width="17" height="16" viewBox="0 0 18 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="15" cy="8" r="1.5"/></svg>
+                    </Button>
+                  </div>
+                </td>
+              </tr>;
             })}
           </tbody>
         </table>
       </div>
-      {tab === 'late' && (
-        <p className="px-3 py-2 text-xs text-muted-foreground">응대 지연은 위쪽 기간과 상관없이 모두 보이고, 오래 기다린 예약부터 나옵니다.</p>
-      )}
-      <Pagination result={result} sortLabel={sortLabel} pending={pending} onPage={onPage} />
+      {tab === 'late' && <p className="px-3 py-2 text-xs text-muted-foreground">기간과 관계없이 오래 기다린 예약부터 표시합니다.</p>}
+      <ListPagination label="예약 목록" page={result.page} pageSize={result.pageSize} rowCount={result.rows.length}
+        total={result.total} sortLabel={sortLabel} pending={pending} onPage={onPage} />
     </section>
   );
 }

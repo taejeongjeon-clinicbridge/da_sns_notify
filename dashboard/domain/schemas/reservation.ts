@@ -48,6 +48,12 @@ export type Preferred = z.infer<typeof preferredSchema>;
 
 const fieldShape = {
   name: singleLine(LIMITS.name).min(1, { error: '이름을 넣으세요.' }),
+  visitKind: singleLine(100).optional(),
+  budget: singleLine(200).optional(),
+  treatmentHistory: singleLine(LIMITS.raw).optional(),
+  companion: singleLine(LIMITS.raw).optional(),
+  nameKo: singleLine(LIMITS.name).optional(),
+  concernsKo: multiline().max(LIMITS.concerns).optional(),
   nationality: singleLine(LIMITS.nationality),
   birthDate: dateBetween('1900-01-01', '2100-01-01').nullable(),
   phone: singleLine(LIMITS.phone),
