@@ -1,0 +1,165 @@
+import { bookingDateOf, hasNoAmount, isLate } from './booking';
+import type { Channel, ChannelFilter } from './inbound';
+import type { DateRange } from './period';
+import { STATUSES, type CancelReason, type Status } from './schemas/reservation';
+
+export interface AdminRow {
+  id: string;
+  channel: Channel;
+  status: Status;
+  name: string;
+  phoneDigits: string;
+  registeredAt: string;
+  registeredDate: string;
+  confirmedAt: string | null;
+  visitDate: string | null;
+  preferred1Date: string | null;
+  amount: number | null;
+  cancelReason: CancelReason | null;
+}
+
+export const ADMIN_TABS = ['all', ...STATUSES, 'no_amount', 'late'] as const;
+export type AdminTab = (typeof ADMIN_TABS)[number];
+
+export interface AdminFilter extends DateRange {
+  basis: 'booking' | 'registered';
+  channel: ChannelFilter;
+}
+
+export interface AdminListQuery extends AdminFilter {
+  tab: AdminTab;
+  q?: string;
+  page?: number;
+  focusId?: string;
+}
+
+export interface AdminListPage {
+  ids: string[];
+  total: number;
+  page: number;
+  tabCounts: Record<AdminTab, number>;
+  focus: { found: boolean; registeredDate: string | null } | null;
+}
+
+export interface ReservationAdminSummary {
+  maxBookingDate: string | null;
+  revenue: { total: number; visited: number; confirmed: number };
+  paidCount: number;
+  avgTicket: number | null;
+  noAmountCount: number;
+  reviewing: { count: number; amount: number };
+  reviewingOutsideRange: number;
+  noBookingDateCount: number;
+  lateCount: number;
+  statusBar: { visited: number; confirmed: number; reviewing: number; cancelled: number; noShow: number; total: number };
+  noShowRate: number | null;
+  cancelRate: number | null;
+}
+
+function inRange(date: string | null, range: DateRange): boolean {
+  return date !== null && date >= range.from && date <= range.to;
+}
+
+export function summarize(rows: AdminRow[], filter: AdminFilter, today: string): ReservationAdminSummary {
+  let maxBookingDate: string | null = null;
+  let paidCount = 0;
+  let noAmountCount = 0;
+  let reviewingOutsideRange = 0;
+  let noBookingDateCount = 0;
+  let lateCount = 0;
+  const revenue = { total: 0, visited: 0, confirmed: 0 };
+  const reviewing = { count: 0, amount: 0 };
+  const statusBar = { visited: 0, confirmed: 0, reviewing: 0, cancelled: 0, noShow: 0, total: 0 };
+
+  for (const row of rows) {
+    const date = bookingDateOf(row);
+    if (date !== null && (maxBookingDate === null || date > maxBookingDate)) maxBookingDate = date;
+    if (filter.channel !== 'all' && row.channel !== filter.channel) continue;
+
+    if (isLate(row, today)) lateCount++;
+    if (filter.basis === 'booking' && date === null) noBookingDateCount++;
+    if (!inRange(filter.basis === 'booking' ? date : row.registeredDate, filter)) {
+      if (row.status === 'reviewing') reviewingOutsideRange++;
+      continue;
+    }
+
+    statusBar.total++;
+    const status = row.status;
+    if (status === 'cancelled' && row.cancelReason === 'no_show') statusBar.noShow++;
+    else statusBar[status]++;
+
+    const amount = row.amount ?? 0;
+    if (status === 'reviewing') {
+      reviewing.count++;
+      reviewing.amount += amount;
+    }
+    if (status === 'confirmed' || status === 'visited') {
+      revenue[status] += amount;
+      if (amount > 0) paidCount++;
+      if (hasNoAmount(row)) noAmountCount++;
+    }
+  }
+
+  revenue.total = revenue.visited + revenue.confirmed;
+  const noShowDenominator = statusBar.visited + statusBar.noShow;
+  return {
+    maxBookingDate, revenue, paidCount, avgTicket: paidCount ? revenue.total / paidCount : null,
+    noAmountCount, reviewing, reviewingOutsideRange, noBookingDateCount, lateCount, statusBar,
+    noShowRate: noShowDenominator ? statusBar.noShow / noShowDenominator : null,
+    cancelRate: statusBar.total ? (statusBar.cancelled + statusBar.noShow) / statusBar.total : null,
+  };
+}
+
+export function listPage(rows: AdminRow[], query: AdminListQuery, today: string, size = 20): AdminListPage {
+  const q = (query.q ?? '').trim().toLowerCase();
+  const digits = q.replace(/\D/g, '');
+  const tabCounts: AdminListPage['tabCounts'] = {
+    all: 0, reviewing: 0, confirmed: 0, visited: 0, cancelled: 0, no_amount: 0, late: 0,
+  };
+  const matches: { row: AdminRow; date: string; time: number }[] = [];
+
+  for (const row of rows) {
+    if (query.channel !== 'all' && row.channel !== query.channel) continue;
+    if (q && !row.name.toLowerCase().includes(q) && !(digits && row.phoneDigits.includes(digits))) continue;
+
+    const date = query.basis === 'booking' ? bookingDateOf(row) : row.registeredDate;
+    const late = isLate(row, today);
+    if (late) tabCounts.late++;
+
+    const inBase = Boolean(q) || inRange(date, query);
+    const noAmount = inBase && hasNoAmount(row);
+    if (inBase) {
+      tabCounts.all++;
+      tabCounts[row.status]++;
+      if (noAmount) tabCounts.no_amount++;
+    }
+
+    let matchesTab: boolean;
+    switch (query.tab) {
+      case 'late': matchesTab = late; break;
+      case 'no_amount': matchesTab = noAmount; break;
+      case 'all': matchesTab = inBase; break;
+      default: matchesTab = inBase && row.status === query.tab;
+    }
+    if (matchesTab) matches.push({ row, date: date ?? '', time: Date.parse(row.registeredAt) });
+  }
+
+  matches.sort(query.tab === 'late'
+    ? (a, b) => a.time - b.time || a.row.id.localeCompare(b.row.id)
+    : (a, b) => b.date.localeCompare(a.date) || b.time - a.time || b.row.id.localeCompare(a.row.id));
+
+  const total = matches.length;
+  const lastPage = Math.max(1, Math.ceil(total / size));
+  let page = Math.min(Math.max(1, query.page ?? 1), lastPage);
+  let focus: AdminListPage['focus'] = null;
+  if (query.focusId) {
+    const index = matches.findIndex(({ row }) => row.id === query.focusId);
+    const found = index !== -1;
+    page = found ? Math.floor(index / size) + 1 : 1;
+    const row = found ? matches[index].row : rows.find((r) => r.id === query.focusId);
+    focus = { found, registeredDate: row?.registeredDate ?? null };
+  }
+
+  const offset = (page - 1) * size;
+  return { ids: matches.slice(offset, offset + size).map(({ row }) => row.id), total, page, tabCounts, focus };
+}
