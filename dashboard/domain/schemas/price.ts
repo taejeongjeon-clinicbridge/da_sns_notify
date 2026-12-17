@@ -16,7 +16,7 @@ export type PriceRow = z.infer<typeof priceRowSchema>;
 export type PriceItem = PriceRow & { id: string; updatedAt: string };
 
 export const pricePatchSchema = priceRowSchema.partial().refine(
-  (patch) => Object.values(patch).some((value) => value !== undefined),
+  ({ name, price, keywords, eventMonth }) => [name, price, keywords, eventMonth].some((value) => value !== undefined),
   { error: '수정할 값을 하나 이상 넣으세요.' },
 );
 export const priceIdSchema = z.strictObject({ id: z.uuid() });
