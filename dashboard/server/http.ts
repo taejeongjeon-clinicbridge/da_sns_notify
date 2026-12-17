@@ -24,6 +24,9 @@ export interface Ctx {
  */
 export type Output = object & { then?: never; bodyUsed?: never };
 export type Handler<I, O extends Output> = (ctx: Ctx, input: I) => Promise<O> | O;
+export interface RouteOptions {
+  readBody?: (req: Request) => Promise<object>;
+}
 
 export type Segment = { params: Promise<Record<string, string>> };
 /** 시험에서 RouteFn 을 직접 부를 때의 둘째 인자. */
@@ -55,7 +58,7 @@ export function assertSameOrigin(req: Request, appOrigin: string): void {
 }
 
 export function createRouteKit(deps: Partial<RouteDeps> = {}): {
-  route<I, O extends Output>(minRole: Role, schema: z.ZodType<I> | null, handler: Handler<I, O>): RouteFn;
+  route<I, O extends Output>(minRole: Role, schema: z.ZodType<I> | null, handler: Handler<I, O>, options?: RouteOptions): RouteFn;
   publicRoute(fn: RouteFn): RouteFn;
 } {
   const d: RouteDeps = { ...defaultDeps, ...deps };
@@ -95,14 +98,14 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
   }
 
   return {
-    route: (minRole, schema, handler) => (req, seg) =>
+    route: (minRole, schema, handler, options) => (req, seg) =>
       respond(req, async (onIdentity) => {
         const identity = await d.identityFrom(req);
         onIdentity(identity);
         if (identity.via === 'cookie' && req.method !== 'GET') assertSameOrigin(req, d.appOrigin());
         if (minRole === 'admin' && identity.role !== 'admin') throw appError('FORBIDDEN');
 
-        const input = await readInput(req, seg, schema);
+        const input = await readInput(req, seg, schema, options?.readBody);
         const output = await handler({ identity, db: d.getDb(), now: d.now() }, input);
         // 그대로 두면 상태와 본문이 버려지고 200 `{}` 가 나간다. 이 글은 debugError 로만 나온다.
         if (output instanceof Response) {
@@ -119,12 +122,59 @@ export function createRouteKit(deps: Partial<RouteDeps> = {}): {
 export const { route, publicRoute } = createRouteKit();
 
 /** 쿼리나 본문에 경로의 값을 덮어 합쳐 검증한다. schema 가 null 이면 아무것도 읽지 않는다. */
-async function readInput<I>(req: Request, seg: Segment, schema: z.ZodType<I> | null): Promise<I> {
+async function readInput<I>(
+  req: Request,
+  seg: Segment,
+  schema: z.ZodType<I> | null,
+  readBody = readJsonObject,
+): Promise<I> {
   if (schema === null) return undefined as I;
   const raw = QUERY_METHODS.has(req.method)
     ? Object.fromEntries(new URL(req.url).searchParams)
-    : await readJsonObject(req);
+    : await readBody(req);
   return parseInput(schema, { ...raw, ...(await seg.params) });
+}
+
+export async function readMultipartForm(req: Request, maxBytes: number, sizeMessage: string): Promise<FormData> {
+  const contentType = req.headers.get('content-type');
+  const invalidForm = () => appError('VALIDATION', '파일 전송 형식을 확인해 주세요.');
+  if (!contentType || !/^multipart\/form-data\s*;/i.test(contentType) || !req.body) throw invalidForm();
+
+  const length = req.headers.get('content-length');
+  if (length !== null && Number(length) > maxBytes) throw appError('VALIDATION', sizeMessage);
+
+  const chunks: Uint8Array[] = [];
+  const reader = req.body.getReader();
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > maxBytes) {
+        void reader.cancel().catch(() => {});
+        throw appError('VALIDATION', sizeMessage);
+      }
+      if (value.length) chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw invalidForm();
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  try {
+    return await new Response(bytes, { headers: { 'content-type': contentType } }).formData();
+  } catch {
+    throw invalidForm();
+  }
 }
 
 /** 본문을 JSON 객체로 읽는다. JSON 이 아니거나 객체가 아니면 VALIDATION. 안의 모양은 parseInput 이 본다. */

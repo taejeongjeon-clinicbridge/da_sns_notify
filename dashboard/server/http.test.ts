@@ -10,6 +10,7 @@ import {
   EMPTY_SEGMENT,
   parseInput,
   readJsonObject,
+  readMultipartForm,
   type Ctx,
   type RouteDeps,
 } from './http';
@@ -624,5 +625,72 @@ describe('publicRoute', () => {
     await publicRoute(async () => new Response(null, { status: 503 }))(request(), EMPTY_SEGMENT);
 
     expect(onlyLine(sunk)).toMatchObject({ level: 'error', status: 503 });
+  });
+});
+
+describe('route: multipart 본문', () => {
+  const schema = z.strictObject({ file: z.file() });
+
+  async function fileInput(req: Request) {
+    const form = await readMultipartForm(req, 1024, '파일 요청이 너무 큽니다.');
+    return { file: form.get('file') };
+  }
+
+  const postFile = () => {
+    const body = new FormData();
+    body.set('file', new File(['레이저,0'], 'sample.csv'));
+    return new Request(API_URL, { method: 'POST', body });
+  };
+
+  it.each([
+    [appError('UNAUTHENTICATED'), 401, 'UNAUTHENTICATED'],
+    [counselor, 403, 'FORBIDDEN'],
+    [{ ...admin, via: 'cookie' } as Identity, 403, 'FORBIDDEN'],
+  ] as const)('로그인, Origin, 권한 검사에서 거절되면 파일을 읽지 않는다', async (who, status, code) => {
+    const readBody = vi.fn(fileInput);
+    const handler = vi.fn(() => ({}));
+    const endpoint = setup(who).route('admin', schema, handler, { readBody });
+    const req = postFile();
+
+    await expectError(await endpoint(req, EMPTY_SEGMENT), status, code);
+    expect(req.bodyUsed).toBe(false);
+    expect(readBody).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('Content-Length가 큰 요청은 본문을 읽기 전에 거절한다', async () => {
+    const req = postFile();
+    req.headers.set('content-length', '1025');
+    const endpoint = setup(admin).route('admin', schema, () => ({}), { readBody: fileInput });
+
+    const error = await expectError(await endpoint(req, EMPTY_SEGMENT), 400, 'VALIDATION');
+    expect(error.message).toBe('파일 요청이 너무 큽니다.');
+    expect(req.bodyUsed).toBe(false);
+  });
+
+  it('Content-Length 없이 도착한 요청도 읽은 바이트 수가 한도를 넘으면 중단한다', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(700));
+        controller.enqueue(new Uint8Array(325));
+      },
+      cancel,
+    });
+    const init = {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=test' },
+      body,
+      duplex: 'half',
+    } as const;
+    const req = new Request(API_URL, init);
+    const handler = vi.fn(() => ({}));
+    const endpoint = setup(admin).route('admin', schema, handler, { readBody: fileInput });
+
+    expect(req.headers.has('content-length')).toBe(false);
+    const error = await expectError(await endpoint(req, EMPTY_SEGMENT), 400, 'VALIDATION');
+    expect(error.message).toBe('파일 요청이 너무 큽니다.');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(handler).not.toHaveBeenCalled();
   });
 });
