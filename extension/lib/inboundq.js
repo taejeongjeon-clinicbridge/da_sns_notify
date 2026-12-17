@@ -7,7 +7,8 @@
   const INBOUND_TTL_MS = 259200000;
   const INBOUND_QUEUE_MAX = 2000;
   const INBOUND_BATCH_MAX = 100;
-  const INBOUND_RETRY_DELAYS_MS = [30000, 120000, 600000, 1800000, 3600000];
+  const INBOUND_RETRY_MAX_MS = 3600000;
+  const INBOUND_RETRY_DELAYS_MS = [30000, 120000, 600000, 1800000, INBOUND_RETRY_MAX_MS];
   const FINAL_STATUSES = ['accepted', 'duplicate', 'rejected']; // 서버가 이렇게 답한 항목만 지운다
 
   function num(v) {
@@ -91,12 +92,13 @@
   // 서버는 모르는 열쇠가 든 항목을 버리므로(INVALID) 보낼 것만 하나씩 적는다.
   function pickBatch(queue) {
     return queue.slice(0, INBOUND_BATCH_MAX).map((it) => {
+      const detectedAt = new Date(num(it.detectedAt));
       const out = {
         id: it.id,
         kind: it.kind,
         assetId: it.assetId,
         channel: it.channel,
-        detectedAt: new Date(num(it.detectedAt)).toISOString(),
+        detectedAt: (Number.isNaN(detectedAt.getTime()) ? new Date(0) : detectedAt).toISOString(),
       };
       if (it.kind === 'named') out.name = it.name;
       else out.count = it.count;
@@ -105,11 +107,13 @@
   }
 
   function applyFailure(box, { code, retryAfterSec }, now) {
-    const attempts = num(box.state.attempts) + 1;
+    const previousAttempts = box.state.attempts;
+    const attempts = Number.isInteger(previousAttempts) && previousAttempts >= 0 ? previousAttempts + 1 : 1;
     const delay = INBOUND_RETRY_DELAYS_MS[Math.min(attempts, INBOUND_RETRY_DELAYS_MS.length) - 1];
+    const retryAfterMs = Math.min(num(retryAfterSec) * 1000, INBOUND_RETRY_MAX_MS);
     return withBox(box, box.queue, Object.assign({}, box.state, {
       attempts,
-      nextTryAt: now + Math.max(delay, num(retryAfterSec) * 1000),
+      nextTryAt: now + Math.max(delay, retryAfterMs),
       lastFailAt: now,
       lastFailCode: code,
     }));

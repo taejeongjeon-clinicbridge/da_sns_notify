@@ -141,5 +141,11 @@ test('7. a count over 500 is split, and a missing or broken ledger reads as empt
 
   assert.deepEqual(U.readLedger(undefined), EMPTY);
   assert.deepEqual(U.readLedger({ entries: 'x' }), EMPTY);
-  assert.deepEqual(U.readLedger({ entries: [1], pending: [2] }), { entries: [1], pending: [2] });
+  assert.deepEqual(U.readLedger({ entries: [1], pending: [2] }), EMPTY);
+  const entry = scene().badge(1, T).ledger.entries[0];
+  const pending = waiting('N1', T);
+  assert.deepEqual(U.readLedger({
+    entries: [null, undefined, { ...entry, names: 'N1' }, { closeAt: T }, entry],
+    pending: [null, undefined, pending]
+  }), { entries: [entry], pending: [pending] });
 });

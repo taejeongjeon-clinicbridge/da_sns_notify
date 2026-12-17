@@ -271,6 +271,7 @@ details.more ul li { margin-bottom: 6px; }
 .faq p { margin: 8px 0 0 22px; line-height: 1.6; }
 .lim { margin: 0; padding-left: 18px; line-height: 1.65; }
 .lim li + li { margin-top: 4px; }
+.lim + .sub.last { margin-top: 10px; }
 
 /* ---- 저장됨 알림 ---- */
 .toast {

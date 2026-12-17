@@ -365,7 +365,9 @@
           <section class="card" id="card-inbound" aria-labelledby="h-inbound">
             <h2 id="h-inbound">인입 기록</h2>
             <p class="sub">새 문의를 감지하면 서버에 기록합니다. 10초마다 다시 읽습니다.</p>
-            <div class="alert w" id="inbound-down" hidden><span><b>서버에 연결하지 못했습니다.</b> 인입은 보관했다가 연결되면 보냅니다. Slack 알림과 번역은 그대로 동작합니다.</span></div>
+            <div role="status">
+              <div class="alert w" id="inbound-down" hidden><span><b>서버에 연결하지 못했습니다.</b> 인입은 보관했다가 연결되면 보냅니다. Slack 알림과 번역은 그대로 동작합니다.</span></div>
+            </div>
             <dl class="kv">
               <dt>서버 연결</dt><dd id="ib-conn">-</dd>
               <dt>보내지 못한 인입</dt><dd id="ib-queue">-</dd>
@@ -379,7 +381,7 @@
             <h2 id="h-sends">서버로 보내는 것</h2>
             <p class="sub">회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>
             <ul class="lim">
-              <li><b>인입</b>: 계정, 채널, 목록에 보이는 이름, 감지 시각, 건수</li>
+              <li><b>인입</b>: 계정, 채널, 목록에 보이는 이름(전화번호면 가리지 않은 번호), 감지 시각, 건수</li>
               <li><b>감지 신호</b>: 계정, 시각, 열려 있는 채널</li>
               <li><b>예약</b>: 상담사가 [예약 등록]을 누른 말풍선의 글, 사이드바에 붙여 넣고 [AI로 읽기]를 누른 글, 사이드바에 직접 넣은 내용(상태, 확정 일시, 시술·금액 포함), 대화 번호, 계정, 채널</li>
             </ul>
@@ -408,7 +410,7 @@
             </details>
             <details>
               <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>분석 화면의 인입이 실제보다 적습니다.</summary>
-              <p>수신함 탭이 닫혀 있던 시간의 문의는 이름 미확인으로만 잡힙니다. 인스타그램 탭과 왓츠앱 탭을 열어 둡니다.</p>
+              <p>수신함 탭이 닫혀 있던 시간의 문의는 다시 열 때 읽지 않은 대화 수만큼만 이름 미확인으로 잡힙니다. 로그아웃한 동안의 문의는 기록하지 않습니다. 인스타그램과 왓츠앱 수신함 탭을 열어 두세요.</p>
             </details>
             <details>
               <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>보내지 못한 인입이 쌓여 있습니다.</summary>

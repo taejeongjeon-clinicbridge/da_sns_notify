@@ -62,6 +62,8 @@ test('1. the alarm sends the queue with the login token and empties it', async (
   const detectedAt = Date.now() - MIN;
   const inboundQueue = [item('a', { detectedAt }), item('b', { kind: 'unnamed', name: undefined, count: 2, detectedAt })];
   const env = await start({ inboundQueue }, { [BATCH]: answer('accepted') });
+  const logs = [];
+  env.ctx.console.debug = env.ctx.console.log = (...args) => logs.push(args);
   assert.equal(env.calls.length, 0, 'nothing goes out before the alarm');
   await env.fireAlarm();
   assert.equal(env.calls.length, 1);
@@ -76,6 +78,7 @@ test('1. the alarm sends the queue with the login token and empties it', async (
   const { sentNamed, sentUnnamed, attempts, nextTryAt, lastOkAt } = state(env);
   assert.deepEqual({ sentNamed, sentUnnamed, attempts, nextTryAt }, { sentNamed: 1, sentUnnamed: 1, attempts: 0, nextTryAt: 0 });
   near(lastOkAt, Date.now(), 'lastOkAt');
+  assert.doesNotMatch(JSON.stringify(logs), /Kim|A1|eyJ/);
 });
 
 test('2. any message sends the whole queue, 100 items at a time', async () => {
@@ -197,7 +200,15 @@ test('6. one send at a time, the serial queue stays free meanwhile, and what arr
   const late = { type: 'LIST_CANDIDATE', asset_id: 'A1', channel: 'wec', sender: 'Late', preview: 'x', time: '1:59 PM', at: Date.now() };
   assert.notEqual(await within(env.send(late, env.tabSender(1))), 'hung');
   assert.equal(callsTo(env, BATCH).length, 1, 'still waiting for the first answer');
+  let free;
+  sw.runSerial(() => new Promise((r) => { free = r; }));
   open();
+  await env.settle();
+  try {
+    assert.ok(queueIds(env).includes('a'), 'the answer waits for its turn in the queue');
+  } finally {
+    free();
+  }
   await env.settle();
   assert.deepEqual(callsTo(env, BATCH).map((c) => c.body.items.map((it) => it.name)), [['Kim a'], ['Late']]);
   assert.deepEqual(queueIds(env), []);
@@ -269,6 +280,20 @@ test('9. the heartbeat goes out once every five minutes', async () => {
   assert.equal(callsTo(waiting, BATCH).length, 1);
   assert.equal(callsTo(waiting, BEAT).length, 1, 'it does not wait for the batch');
   assert.equal(await within(waiting.ctx.MBX.sw.runSerial(() => 'free')), 'free', 'the serial queue is free while both wait');
+
+  let answerBeat, freeBeat;
+  const turn = await startWatching({}, { [BEAT]: () => new Promise((r) => { answerBeat = r; }) });
+  await turn.fireAlarm();
+  turn.ctx.MBX.sw.runSerial(() => new Promise((r) => { freeBeat = r; }));
+  answerBeat(beatOk());
+  await turn.settle();
+  try {
+    assert.ok(!state(turn).lastBeatOkAt, 'the answer waits for its turn in the queue');
+  } finally {
+    freeBeat();
+  }
+  await turn.settle();
+  near(state(turn).lastBeatOkAt, Date.now(), 'lastBeatOkAt');
 
   // 신호가 던지면 삼킨다. 삼키지 않으면 처리되지 않은 거절로 이 시험이 실패한다.
   env.ctx.MBX.sw.server = undefined;
@@ -354,8 +379,12 @@ test('12. the heartbeat answer notes a lost server, and a server that came back 
   assert.equal(s.lastFailAt, 1);
   assert.equal(s.lastFailCode, 'ITEM_RETRY');
 
-  s = await beat({ lastFailCode: 'SERVER_DOWN' }, beatOk, answer('accepted'));
-  assert.deepEqual(queueIds(env), []);
-  assert.equal(s.attempts, 0);
-  assert.equal(s.lastFailCode, null);
+  for (const code of ['SERVER_DOWN', 'PERMISSION_OFF']) {
+    await env.setLocal({ inboundQueue: [item(code)] });
+    s = await beat({ lastFailCode: code }, beatOk, answer('accepted'));
+    assert.deepEqual(queueIds(env), [], code);
+    assert.equal(s.attempts, 0, code);
+    assert.equal(s.lastFailCode, null, code);
+    assert.equal(s.nextTryAt, 0, code);
+  }
 });

@@ -305,6 +305,7 @@ test('options page: the inbound card draws every row of the model and shows the 
     ['서버 연결 ib-conn', '보내지 못한 인입 ib-queue', '오늘 보낸 인입 ib-sent', '이 브라우저의 역할 ib-role', '감지 신호 ib-beat']
   );
   assert.ok(isHidden('inbound-down'));
+  assert.ok(tagOf('inbound-down').includes('class="alert w"'));
 
   const status = { assetId: '1', permissions: {}, slackEnabled: true, webhookSet: true, slackTestOkAt: 1, deepl: {}, detect: {} };
   const server = {
@@ -315,17 +316,24 @@ test('options page: the inbound card draws every row of the model and shows the 
   const note = (id) => { const s = p.byId[id].querySelector('span small'); return s ? s.textContent : ''; };
   const WAITING = '72시간이 지나면 버립니다. 늦게 보내도 감지한 날짜로 들어갑니다.';
   assert.equal(p.byId['inbound-down'].hidden, false);
+  assert.equal(p.byId['inbound-down'].parentElement.getAttribute('role'), 'status');
   assert.equal(p.text('ib-conn'), '연결 안 됨 · 마지막 성공 없음');
   assert.ok(p.byId['ib-conn'].querySelector('.tone-red.txt'));
-  assert.equal(note('ib-conn'), '');
+  assert.equal(p.byId['ib-conn'].querySelector('small'), null);
   assert.equal(p.text('ib-queue'), '2건 보관 중' + WAITING);
   assert.equal(note('ib-queue'), WAITING);
   assert.equal(p.text('ib-sent'), '이름 있는 인입 3건 · 이름 미확인 1건같은 고객은 서버가 하루 1건으로 합칩니다.');
   assert.equal(p.text('ib-role'), '알림 담당이름 있는 인입, 이름 미확인 인입, 감지 신호를 모두 보냅니다.');
   assert.equal(p.text('ib-beat'), '아직 보낸 적 없음열린 채널: 왓츠앱');
   assert.equal(p.text('st-server-send'), '아직 보낸 적 없음 · 지금 연결 안 됨');
+  assert.ok(p.byId['st-server-send'].querySelector('.tone-red.txt'));
   assert.equal(p.text('st-inbound-queue'), '2건 보관 중');
   assert.equal(p.text('sends-host'), 'inbound.invalid');
+
+  const connectionText = p.byId['ib-conn'].querySelector('.tone-red.txt');
+  assert.ok(p.change('inboundState'));
+  await p.refresh();
+  assert.equal(p.byId['ib-conn'].querySelector('.tone-red.txt'), connectionText);
 
   // 서버가 돌아와 모두 나갔다
   p.reply.GET_SERVER_STATUS = Object.assign({}, server, { queued: 0, lastFailCode: null });
@@ -350,7 +358,11 @@ test('options page: the inbound cards follow the login card and the current stat
 
 test('options page: the sends card lists the three things that leave and no options file spells the server address', () => {
   const card = cardOf('h-sends');
-  assert.deepEqual(all(card, /<b>([^<]*)<\/b>/g), ['인입', '감지 신호', '예약']);
+  assert.deepEqual(all(card, /<li>(.*?)<\/li>/g), [
+    '<b>인입</b>: 계정, 채널, 목록에 보이는 이름(전화번호면 가리지 않은 번호), 감지 시각, 건수',
+    '<b>감지 신호</b>: 계정, 시각, 열려 있는 채널',
+    '<b>예약</b>: 상담사가 [예약 등록]을 누른 말풍선의 글, 사이드바에 붙여 넣고 [AI로 읽기]를 누른 글, 사이드바에 직접 넣은 내용(상태, 확정 일시, 시술·금액 포함), 대화 번호, 계정, 채널',
+  ]);
   assert.ok(card.includes('회사 서버(<span id="sends-host">-</span>)로 나가는 것은 아래 셋뿐입니다.'));
   assert.ok(card.includes('아래 셋뿐입니다. 로그인한 계정으로 보내므로 누가 보냈는지도 서버에 남습니다.</p>'));
   assert.ok(card.includes('미리보기 문구와 누르지 않은 말풍선의 글은 보내지 않습니다.'));
@@ -363,6 +375,7 @@ test('options page: the operating notes and the help cover the inbound record', 
   assert.ok(ops.includes('한쪽만 열면 다른 채널 문의는 이름 없이 건수로만 잡힙니다.'));
   const faq = cardOf('h-faq');
   assert.equal(count(faq, '<details>'), 5);
+  assert.ok(faq.includes('다시 열 때 읽지 않은 대화 수만큼만 이름 미확인으로 잡힙니다. 로그아웃한 동안의 문의는 기록하지 않습니다.'));
   ['먼저 아래 다섯 가지를 확인하세요.', '</svg>분석 화면의 인입이 실제보다 적습니다.</summary>', '</svg>보내지 못한 인입이 쌓여 있습니다.</summary>']
     .forEach((part) => assert.ok(faq.includes(part), part));
 });

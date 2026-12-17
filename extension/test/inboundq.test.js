@@ -137,8 +137,9 @@ test('6. dropExpired drops items past 72 hours and forgets the names of another 
   const a = queued('a', { createdAt: NOW - 72 * HOUR - 1 });
   const b = queued('b', { createdAt: NOW - 72 * HOUR });
   const c = queued('c');
-  const box = freeze(Q.dropExpired(boxOf([a, b, c], { dropped: 4 }), NOW));
-  assert.deepEqual(box, { queue: [b, c], state: { seen: NO_SEEN, dropped: 5 } });
+  const older = queued('older', { createdAt: NOW - 73 * HOUR });
+  const box = freeze(Q.dropExpired(boxOf([a, older, b, c], { dropped: 4 }), NOW));
+  assert.deepEqual(box, { queue: [b, c], state: { seen: NO_SEEN, dropped: 6 } });
   assert.equal(Q.dropExpired(box, NOW), box);
 
   const yesterday = boxOf([], { seen: { date: '2026-12-15', keys: ['2026-12-15|A1|wec|Emily Carter'] } });
@@ -169,7 +170,10 @@ test('7. pickBatch turns the oldest 100 items into request items', () => {
   assert.deepEqual(Q.pickBatch(many).map((it) => it.id), Array.from({ length: 100 }, (_, i) => 'q' + i));
   assert.deepEqual(Q.pickBatch(freeze([])), []);
   // 시각이 깨진 항목 하나가 던져서 묶음 전체를 막지 않는다
-  assert.equal(Q.pickBatch(freeze([queued('x', { detectedAt: undefined })]))[0].detectedAt, '1970-01-01T00:00:00.000Z');
+  const broken = freeze([queued('x', { detectedAt: undefined }), queued('y', { detectedAt: 1e300 }), queue[0]]);
+  assert.deepEqual(Q.pickBatch(broken).map((it) => it.detectedAt), [
+    '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z', '2026-12-16T05:00:00.000Z',
+  ]);
 });
 
 test('8. a fully handled batch leaves by id and resets the waiting', () => {
@@ -236,11 +240,14 @@ test('10. applyFailure waits longer each time, up to an hour, and keeps the queu
   const limited = (retryAfterSec) => Q.applyFailure(start, { code: 'RATE_LIMITED', retryAfterSec }, NOW).state.nextTryAt;
   assert.equal(limited(90), NOW + 90000);
   assert.equal(limited(5), NOW + 30000);
+  assert.equal(limited(1e12), NOW + HOUR);
 
-  // 저장된 수가 수가 아니면 0으로 본다
-  const broken = Q.applyFailure(boxOf([], { attempts: 'x' }), { code: 'SERVER_DOWN' }, NOW).state;
-  assert.equal(broken.attempts, 1);
-  assert.equal(broken.nextTryAt, NOW + 30000);
+  // 저장된 횟수가 0 이상의 정수가 아니면 0부터 센다.
+  for (const attempts of ['x', -3, 0.5]) {
+    const broken = Q.applyFailure(boxOf([], { attempts }), { code: 'SERVER_DOWN' }, NOW).state;
+    assert.equal(broken.attempts, 1);
+    assert.equal(broken.nextTryAt, NOW + 30000);
+  }
 });
 
 test('11. the sent counts start over on a new KST day', () => {

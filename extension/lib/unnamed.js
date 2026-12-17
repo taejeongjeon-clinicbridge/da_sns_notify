@@ -7,8 +7,12 @@
   // ledger = { entries: [{ id, assetId, channel, count, names, at, closeAt }], pending: [{ assetId, channel, name, at }] }
   // entries 는 배지 이벤트의 기록, pending 은 배지보다 먼저 온 이름이다. 둘 다 오래된 것이 앞이다. 입력을 바꾸지 않는다.
   function readLedger(v) {
-    const list = function (x) { return Array.isArray(x) ? x : []; };
-    return { entries: list(v && v.entries), pending: list(v && v.pending) };
+    const isRecord = function (x) { return x != null && typeof x === 'object' && !Array.isArray(x); };
+    const { entries, pending } = v || {};
+    return {
+      entries: Array.isArray(entries) ? entries.filter(function (e) { return isRecord(e) && Array.isArray(e.names); }) : [],
+      pending: Array.isArray(pending) ? pending.filter(isRecord) : []
+    };
   }
 
   function sameInbox(a, b) { return a.assetId === b.assetId && a.channel === b.channel; }

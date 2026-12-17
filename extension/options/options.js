@@ -73,6 +73,9 @@
   // note 가 있으면 글 아래에 작은 글로 붙인다.
   function setDd(id, tone, text, note) {
     const dd = $(id);
+    const drawn = JSON.stringify([tone, text, note || '']);
+    if (dd.dataset.drawn === drawn) return; // 같은 글을 다시 그리면 선택과 읽던 자리가 사라진다
+    dd.dataset.drawn = drawn;
     dd.textContent = '';
     if (tone) dd.appendChild(dot(tone));
     const span = el('span', tone === 'red' ? 'tone-red txt' : '', text);
@@ -307,10 +310,10 @@
     renderHosts(st);
     renderSteps(st, now);
     renderNow(st, now);
-    renderInbound(st, now);
     renderSlackSide(st, now);
     renderDeeplSide(st, now);
     if (serverCard) serverCard.render(st.server);
+    renderInbound(st, now);
     if (loginFocusBack) {
       loginFocusBack = false;
       // 실패했으면(결과 글이 있으면) 다시 누를 버튼으로, 성공했으면 화면 제목으로 보낸다(로그인 직후 Space 를 눌러 로그아웃되지 않게).

@@ -102,6 +102,8 @@ test('4. a candidate of another account, with a blank name or of another channel
 test('5. a badge event opens an entry, a name fills it and the rest is queued as unnamed when it is due', async () => {
   // 보낼 때가 아니게 해서 모으기의 쓰기만 본다.
   const env = await start({ inboundState: { nextTryAt: Date.now() + 3600000 } });
+  const logs = [];
+  env.ctx.console.debug = env.ctx.console.log = (...args) => logs.push(args);
   await watchBadges(env);
   let from = env.writes.length;
   await sendBadge(env, 3);
@@ -130,6 +132,7 @@ test('5. a badge event opens an entry, a name fills it and the rest is queued as
   assert.deepEqual(unnamedCounts(env), [2]);
   assert.deepEqual(env.store().inboundLedger, EMPTY_LEDGER);
   assert.deepEqual(inboundWrites(env, from), [['inboundQueue', 'inboundLedger']], 'queued and removed in one save');
+  assert.doesNotMatch(JSON.stringify(logs), /Emily Carter|secret preview|A1/);
 
   // 생존 신호로 온 배지에는 계정이 없다. 설정의 계정은 앞뒤 빈칸을 뗀 것을 쓴다.
   const viaHeartbeat = await start({ settings: baseSettings({ assetId: ' A1 ' }) });
@@ -160,6 +163,15 @@ test('7. due entries are closed after a message, on the alarm and when the servi
   await makeDue(env);
   await env.fireAlarm();
   assert.deepEqual(unnamedCounts(env), [4, 1]);
+  assert.deepEqual(env.store().inboundLedger, EMPTY_LEDGER);
+
+  await sendBadge(env, 7);
+  await sendCandidate(env);
+  assert.deepEqual(entries(env)[0].names, ['Emily Carter']);
+  await env.setLocal({ auth: { state: 'out' } });
+  await makeDue(env);
+  await env.fireAlarm();
+  assert.deepEqual(unnamedCounts(env), [4, 1, 1]);
   assert.deepEqual(env.store().inboundLedger, EMPTY_LEDGER);
 
   const at = Date.now() - 200000;

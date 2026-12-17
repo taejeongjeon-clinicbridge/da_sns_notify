@@ -180,13 +180,13 @@
     return due ? body : null;
   }
 
-  // 직렬 큐 안에서 부른다. 끊겼던 서버가 돌아왔으면 기다림을 끝내고 true 를 돌려준다.
+  // 직렬 큐 안에서 부른다. 서버 연결이나 사이트 액세스가 복구되면 기다림을 끝내고 true 를 돌려준다.
   // attempts 는 남긴다. 신호는 받는데 묶음만 계속 실패하는 서버라면 5분에 한 번만 다시 시도하게 된다.
   async function settleBeat(r, now) {
     let isBack = false;
     await update(function (cur) {
       if (!r.ok) return r.code === 'SERVER_DOWN' ? withState(cur, { lastFailAt: now, lastFailCode: r.code }) : cur;
-      isBack = cur.state.lastFailCode === 'SERVER_DOWN';
+      isBack = ['SERVER_DOWN', 'PERMISSION_OFF'].includes(cur.state.lastFailCode);
       const next = withState(withServerTime(cur, r, now), { lastBeatOkAt: now });
       return isBack ? withState(next, { lastFailCode: null, nextTryAt: 0 }) : next;
     });
