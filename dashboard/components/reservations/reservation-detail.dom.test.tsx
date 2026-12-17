@@ -1,9 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { AuditLine } from '@/db/repos/reservations';
 import type { Reservation } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
-import { newReservation, rid } from '@/test/reservation-sample';
+import { ITEM, newReservation, rid } from '@/test/reservation-sample';
 import { ReservationDetail } from './reservation-detail';
 
 vi.mock('@/lib/client/api', async (importOriginal) => ({
@@ -23,6 +23,7 @@ const base: Reservation = {
   bookingDate: '2026-12-20',
   updatedAt: '2026-12-16T05:00:00.000Z',
 };
+const paid = { ...base, items: [ITEM], amount: 300000 };
 const path = `/api/reservations/${base.id}`;
 const body = (reservation: Reservation = base, audit: AuditLine[] = []) => ({ reservation, audit });
 const continueWith = (reservation: Reservation = base, audit: AuditLine[] = []) =>
@@ -48,14 +49,29 @@ function edit(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+const prototype = HTMLDialogElement.prototype;
+const { showModal, close } = prototype;
+beforeAll(() => {
+  prototype.showModal = function () { this.open = true; };
+  prototype.close = function () { this.open = false; };
+});
+afterAll(() => { Object.assign(prototype, { showModal, close }); });
+
+function submit(name: string) {
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+}
+
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('상담사에게 삭제 버튼을 표시하지 않고 변경이 없으면 요청하지 않는다', async () => {
   await open();
-  expect(screen.queryByRole('button', { name: '예약 삭제' })).toBeNull();
-  click('예약 정보 저장');
-  expect(screen.getByRole('status').textContent).toBe('바뀐 항목이 없습니다.');
+  click('더보기');
+  expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
+  expect((screen.getByRole('button', { name: '확정' }) as HTMLButtonElement).disabled).toBe(true);
+  click('수정');
+  submit('수정 저장');
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(api.send).not.toHaveBeenCalled();
 });
 
@@ -82,21 +98,30 @@ it('삭제된 행의 404는 안내하고 닫을 수 있다', async () => {
   expect(handlers.onClose).toHaveBeenCalledOnce();
 });
 
-it('확정 일시를 한국 시각에서 변환하고 시각 없는 희망일과 바꾼 항목만 보낸다', async () => {
-  const handlers = await open();
-  const confirmedAt = '2026-12-17T15:30:00.000Z';
+it('2순위 희망일만 수정하고 정산 후 별도로 한국 시각을 확정한다', async () => {
+  const handlers = await open(false, paid);
   const preferred: Reservation['preferred'] = [base.preferred[0], { ...base.preferred[1], date: '2026-12-22' }, base.preferred[2]];
-  const next = { ...base, confirmedAt, preferred, visitDate: '2026-12-18' };
+  const edited = { ...paid, preferred };
+  vi.mocked(api.send).mockResolvedValueOnce({ reservation: edited });
+  continueWith(edited);
+  click('수정');
+  fireEvent.click(screen.getByText(/2·3순위 희망 일시/));
+  edit('희망 2순위 (KST) 날짜', '2026-12-22');
+  submit('수정 저장');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { preferred });
+  expect(await screen.findByText('예약 정보를 저장했습니다.')).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole('button', { name: '확정' }) as HTMLButtonElement).matches(':disabled')).toBe(false));
+  const confirmedAt = '2026-12-17T15:30:00.000Z';
+  const next = { ...edited, confirmedAt, visitDate: '2026-12-18' };
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
   continueWith(next);
-  edit('확정 일시 (KST)', '2026-12-18T00:30');
-  edit('희망 2순위 (KST) 날짜', '2026-12-22');
-  click('예약 정보 저장');
-
-  expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { confirmedAt, preferred });
-  expect(await screen.findByText('예약 정보를 저장했습니다.')).toBeTruthy();
-  expect((screen.getByLabelText('방문일') as HTMLInputElement).value).toBe('2026-12-18');
-  expect((screen.getByLabelText('희망 2순위 (KST) 시각') as HTMLInputElement).value).toBe('');
+  click('확정');
+  fireEvent.click(screen.getByLabelText('직접 입력'));
+  edit('예약 날짜', '2026-12-18');
+  edit('예약 시각', '00:30');
+  submit('일정 확정');
+  expect(api.send).toHaveBeenLastCalledWith('PATCH', path, { confirmedAt });
+  expect(await screen.findByRole('button', { name: '예약 확정' })).toBeTruthy();
   expect(handlers.onSaved).toHaveBeenCalledWith(base.id);
 });
 
@@ -104,23 +129,24 @@ it('저장 중 중복을 막고 필드 오류가 돌아오면 해당 입력과 �
   await open();
   let reject!: (error: ApiError) => void;
   vi.mocked(api.send).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
-  edit('여권 영문 이름', '수정 이름');
+  click('수정');
+  edit('영문 이름', '수정 이름');
   edit('메모', '상담 초안');
-  click('예약 정보 저장');
-  click('예약 정보 저장');
+  submit('수정 저장');
+  submit('수정 저장');
   await act(async () => {
     reject(new ApiError('VALIDATION', 400, '입력을 확인하세요.', { name: '여권의 영문 이름을 확인하세요.' }));
   });
   expect(api.send).toHaveBeenCalledOnce();
-  expect(screen.getByLabelText('여권 영문 이름').getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByLabelText('영문 이름').getAttribute('aria-invalid')).toBe('true');
   expect(screen.getByText('여권의 영문 이름을 확인하세요.')).toBeTruthy();
-  expect((screen.getByLabelText('여권 영문 이름') as HTMLInputElement).value).toBe('수정 이름');
+  expect((screen.getByLabelText('영문 이름') as HTMLInputElement).value).toBe('수정 이름');
   expect((screen.getByLabelText('메모') as HTMLTextAreaElement).value).toBe('상담 초안');
 });
 
 it('과거 일시로 확정하면 서버가 반환한 방문완료와 과거부터 최근까지의 기록을 표시한다', async () => {
-  await open();
   const confirmedAt = '2026-12-14T15:30:00.000Z';
+  await open(false, { ...paid, confirmedAt });
   const next: Reservation = { ...base, status: 'visited', confirmedAt, autoVisited: true, visitDate: '2026-12-15' };
   const audit: AuditLine[] = [
     { at: base.registeredAt, actorName: '등록 담당자', actorKind: 'user', origin: 'inbox', action: 'created', changes: {} },
@@ -131,11 +157,12 @@ it('과거 일시로 확정하면 서버가 반환한 방문완료와 과거부�
   ];
   continueWith(next, audit);
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
-  edit('확정 일시 (KST)', '2026-12-15T00:30');
-  click('확정');
+  click('예약 확정');
+  submit('예약 확정');
 
   expect(api.send).toHaveBeenCalledExactlyOnceWith('POST', `${path}/status`, { to: 'confirmed', confirmedAt });
-  expect(await screen.findByText('방문완료 · 자동')).toBeTruthy();
+  expect(await screen.findByText('지난 예약이라 방문완료 처리했습니다.')).toBeTruthy();
+  fireEvent.click(screen.getByText('변경 기록'));
   expect(await screen.findByText('상태 확정 → 방문완료')).toBeTruthy();
   const entries = screen.getAllByRole('listitem');
   expect(entries.map((entry) => entry.textContent)).toEqual([
@@ -145,31 +172,35 @@ it('과거 일시로 확정하면 서버가 반환한 방문완료와 과거부�
   ]);
 });
 
-it('미래 방문일 오류를 입력 옆에 표시한 뒤 취소 시 사유만 전송한다', async () => {
-  await open();
-  vi.mocked(api.send).mockRejectedValueOnce(new ApiError('VISIT_NEEDS_DATE', 400, '방문일이 오늘보다 뒤입니다.'));
-  edit('방문일', '2026-12-20');
+it('미래 방문일 저장을 막고 예약 취소에는 선택한 사유만 전송한다', async () => {
+  await open(false, { ...paid, status: 'confirmed', confirmedAt: paid.preferred[0].at });
   click('방문완료');
-  await waitFor(() => expect(screen.getByLabelText('방문일').getAttribute('aria-invalid')).toBe('true'));
-  expect(api.send).toHaveBeenNthCalledWith(1, 'POST', `${path}/status`, { to: 'visited', visitDate: '2026-12-20' });
-
-  const next = { ...base, status: 'cancelled', cancelReason: 'no_show' } as const;
+  edit('방문일', '2026-12-20');
+  submit('방문완료');
+  expect(api.send).not.toHaveBeenCalled();
+  submit('돌아가기');
+  const next = { ...paid, status: 'cancelled', cancelReason: 'customer_request' } as const;
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
   continueWith(next);
-  edit('취소 사유', 'no_show');
-  click('취소로 바꾸기');
-  expect(api.send).toHaveBeenNthCalledWith(2, 'POST', `${path}/status`, { to: 'cancelled', cancelReason: 'no_show' });
-  expect(await screen.findByText('취소 · 노쇼')).toBeTruthy();
+  click('더보기');
+  click('예약 취소');
+  expect(screen.queryByRole('option', { name: '노쇼' })).toBeNull();
+  edit('취소 사유', 'customer_request');
+  submit('예약 취소');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith('POST', `${path}/status`, { to: 'cancelled', cancelReason: 'customer_request' });
+  expect(await screen.findByText('예약을 취소했습니다.')).toBeTruthy();
 });
 
 it('관리자 삭제를 확인한 뒤 빈 응답을 받으면 목록 갱신에 삭제한 ID를 넘긴다', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   const handlers = await open(true);
-  click('예약 삭제');
+  click('더보기');
+  click('삭제');
+  submit('돌아가기');
   expect(api.send).not.toHaveBeenCalled();
   vi.mocked(api.send).mockResolvedValueOnce(null);
-  click('예약 삭제');
-  expect(confirm).toHaveBeenCalledTimes(2);
+  click('더보기');
+  click('삭제');
+  submit('예약 삭제');
   expect(api.send).toHaveBeenCalledExactlyOnceWith('DELETE', path);
   await waitFor(() => expect(handlers.onDeleted).toHaveBeenCalledWith(base.id));
 });
@@ -177,7 +208,7 @@ it('관리자 삭제를 확인한 뒤 빈 응답을 받으면 목록 갱신에 �
 it('시술 저장에는 서버가 계산한 합계를 표시하고 저장 뒤 목록과 변경 기록을 갱신한다', async () => {
   const handlers = await open();
   vi.mocked(api.get).mockResolvedValueOnce({ items: [] });
-  click('시술·금액 수정');
+  click('정산');
   click('직접 항목');
   edit('항목 이름', '할인');
   edit('단가 (원)', '-10000');
@@ -187,27 +218,29 @@ it('시술 저장에는 서버가 계산한 합계를 표시하고 저장 뒤 �
   const next = { ...base, items, amount: -9999 };
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
   continueWith(next);
-  click('시술·금액 저장');
-  expect(await screen.findByText('-9,999원')).toBeTruthy();
+  click('정산 저장');
+  expect(await screen.findByText('정산을 저장했습니다.')).toBeTruthy();
+  expect(screen.getByText('-9,999원', { selector: 'dd' })).toBeTruthy();
   expect(api.send).toHaveBeenCalledWith('PUT', `${path}/items`, { items });
   expect(handlers.onSaved).toHaveBeenCalledWith(base.id);
   expect(api.get).toHaveBeenLastCalledWith(path);
 });
 
 it('취소된 예약에서는 시술을 읽을 수 있고 편집 버튼은 표시하지 않는다', async () => {
-  await open(false, { ...base, status: 'cancelled' });
+  await open(false, { ...paid, status: 'cancelled' });
+  fireEvent.click(screen.getByText('정산 내역'));
   expect(screen.getByText('취소된 예약이라 매출에 넣지 않습니다.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '시술·금액 수정' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '정산' })).toBeNull();
   expect(api.get).toHaveBeenCalledExactlyOnceWith(path);
 });
 
 it('편집 중 취소되면 저장을 거절했다는 안내와 저장된 합계를 표시한다', async () => {
-  await open();
+  await open(false, paid);
   vi.mocked(api.get).mockResolvedValueOnce({ items: [] });
-  click('시술·금액 수정');
+  click('정산');
   vi.mocked(api.send).mockRejectedValueOnce(new ApiError('ITEMS_LOCKED_CANCELLED', 422, '요청을 처리할 수 없습니다.'));
-  click('시술·금액 저장');
+  click('정산 저장');
   expect((await screen.findByRole('alert')).textContent).toContain('다른 곳에서 예약을 취소');
-  expect(screen.getByText('금액 미입력')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '시술·금액 수정' })).toBeNull();
+  expect(screen.getByText('300,000원', { selector: 'dd' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '정산' })).toBeNull();
 });

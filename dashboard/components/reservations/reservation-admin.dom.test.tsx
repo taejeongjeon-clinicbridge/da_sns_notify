@@ -41,13 +41,17 @@ const send = vi.mocked(api.send);
 
 // jsdom은 기본 대화상자의 열기와 닫기를 구현하지 않는다.
 const dialogPrototype = HTMLDialogElement.prototype;
-const { showModal, close } = dialogPrototype;
+const { showModal, close, scrollTo } = dialogPrototype;
+const { scrollIntoView } = HTMLElement.prototype;
 beforeAll(() => {
+  dialogPrototype.scrollTo = vi.fn();
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   dialogPrototype.showModal = function () { this.open = true; };
   dialogPrototype.close = function () { this.open = false; };
 });
 afterAll(() => {
-  Object.assign(dialogPrototype, { showModal, close });
+  Object.assign(dialogPrototype, { showModal, close, scrollTo });
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
 });
 
 beforeEach(() => {
@@ -64,7 +68,7 @@ afterEach(cleanup);
 
 it('기본 목록에 빈 상세 칸을 두지 않고 등록 버튼으로 모달을 열고 닫는다', async () => {
   render(<ReservationAdmin />);
-  const trigger = await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' });
+  const trigger = await screen.findByRole('button', { name: '예약 등록' });
   expect(screen.queryByRole('complementary', { name: '예약 상세' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(trigger);
@@ -76,8 +80,9 @@ it('기본 목록에 빈 상세 칸을 두지 않고 등록 버튼으로 모달�
 
 it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {
   render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   expect(await screen.findByText('이 기간에 예약이 없습니다.')).toBeTruthy();
-  expect(within(screen.getByRole('region', { name: '예약 현황' })).getAllByText('—')).toHaveLength(2);
+  expect(within(screen.getByRole('region', { name: '예약 현황' })).getAllByText('—')).toHaveLength(1);
   expect(screen.getByText(/오늘 이후 포함/)).toBeTruthy();
   expect(get).toHaveBeenCalledWith('/api/reservations/summary', FILTER);
   expect(send).toHaveBeenCalledWith('POST', '/api/reservations/list', expect.objectContaining({ ...FILTER, tab: 'all', page: 1 }));
@@ -92,6 +97,7 @@ it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST �
 it('직접 지정은 입력하는 동안 조회를 유지하고 폼 제출 때 역순과 종료 한계를 정리한다', async () => {
   get.mockImplementation(async (path) => (path === '/api/me' ? ME : { ...EMPTY_SUMMARY, maxBookingDate: '2027-02-03' }) as never);
   render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   await screen.findByText('이 기간에 예약이 없습니다.');
   fireEvent.click(screen.getByRole('button', { name: '직접 지정' }));
   const form = screen.getByRole('form', { name: '직접 지정 기간' });
@@ -123,6 +129,7 @@ it('요약 오류는 다시 시도할 수 있고 이전 선택의 늦은 응답�
     return EMPTY_SUMMARY as never;
   });
   render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   fireEvent.click(await screen.findByRole('button', { name: '왓츠앱' }));
   expect((await screen.findByRole('alert')).textContent).toContain('접근할 권한이 없습니다');
   fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
@@ -143,13 +150,13 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
     } as never;
   });
   render(<ReservationAdmin />);
-  await screen.findByText('전체 21건 · 예약일이 늦은 순', { exact: false });
+  await screen.findByText('전체 21건 · 예약일', { exact: false });
   fireEvent.click(screen.getByRole('button', { name: '다음' }));
   const row = await screen.findByRole('button', { name: ROW.name });
   row.focus();
   expect(document.activeElement).toBe(row);
   fireEvent.click(row, { detail: 0 });
-  expect(row.getAttribute('aria-pressed')).toBe('true');
+  expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(within(screen.getByRole('table')).getByText('0원')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: '검토중 21' }));
@@ -159,6 +166,7 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
   await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
     expect.objectContaining({ page: 1, q: '555' })));
   expect(get.mock.calls.filter(([path]) => path === '/api/reservations/summary')).toHaveLength(1);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   fireEvent.click(screen.getByRole('button', { name: '왓츠앱' }));
   await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
     expect.objectContaining({ page: 1, channel: 'wec', q: '555' })));
@@ -169,7 +177,7 @@ it('목록 밖의 예약을 등록일 범위에서 한 번 다시 찾고 해당 
     .mockResolvedValueOnce({ ...EMPTY_LIST, page: 2, total: 21, rows: [ROW], focus: { found: true, registeredDate: '2026-11-10' } });
   render(<ReservationAdmin initialFocusId={ROW.id} />);
   const row = await screen.findByRole('button', { name: ROW.name });
-  expect(row.getAttribute('aria-pressed')).toBe('true');
+  expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('button', { name: '2쪽' }).getAttribute('aria-current')).toBe('page');
   expect(send).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list', expect.objectContaining({
@@ -181,7 +189,7 @@ it('없는 예약을 열면 현재 목록을 표시하고 보정을 반복하지
   send.mockResolvedValue({ ...EMPTY_LIST, total: 1, rows: [ROW], focus: { found: false, registeredDate: null } });
   render(<ReservationAdmin initialFocusId={rid(3)} />);
   expect(await screen.findByText(/예약을 찾을 수 없습니다/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: ROW.name }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button', { name: ROW.name }).getAttribute('aria-expanded')).toBe('false');
   expect(send).toHaveBeenCalledTimes(1);
 });
 
@@ -207,12 +215,14 @@ it('요약과 목록이 함께 401이어도 공통 갱신과 원래 요청 재�
   send.mockImplementation(realApi.send);
 
   const first = render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
   expect(post).toHaveBeenCalledTimes(1);
   expect(goToLogin).toHaveBeenCalledTimes(2);
 
   first.unmount();
   render(<ReservationAdmin />);
+  fireEvent.click(await screen.findByRole('button', { name: '필터' }));
   await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
   expect(post).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/reservations/summary'))).toHaveLength(4);
@@ -250,25 +260,26 @@ it.each([
   });
 
   render(<ReservationAdmin />);
-  fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
+  fireEvent.click(await screen.findByRole('button', { name: '예약 등록' }));
   const panel = within(screen.getByRole('dialog', { name: '예약 등록' }));
   fireEvent.change(panel.getByLabelText('예약폼 원문'), { target: { value: initialRaw } });
-  fireEvent.click(panel.getByRole('button', { name: '읽기' }));
+  fireEvent.click(panel.getByRole('button', { name: '예약 파싱' }));
   expect(await panel.findByText('전화번호를 확인하세요.')).toBeTruthy();
   expect(send).toHaveBeenCalledWith('POST', '/api/reservations/parse', { source: 'web', text: initialRaw });
 
-  const submit = panel.getByRole('button', { name: '저장 (검토중으로 등록)' });
+  expect(panel.getByRole('combobox', { name: '채널' })).toBeTruthy();
+  const submit = panel.getByRole('button', { name: '검토중으로 등록' });
   fireEvent.click(submit);
   expect(panel.getByText('채널을 골라 주세요.', { exact: true })).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
   await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
   fireEvent.change(panel.getByLabelText('채널'), { target: { value: 'wec' } });
   fireEvent.change(panel.getByLabelText('폼 원문 (고쳐 쓸 수 있음)'), { target: { value: correctedRaw } });
-  fireEvent.change(panel.getByLabelText('여권 영문 이름'), { target: { value: 'SARAH A JOHNSON' } });
+  fireEvent.change(panel.getByLabelText('영문 이름'), { target: { value: 'SARAH A JOHNSON' } });
   fireEvent.click(submit);
   expect((await panel.findByRole('alert')).textContent).toBe('서버에 연결하지 못했습니다.');
   expect((panel.getByLabelText('폼 원문 (고쳐 쓸 수 있음)') as HTMLTextAreaElement).value).toBe(correctedRaw);
-  expect((panel.getByLabelText('여권 영문 이름') as HTMLInputElement).value).toBe('SARAH A JOHNSON');
+  expect((panel.getByLabelText('영문 이름') as HTMLInputElement).value).toBe('SARAH A JOHNSON');
 
   fireEvent.click(submit);
   expect(await screen.findByText(notice)).toBeTruthy();
@@ -294,11 +305,11 @@ it.each([
     return EMPTY_LIST as never;
   });
   render(<ReservationAdmin />);
-  fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
+  fireEvent.click(await screen.findByRole('button', { name: '예약 등록' }));
   const raw = screen.getByLabelText('예약폼 원문') as HTMLTextAreaElement;
   fireEvent.change(raw, { target: { value: '예약 문의입니다.' } });
-  fireEvent.click(screen.getByRole('button', { name: '읽기' }));
+  fireEvent.click(screen.getByRole('button', { name: '예약 파싱' }));
   expect((await screen.findByRole('alert')).textContent).toBe(shown);
   expect(raw.value).toBe('예약 문의입니다.');
-  expect(screen.queryByRole('button', { name: '저장 (검토중으로 등록)' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '검토중으로 등록' })).toBeNull();
 });

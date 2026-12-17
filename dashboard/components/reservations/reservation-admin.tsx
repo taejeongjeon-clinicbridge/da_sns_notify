@@ -7,6 +7,7 @@ import { periodEndLimit, resolvePeriod } from '@/domain/period';
 import type { DateRange, PeriodOptions } from '@/domain/period';
 import type { AdminTab, ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
+import type { Role } from '@/lib/auth/identity';
 import { api, ApiError } from '@/lib/client/api';
 import { ReservationCreate } from './reservation-create';
 import styles from './reservation-list.module.css';
@@ -16,6 +17,8 @@ import type { FilterSelection } from './reservation-filters';
 import { ReservationList, ReservationListControls } from './reservation-list';
 import { ReservationSummary } from './reservation-summary';
 
+type Me = { user: { role: Role }; serverTime: string };
+type FocusRequest = { id: string; adjusted: boolean };
 type Load<T> =
   | { state: 'pending' }
   | { state: 'done'; data: T }

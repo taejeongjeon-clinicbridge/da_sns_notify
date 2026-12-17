@@ -6,7 +6,7 @@ import { createReservationSchema, LIMITS, type Channel, type Reservation, type R
 import { api, ApiError } from '@/lib/client/api';
 import type { ParseResponse, RawKey } from '@/domain/parse-post';
 import { CHANNEL_LABELS } from './reservation-filters';
-import { ClinicMessage, FIELD_LABELS, fieldError, INPUT_CLASS, ReservationField, ReservationFieldsEditor } from './reservation-fields';
+import { ClinicMessage, FIELD_LABELS, INPUT_CLASS, ReservationField, ReservationFieldsEditor } from './reservation-fields';
 
 const SAMPLE = `[Appointment Request]
 - Full name (as shown on passport): Jamie Lee

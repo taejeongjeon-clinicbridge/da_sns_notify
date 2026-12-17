@@ -195,6 +195,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const mode = selectedMode ?? localMode;
   const setMode = onMode ?? setLocalMode;
   const [notice, setNotice] = useState('');
+  const [itemsLocked, setItemsLocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -256,7 +257,11 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     try {
       await operation();
     } catch (e) {
-      if (e instanceof ApiError) {
+      if (e instanceof ApiError && e.code === 'ITEMS_LOCKED_CANCELLED') {
+        setItemsLocked(true);
+        setMode('overview');
+        onSaved(r.id);
+      } else if (e instanceof ApiError) {
         setErrors(e.fields);
         setError(e.status === 404 ? '이 예약을 찾을 수 없습니다.' : e.message);
       } else setError('예약을 저장하지 못했습니다. 다시 시도하세요.');
@@ -393,8 +398,11 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         </div>
       </div>
       <div className="sticky bottom-0 space-y-2 border-t bg-card px-4 py-3">
+        {itemsLocked && <p role="alert" className="text-sm text-destructive">
+          다른 곳에서 예약을 취소해 정산을 저장할 수 없습니다. 상세 화면을 다시 열어 주세요.
+        </p>}
         {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-        <fieldset disabled={busy} className="flex gap-1.5">
+        {!itemsLocked && <fieldset disabled={busy} className="flex gap-1.5">
           <Button variant="outline" size="sm" className="flex-1" onClick={() => setMode('edit')}>수정</Button>
           {r.status !== 'cancelled' && <Button variant={r.amount === null ? 'default' : 'outline'} size="sm" className="flex-1"
             onClick={() => setMode('items')}>정산</Button>}
@@ -402,7 +410,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
             disabled={r.status === 'reviewing' && r.amount === null} onClick={() => setMode(next.mode)}>{next.label}</Button>}
           {(active || canDelete) && <Button size="sm" variant="outline" aria-label="더보기" aria-expanded={mode === 'more'}
             onClick={() => setMode(mode === 'more' ? 'overview' : 'more')}>···</Button>}
-        </fieldset>
+        </fieldset>}
         {mode === 'more' && <div className="flex flex-wrap items-center gap-1">
           {active && <>
             <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setMode('guest')}>{r.companion ? '동반 수정' : '동반 추가'}</Button>

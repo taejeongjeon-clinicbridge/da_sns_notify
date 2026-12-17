@@ -8,7 +8,7 @@ import { rid } from '@/test/reservation-sample';
 import { POST } from './list/route';
 import { GET } from './summary/route';
 
-vi.mock('@/db/client', () => ({ getDb: vi.fn() }));
+vi.mock('@/db/client', () => ({ getDb: vi.fn(), prepareDevReservations: vi.fn() }));
 vi.mock('@/lib/auth/identity', () => ({ identityFrom: vi.fn() }));
 vi.mock('@/lib/config', () => ({ loadAppConfig: () => ({ appOrigin: 'https://dashboard.example' }) }));
 vi.mock('@/lib/log', () => ({

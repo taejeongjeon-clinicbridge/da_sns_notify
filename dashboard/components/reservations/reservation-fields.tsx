@@ -204,6 +204,7 @@ export function ReservationFieldsEditor({ value, onChange, today, channelField, 
             {(input) => <input {...input} type="tel" className={INPUT_CLASS} value={value.phone} maxLength={LIMITS.phone}
               onChange={(event) => update('phone', event.target.value)} />}
           </ReservationField>
+          {channelField}
         </div>
       </section>
       <section className="space-y-3 py-5">
