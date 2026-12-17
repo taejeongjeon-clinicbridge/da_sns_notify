@@ -7,7 +7,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { getSupabaseConnection, SUPABASE_SCHEMA } from '../db/supabase';
+import { getSupabaseConnection, postgresOptions, SUPABASE_SCHEMA } from '../db/supabase';
 import { ConfigError, loadDbConfig } from '../lib/config';
 
 export interface MigrateOptions {
@@ -38,7 +38,7 @@ export async function runMigrations(opts: MigrateOptions): Promise<{ applied: st
   if (supabase?.transactionPooler) {
     throw new MigrationError('마이그레이션의 DIRECT_URL에는 Supabase 직접 연결 또는 5432번 세션 풀러 주소가 필요합니다.');
   }
-  const client = new pg.Client({ connectionString: opts.connectionString, ssl: supabase ? true : undefined });
+  const client = new pg.Client(postgresOptions(opts.connectionString));
   // 질의 사이에 연결이 끊기면 pg 가 client 에 error 를 낸다. 리스너가 없으면 프로세스가 죽으므로 받아만 두고,
   // 다음 질의의 실패로 정해 둔 길(rollback·던지기)을 간다.
   client.on('error', () => {});

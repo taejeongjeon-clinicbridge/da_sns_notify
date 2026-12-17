@@ -4,7 +4,7 @@ import pg from 'pg';
 import { loadDbConfig } from '../lib/config';
 import { log } from '../lib/log';
 import { MemoryDialect } from './memory-dialect';
-import { getSupabaseConnection, SUPABASE_SCHEMA } from './supabase';
+import { getSupabaseConnection, postgresOptions, SUPABASE_SCHEMA } from './supabase';
 import type { Database } from './types';
 
 // import 될 때 정한다. 금액(bigint)은 number, date 는 'YYYY-MM-DD' 글자(현지 시각 Date 로 바꾸지 않는다).
@@ -32,8 +32,7 @@ export function createDb(connectionString: string, limits: QueryLimits = QUERY_L
   // 기본값은 끝없이 기다린다: 답이 없는 DB 앞에서 요청이 실패하지도 끝나지도 않는다.
   // 5초는 새 접속뿐 아니라 다섯이 모두 쓰이는 동안 빈자리를 기다리는 시간에도 걸린다. 저장은 접속을 한 번에 하나만, 분석 읽기는 셋까지 함께 쓴다.
   const pool = new pg.Pool({
-    connectionString,
-    ssl: supabase ? true : undefined,
+    ...postgresOptions(connectionString),
     max: transactionPooler ? 1 : 5,
     connectionTimeoutMillis: 5000,
     // Supavisor 트랜잭션 모드에서는 접속 시에 지정하는 서버 제한 대신 아래 소켓 제한을 쓴다.
