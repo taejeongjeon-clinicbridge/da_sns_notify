@@ -538,7 +538,7 @@ test('a logout works on this device even when the server does not answer', async
 test('the server status before any login', async () => {
   const expected = {
     ok: true, auth: 'out', email: null, role: null, queued: 0, oldestQueuedAt: null, sentNamed: 0, sentUnnamed: 0,
-    dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: 0, lastFailCode: null, lastBeatOkAt: 0, channelsOpen: [], permission: true
+    dropped: 0, rejected: 0, clockSkewMs: 0, lastOkAt: 0, lastFailCode: null, lastBeatOkAt: 0, channelsOpen: [], permission: true, priceCount: 0, priceFetchedAt: 0
   };
   const env = await start({});
   assert.deepEqual(await serverStatus(env), expected);
@@ -574,7 +574,7 @@ test('the server status with a login, a queue and a failed delivery', async () =
   assert.deepEqual(await serverStatus(env), {
     ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'admin', queued: 2, oldestQueuedAt: now - 5000,
     sentNamed: 4, sentUnnamed: 2, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailCode: 'SERVER_DOWN',
-    lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true
+    lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true, priceCount: 0, priceFetchedAt: 0
   });
   assert.equal(env.calls.length, 0);
   // 보낸 수는 오늘 것만 답한다
@@ -621,7 +621,24 @@ test('the server status with a login, a queue and a failed delivery', async () =
     assert.deepEqual(noDate, {
       ok: true, auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor', queued: 0, oldestQueuedAt: null,
       sentNamed: 0, sentUnnamed: 0, dropped: 1, rejected: 3, clockSkewMs: -1200, lastOkAt: 1000, lastFailCode: 'SERVER_DOWN',
-      lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true
+      lastBeatOkAt: 1500, channelsOpen: ['instagram_direct', 'wec'], permission: true, priceCount: 0, priceFetchedAt: 0
     });
   }
+});
+
+test('price status shows the last successful count and time only while logged in', async () => {
+  const env = await start({
+    auth: IN(),
+    priceCache: { items: [], fetchedAt: 50 }
+  });
+  let status = await serverStatus(env);
+  assert.deepEqual([status.priceCount, status.priceFetchedAt], [0, 50]);
+  await env.setLocal({ priceCache: { items: [{ id: 'p', name: '시술' }], fetchedAt: 100 } });
+  status = await serverStatus(env);
+  assert.deepEqual([status.priceCount, status.priceFetchedAt], [1, 100]);
+  assert.equal(status.items, undefined, 'only price status metadata is public here');
+  await env.setLocal({ auth: EXPIRED });
+  status = await serverStatus(env);
+  assert.deepEqual([status.priceCount, status.priceFetchedAt], [0, 0]);
+  assert.equal(env.calls.length, 0);
 });

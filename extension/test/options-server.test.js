@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const H = require('../options/helpers.js');
-const { createServerCard } = require('../options/server.js');
+const { createServerCard, createPriceCard } = require('../options/server.js');
 
 const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'login', 'loginText', 'logoutExpired', 'result'];
 const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
@@ -302,4 +302,70 @@ test('refreshes do not end a pending login or hide its failure; onChanged errors
   ['fetch(', 'chrome.', 'document.', 'idToken', 'refreshToken'].forEach((w) => {
     assert.ok(!src.includes(w), w);
   });
+});
+
+function priceCard(send, onChanged = () => {}) {
+  const els = Object.fromEntries(['label', 'row', 'status', 'refresh', 'result'].map((key) => [key, fe()]));
+  const card = createPriceCard({ els, send, fmtTime: (at) => String(at), onChanged });
+  return { els, card };
+}
+
+const PRICE_STATUS = { ...IN, permission: true, priceCount: 2, priceFetchedAt: 100 };
+
+test('price status uses only the initial server status and recognizes a fetched empty list', () => {
+  const { els, card } = priceCard(never);
+  assert.equal(els.row.hidden, true);
+  card.render({ ...PRICE_STATUS, priceCount: 0, priceFetchedAt: 0 }, 200);
+  assert.equal(els.status.textContent, '아직 가격표를 받지 않았습니다.');
+  card.render({ ...PRICE_STATUS, priceCount: 0 }, 200);
+  assert.equal(els.status.textContent, '시술 0개 · 마지막으로 받은 시각 100');
+  assert.equal(els.row.hidden, false);
+  assert.equal(els.refresh.disabled, false);
+  assert.equal(els.refresh.textContent, '지금 다시 받기');
+  card.render({ ...PRICE_STATUS, permission: false }, 200);
+  assert.equal(els.refresh.disabled, true);
+  card.render({ ...PRICE_STATUS, lastFailCode: 'SERVER_DOWN' }, 200);
+  assert.equal(els.refresh.disabled, true);
+  card.render({ auth: 'out' }, 200);
+  assert.equal(els.row.hidden, true);
+  assert.equal(els.status.textContent, '');
+});
+
+test('forced refresh keeps the old time on failure and applies the next server status after success', async () => {
+  const g = gate();
+  const sent = [];
+  const { els, card } = priceCard(
+    (msg) => { sent.push(msg); return sent.length === 1 ? g.promise : Promise.resolve({ ok: true, items: [], fetchedAt: 150 }); },
+    () => {
+      if (sent.length === 2) card.render({ ...PRICE_STATUS, priceCount: 0, priceFetchedAt: 150 }, 200);
+    }
+  );
+  card.render(PRICE_STATUS, 200);
+  const pending = els.refresh.click();
+  assert.equal(els.refresh.disabled, true);
+  assert.equal(els.refresh.textContent, '받는 중…');
+  card.render(PRICE_STATUS, 200);
+  els.refresh.click();
+  assert.deepEqual(sent, [{ type: 'PRICE_LIST', force: true }]);
+  g.open({ ok: false, code: 'FORBIDDEN' });
+  await pending;
+  assert.equal(els.status.textContent, '시술 2개 · 마지막으로 받은 시각 100');
+  assert.match(els.result.textContent, /권한/);
+  assert.equal(els.refresh.disabled, false);
+  await els.refresh.click();
+  assert.equal(els.status.textContent, '시술 0개 · 마지막으로 받은 시각 150');
+  assert.equal(els.result.textContent, '');
+});
+
+test('a price error arriving after logout cannot put the old price state back', async () => {
+  const g = gate();
+  const { els, card } = priceCard(() => g.promise);
+  card.render(PRICE_STATUS, 200);
+  const pending = els.refresh.click();
+  card.render({ auth: 'out' }, 201);
+  g.open({ ok: false, code: 'LOGIN_REQUIRED' });
+  await pending;
+  assert.equal(els.label.hidden, true);
+  assert.equal(els.result.textContent, '');
+  assert.equal(els.refresh.disabled, true);
 });

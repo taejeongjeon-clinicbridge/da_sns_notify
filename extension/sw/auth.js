@@ -173,9 +173,10 @@
   // 직렬 큐 안에서 돈다. 토큰과 만료 시각은 넣지 않는다.
   async function serverStatus() {
     const now = Date.now();
-    const st = await sw.loadState(['auth', 'inboundQueue', 'inboundState']);
+    const st = await sw.loadState(['auth', 'inboundQueue', 'inboundState', 'priceCache']);
     const auth = root.authStatus(st.auth, now);
     const known = auth !== 'out';
+    const price = sw.prices && sw.prices.visibleCache(st.auth, st.priceCache, now);
     const queue = Array.isArray(st.inboundQueue) ? st.inboundQueue : [];
     const queuedAt = queue.map(function (item) { return item && item.createdAt; }).filter(Number.isFinite);
     const inbound = st.inboundState || {};
@@ -199,7 +200,9 @@
       lastFailCode: failing ? inbound.lastFailCode : null,
       lastBeatOkAt: numberOrZero(inbound.lastBeatOkAt),
       channelsOpen: sw.inbound ? await sw.inbound.channelsOpen(now) : [], // 인입 파일을 읽지 못해도 로그인 상태는 답한다
-      permission: await accessIsOn()
+      permission: await accessIsOn(),
+      priceCount: price ? price.items.length : 0,
+      priceFetchedAt: price ? price.fetchedAt : 0
     };
   }
 

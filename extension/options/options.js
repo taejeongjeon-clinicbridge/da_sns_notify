@@ -313,6 +313,7 @@
     renderSlackSide(st, now);
     renderDeeplSide(st, now);
     if (serverCard) serverCard.render(st.server);
+    if (priceCard) priceCard.render(st.server, now);
     renderInbound(st, now);
     if (loginFocusBack) {
       loginFocusBack = false;
@@ -363,6 +364,7 @@
 
   // ---- 로그인 카드. 그리기와 누름은 options/server.js 가 한다. ----
   let serverCard = null;
+  let priceCard = null;
   let loginFocusBack = false; // 로그인·로그아웃이 끝나 다음 그리기에서 키보드 focus 를 돌려줄 때만 true
 
   function initServerCard() {
@@ -376,6 +378,15 @@
       send: function (m) { return chrome.runtime.sendMessage(m); },
       H: H,
       onChanged: function () { loginFocusBack = true; refreshSoon(); }
+    });
+    priceCard = self.MBX_OPT_SERVER.createPriceCard({
+      els: {
+        label: $('ib-price-label'), row: $('ib-price'), status: $('ib-price-status'),
+        refresh: $('btn-price-refresh'), result: $('ib-price-result')
+      },
+      send: function (m) { return chrome.runtime.sendMessage(m); },
+      fmtTime: H.fmtTime,
+      onChanged: refreshStatus
     });
   }
 
@@ -391,7 +402,7 @@
     chrome.storage.onChanged.addListener(function (changes, area) {
       if (area !== 'local') return;
       if (changes.lastError || changes.settings || changes.statusInfo || changes.lastSend || changes.slackQueue ||
-          changes.auth || changes.inboundState) refreshSoon(); // 바뀌었다는 신호로만 쓴다. 값은 읽지 않는다
+          changes.auth || changes.inboundState || changes.priceCache) refreshSoon(); // 바뀌었다는 신호로만 쓴다. 값은 읽지 않는다
     });
   }
 
