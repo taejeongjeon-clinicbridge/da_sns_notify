@@ -1,16 +1,16 @@
 .workspace {
-  max-width: 1480px;
-  margin-inline: auto;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 24px;
-  align-items: flex-start;
 }
-.main { min-width: 0; flex: 1; max-width: 1180px; margin-inline: auto; }
+@media (min-width: 1201px) {
+  .workspace:has(.sidebar) { grid-template-columns: minmax(0, 1fr) 370px; }
+}
 .sidebar {
   position: sticky;
   top: 12px;
   width: 370px;
-  flex: none;
   background: white;
   border-left: 1px solid #dfe5ee;
   max-height: calc(100dvh - 24px);

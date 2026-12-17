@@ -7,11 +7,11 @@ import type { AdminTab } from '@/domain/reservation-admin';
 import type { Reservation } from '@/domain/schemas/reservation';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import type { DetailMode } from './reservation-detail';
-import type { ReactNode } from 'react';
 import { won } from './reservation-summary';
 
 const TABS: readonly [AdminTab, string][] = [
-  ['all', '전체'], ['reviewing', '검토중'], ['confirmed', '확정'], ['visited', '방문완료'], ['cancelled', '취소'],
+  ['reviewing', '검토중'], ['confirmed', '확정'], ['visited', '방문완료'], ['cancelled', '취소'],
+  ['all', '전체'], ['no_amount', '금액 미입력'], ['late', '응대 지연'],
 ];
 
 export function ReservationStatus({ row }: { row: Reservation }) {
@@ -43,38 +43,31 @@ function bookingLabel(row: Reservation) {
   return `${date}${preferred.at ? ` ${TIME.format(new Date(preferred.at))}` : ''}`;
 }
 
-export function ReservationListControls({ tab, tabCounts, search, onSearch, onTab, onCreate, filter }: {
+export function ReservationListControls({ tab, tabCounts, search, onSearch, onTab, onCreate }: {
   tab: AdminTab;
   tabCounts?: ReservationAdminListResponse['tabCounts'];
   search: string;
   onSearch: (value: string) => void;
   onTab: (tab: AdminTab) => void;
   onCreate: () => void;
-  filter: ReactNode;
 }) {
-  return <div className="space-y-4">
-    <div className="flex items-center justify-between">
-      <h1 className="text-[22px] font-semibold tracking-tight">예약 관리</h1>
-      <Button type="button" onClick={onCreate} aria-haspopup="dialog">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="mr-1"><path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5"/></svg>
-        예약 등록
-      </Button>
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div role="group" aria-label="예약 상태" className="flex max-w-full gap-4 overflow-auto">
-        {TABS.map(([key, label]) => <button key={key} type="button" aria-pressed={key === tab} onClick={() => onTab(key)}
-          className={`flex min-h-9 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm ${key === tab
-            ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
-          {label} <span className="text-xs tabular-nums">{tabCounts?.[key] ?? '–'}</span></button>)}
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+      <div role="group" aria-label="예약 상태" className="flex flex-wrap gap-1">
+        {TABS.map(([key, label]) => (
+          <Button key={key} size="sm" type="button" variant={key === tab ? 'default' : 'outline'}
+            aria-pressed={key === tab} onClick={() => onTab(key)}>
+            {label} <b className="ml-1.5 tabular-nums">{tabCounts?.[key] ?? '—'}</b>
+          </Button>
+        ))}
       </div>
-      <div className="flex min-w-0 items-center gap-2">
-        <input type="search" aria-label="이름 또는 전화번호 검색" placeholder="이름 · 전화번호" maxLength={200}
-          className="h-9 min-w-0 rounded-md border px-3 text-sm focus-visible:outline-primary"
-          value={search} onChange={e => onSearch(e.target.value)} />
-        {filter}
-      </div>
+      <input type="search" aria-label="이름 또는 전화번호 검색"
+        placeholder="이름 또는 전화번호 검색 (기간과 상관없이 찾음)" maxLength={200}
+        className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm"
+        value={search} onChange={(event) => onSearch(event.target.value)} />
+      <Button size="sm" type="button" aria-haspopup="dialog" onClick={onCreate}>예약 등록 (폼 붙여넣기)</Button>
     </div>
-  </div>;
+  );
 }
 
 export function ReservationList({ result, today, sortLabel, tab, selectedId, pending, onPage, onSelect }: {

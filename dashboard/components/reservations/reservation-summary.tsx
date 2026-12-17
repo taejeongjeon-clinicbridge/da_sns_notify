@@ -11,7 +11,7 @@ const STATUS_SEGMENTS = [
   ['confirmed', '확정', 'bg-sky-500'],
   ['reviewing', '검토중', 'bg-amber-400'],
   ['cancelled', '취소', 'bg-slate-400'],
-
+  ['noShow', '노쇼', 'bg-rose-500'],
 ] as const;
 
 const NOTE = 'rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground';
@@ -32,8 +32,7 @@ export function ReservationSummary({ summary, basis, onTab }: {
   basis: AdminFilter['basis'];
   onTab: (tab: AdminTab) => void;
 }) {
-  const { revenue, paidCount, avgTicket, reviewing, cancelRate } = summary;
-  const statusBar = { ...summary.statusBar, cancelled: summary.statusBar.cancelled + summary.statusBar.noShow };
+  const { revenue, paidCount, avgTicket, reviewing, statusBar, noShowRate, cancelRate } = summary;
   const basisLabel = <span className={NOTE}>{BASIS_LABELS[basis]} 기준</span>;
   return (
     <>
@@ -78,8 +77,10 @@ export function ReservationSummary({ summary, basis, onTab }: {
               ))}
             </ul>
             <dl className="mt-3 grid grid-cols-2 gap-3 border-t pt-3">
+              <Metric label="노쇼율" value={noShowRate === null ? '—' : PERCENT.format(noShowRate)}
+                detail={`노쇼 ${statusBar.noShow}건 ÷ 방문완료와 노쇼 ${statusBar.visited + statusBar.noShow}건`} />
               <Metric label="취소율" value={cancelRate === null ? '—' : PERCENT.format(cancelRate)}
-                detail={`취소 ${statusBar.cancelled}건 ÷ 예약 ${statusBar.total}건`} />
+                detail={`취소 ${statusBar.cancelled + statusBar.noShow}건 (노쇼 포함) ÷ 예약 ${statusBar.total}건`} />
             </dl>
           </div>
         </section>
