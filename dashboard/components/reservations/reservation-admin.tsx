@@ -225,7 +225,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
       <ReservationListControls tab={tab} tabCounts={lastList?.tabCounts} search={search}
         onSearch={setSearch} onTab={chooseTab} onCreate={openCreate} />
       {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice}</p>}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className={selectedId ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]' : 'w-full'}>
         <div className="min-w-0 space-y-2">
           {(list.state === 'pending' || searchPending) && <p role="status" className="text-sm text-muted-foreground">예약 목록을 불러오는 중입니다.</p>}
           {list.state === 'error' && !searchPending && <LoadError error={list.error} label="예약 목록" retry={() => setReloadList((count) => count + 1)} />}
@@ -235,13 +235,14 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
               tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />
           )}
         </div>
-        <aside aria-label={creating ? '예약 등록' : '예약 상세'} className="min-w-0 rounded-xl border bg-card xl:sticky xl:top-4">
-          {creating
-            ? <ReservationCreate today={today} onClose={() => setCreating(false)} onCreated={reservationCreated} />
-            : <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
-                onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />}
-        </aside>
+        {selectedId && (
+          <aside aria-label="예약 상세" className="min-w-0 rounded-xl border bg-card xl:sticky xl:top-4">
+            <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
+              onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />
+          </aside>
+        )}
       </div>
+      {creating && <ReservationCreate today={today} onClose={() => setCreating(false)} onCreated={reservationCreated} />}
     </>
   );
 }

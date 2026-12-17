@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import ReservationsPage from '@/app/(app)/reservations/page';
 import type { ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { Reservation } from '@/domain/schemas/reservation';
@@ -39,6 +39,17 @@ const ROW: Reservation = {
 const get = vi.mocked(api.get);
 const send = vi.mocked(api.send);
 
+// jsdom은 기본 대화상자의 열기와 닫기를 구현하지 않는다.
+const dialogPrototype = HTMLDialogElement.prototype;
+const { showModal, close } = dialogPrototype;
+beforeAll(() => {
+  dialogPrototype.showModal = function () { this.open = true; };
+  dialogPrototype.close = function () { this.open = false; };
+});
+afterAll(() => {
+  Object.assign(dialogPrototype, { showModal, close });
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   get.mockImplementation(async (path) => {
@@ -50,6 +61,18 @@ beforeEach(() => {
   send.mockResolvedValue(EMPTY_LIST);
 });
 afterEach(cleanup);
+
+it('기본 목록에 빈 상세 칸을 두지 않고 등록 버튼으로 모달을 열고 닫는다', async () => {
+  render(<ReservationAdmin />);
+  const trigger = await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' });
+  expect(screen.queryByRole('complementary', { name: '예약 상세' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(trigger);
+  const panel = within(screen.getByRole('dialog', { name: '예약 등록' }));
+  expect(document.activeElement).toBe(panel.getByLabelText('예약폼 원문'));
+  fireEvent.click(panel.getByRole('button', { name: '닫기' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
 
 it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {
   render(<ReservationAdmin />);
@@ -228,7 +251,7 @@ it.each([
 
   render(<ReservationAdmin />);
   fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
-  const panel = within(screen.getByRole('complementary', { name: '예약 등록' }));
+  const panel = within(screen.getByRole('dialog', { name: '예약 등록' }));
   fireEvent.change(panel.getByLabelText('예약폼 원문'), { target: { value: initialRaw } });
   fireEvent.click(panel.getByRole('button', { name: '읽기' }));
   expect(await panel.findByText('전화번호를 확인하세요.')).toBeTruthy();
@@ -249,7 +272,7 @@ it.each([
 
   fireEvent.click(submit);
   expect(await screen.findByText(notice)).toBeTruthy();
-  const detail = within(screen.getByRole('complementary', { name: '예약 상세' }));
+  const detail = within(await screen.findByRole('complementary', { name: '예약 상세' }));
   expect(await detail.findByRole('heading', { name: ROW.name })).toBeTruthy();
   expect(ids.size).toBe(1);
   expect(save).toHaveBeenCalledTimes(2);

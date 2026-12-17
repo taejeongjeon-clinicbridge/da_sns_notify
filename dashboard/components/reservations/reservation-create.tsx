@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { kstWallToInstant } from '@/domain/kst';
 import { bookingMonthOf } from '@/domain/price-match';
@@ -37,6 +37,19 @@ export function ReservationCreate({ today, onClose, onCreated }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const id = useRef<string | null>(null);
   const locked = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel.showModal();
+    panel.querySelector('textarea')?.focus();
+    return () => {
+      panel.close();
+      document.body.style.overflow = overflow;
+    };
+  }, []);
 
   async function run(action: NonNullable<typeof busy>, operation: () => Promise<void>) {
     if (locked.current) return;
@@ -111,14 +124,19 @@ export function ReservationCreate({ today, onClose, onCreated }: {
 
   const flagCount = Object.keys(parsed?.flags ?? {}).length;
   return (
-    <div className="space-y-3 p-4" aria-busy={!!busy}>
-      <header className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold">예약 등록 (웹)</h2>
+    <dialog ref={dialog} aria-labelledby="create-title" aria-busy={!!busy}
+      className="fixed inset-y-0 left-auto right-0 !m-0 h-dvh max-h-none w-full max-w-xl overflow-y-auto overscroll-contain bg-card text-card-foreground shadow-2xl backdrop:bg-slate-950/40"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!locked.current) onClose();
+      }}>
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-card px-4 py-3 sm:px-6">
+        <h2 id="create-title" className="text-lg font-semibold">예약 등록</h2>
         <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={onClose}>닫기</Button>
       </header>
-      {busy === 'reading' && <p role="status" className="text-sm">AI가 폼을 읽는 중입니다…</p>}
-      {busy === 'saving' && <p role="status" className="text-sm">예약을 저장하는 중입니다…</p>}
-      <fieldset disabled={!!busy} className="min-w-0 space-y-3">
+      <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-4 sm:p-6">
+        {busy === 'reading' && <p role="status" className="text-sm">AI가 폼을 읽는 중입니다…</p>}
+        {busy === 'saving' && <p role="status" className="text-sm">예약을 저장하는 중입니다…</p>}
         {parsed && fields ? (
           <>
             <p className={`rounded-md p-2 text-sm ${parsed.formLike ? 'bg-muted' : 'bg-amber-100 text-amber-900'}`}>
@@ -170,6 +188,6 @@ export function ReservationCreate({ today, onClose, onCreated }: {
         </div>
         {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       </fieldset>
-    </div>
+    </dialog>
   );
 }
