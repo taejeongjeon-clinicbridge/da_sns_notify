@@ -1,7 +1,7 @@
 // DB 접속을 만드는 유일한 곳(구조 문서 3장). 다른 곳에서 pg.Pool·Kysely 를 새로 만들지 않는다.
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
-import { loadDbConfig } from '../lib/config';
+import { isDevelopment, loadDbConfig } from '../lib/config';
 import { log } from '../lib/log';
 import { MemoryDialect } from './memory-dialect';
 import { getSupabaseConnection, postgresOptions, SUPABASE_SCHEMA } from './supabase';
@@ -85,7 +85,7 @@ const store = globalThis as typeof globalThis & { __inboundDb?: Db };
 /** 프로세스에 하나. 개발 서버는 첫 질의에서 메모리 DB를 준비한다. */
 export function getDb(): Db {
   if (store.__inboundDb === undefined) {
-    if (process.env.NODE_ENV === 'development') {
+    if (isDevelopment()) {
       store.__inboundDb = new Kysely<Database>({
         dialect: new MemoryDialect({
           pglite: async () => (await import('./open-memory-db')).openMemoryDb(),

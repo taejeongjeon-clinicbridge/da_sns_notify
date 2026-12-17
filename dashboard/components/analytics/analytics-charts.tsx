@@ -10,9 +10,9 @@ import { AnalyticsHeatmap } from './analytics-heatmap';
 const PAGE_SIZE = 60;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const CHANNELS = [
-  { key: 'instagram', label: '인스타그램', color: '#257de0' },
-  { key: 'whatsapp', label: '왓츠앱', color: '#f47230' },
-  { key: 'unnamed', label: '이름 미확인', color: '#b3bac5' },
+  { channel: 'instagram_direct', key: 'instagram', label: '인스타그램', color: '#257de0' },
+  { channel: 'wec', key: 'whatsapp', label: '왓츠앱', color: '#f47230' },
+  { channel: null, key: 'unnamed', label: '이름 미확인', color: '#b3bac5' },
 ] as const;
 const REVENUE_COLOR = '#00a888';
 const DETECTION_COLOR = '#d59019';
@@ -53,7 +53,7 @@ function revenueAxis(values: string[]) {
   }
   if (min === 0n && max === 0n) max = 1n;
   const magnitude = max - min;
-  const step = (magnitude + 3n) / 4n;
+  const step = (magnitude + 3n) / 4n || 1n;
   const lower = ((min - step + 1n) / step) * step;
   const upper = ((max + step - 1n) / step) * step;
   const labels = new Map<number, string>();
@@ -84,7 +84,7 @@ export function AnalyticsCharts({ data, query }: {
   const first = inbound[0];
   const last = inbound.at(-1);
   const hasPartial = inbound.some(({ partial, ongoing }) => partial || ongoing);
-  const channels = CHANNELS.filter(({ key }) => key === 'unnamed' || query.channel === 'all' || query.channel === key);
+  const channels = CHANNELS.filter(({ channel }) => channel === null || query.channel === 'all' || query.channel === channel);
   const byKey = new Map(inbound.map((point) => [point.key, point]));
   const coverage = new Map(table.map((row) => [row.key, row]));
   const revenuePoints = performance.map((point) => ({ ...point, coordinate: Number(point.revenue) }));

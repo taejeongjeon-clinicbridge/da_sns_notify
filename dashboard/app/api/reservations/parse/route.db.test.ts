@@ -24,8 +24,17 @@ beforeAll(async () => {
   ({ POST } = await import('./route'));
 });
 
+function captureConsole() {
+  return {
+    log: vi.spyOn(console, 'log').mockImplementation(() => {}),
+    warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+    error: vi.spyOn(console, 'error').mockImplementation(() => {}),
+  };
+}
+
+let captured: ReturnType<typeof captureConsole>;
 beforeEach(async () => {
-  for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  captured = captureConsole();
   ctx = await makeCtx();
 });
 
@@ -69,7 +78,7 @@ describe('POST /api/reservations/parse', () => {
     expect((await POST(request(' \n ', headers), EMPTY_SEGMENT)).status).toBe(400);
     expect(await calls()).toEqual(recorded);
     for (const method of ['log', 'warn', 'error'] as const) {
-      expect(JSON.stringify(vi.mocked(console[method]).mock.calls)).not.toMatch(privateText);
+      expect(JSON.stringify(captured[method].mock.calls)).not.toMatch(privateText);
     }
   });
 
@@ -193,7 +202,7 @@ describe('POST /api/reservations/parse', () => {
     });
     expect(routeError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'AI_UNAVAILABLE' }));
     expect(debugError).not.toHaveBeenCalled();
-    const errors = vi.mocked(console.error).mock.calls;
+    const errors = captured.error.mock.calls;
     expect(errors).toEqual([[expect.any(String)]]);
     expect(JSON.parse(String(errors[0]![0]))).toEqual({ level: 'error', time: expect.any(String), code });
     const recorded = await calls();
@@ -213,7 +222,7 @@ describe('POST /api/reservations/parse', () => {
       fields: { birthDate: '1995-03-14' },
       itemsDraft: [],
     });
-    const warnings = vi.mocked(console.warn).mock.calls;
+    const warnings = captured.warn.mock.calls;
     expect(warnings).toEqual([[expect.any(String)]]);
     expect(JSON.parse(String(warnings[0]![0]))).toEqual({
       level: 'warn', time: expect.any(String), code: 'AI_CALL_NOT_MARKED',

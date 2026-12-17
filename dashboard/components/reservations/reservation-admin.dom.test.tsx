@@ -230,7 +230,7 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
   const panel = within(screen.getByRole('complementary', { name: '예약 등록' }));
   fireEvent.change(panel.getByLabelText('예약폼 원문'), { target: { value: initialRaw } });
-  fireEvent.click(panel.getByRole('button', { name: '읽기', exact: true }));
+  fireEvent.click(panel.getByRole('button', { name: '읽기' }));
   expect(await panel.findByText('전화번호를 확인하세요.')).toBeTruthy();
   expect(send).toHaveBeenCalledWith('POST', '/api/reservations/parse', { source: 'web', text: initialRaw });
 
@@ -238,6 +238,7 @@ it.each([
   fireEvent.click(submit);
   expect(panel.getByText('채널을 골라 주세요.', { exact: true })).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
+  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
   fireEvent.change(panel.getByLabelText('채널'), { target: { value: 'wec' } });
   fireEvent.change(panel.getByLabelText('폼 원문 (고쳐 쓸 수 있음)'), { target: { value: correctedRaw } });
   fireEvent.change(panel.getByLabelText('여권 영문 이름'), { target: { value: 'SARAH A JOHNSON' } });
@@ -273,7 +274,7 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' }));
   const raw = screen.getByLabelText('예약폼 원문') as HTMLTextAreaElement;
   fireEvent.change(raw, { target: { value: '예약 문의입니다.' } });
-  fireEvent.click(screen.getByRole('button', { name: '읽기', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: '읽기' }));
   expect((await screen.findByRole('alert')).textContent).toBe(shown);
   expect(raw.value).toBe('예약 문의입니다.');
   expect(screen.queryByRole('button', { name: '저장 (검토중으로 등록)' })).toBeNull();

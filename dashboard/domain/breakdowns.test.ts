@@ -81,7 +81,7 @@ describe('byProcedure', () => {
       share: 550 / 640, averageUnitPrice: '138', eventCount: 2,
     });
     expect(procedure.rows[1]).toMatchObject({ kind: 'catalog', label: '무료 시술', revenue: '0', averageUnitPrice: '0' });
-    expect(procedure.rows.slice(2).map(({ kind }).sort()).toEqual(['addition', 'discount', 'manual']);
+    expect(procedure.rows.slice(2).map(({ kind }) => kind).sort()).toEqual(['addition', 'discount', 'manual']);
     expect(procedure.rows.filter(({ kind }) => kind !== 'catalog')).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: 'discount', revenue: '-10', share: -10 / 640, quantity: null, averageUnitPrice: null }),
       expect.objectContaining({ kind: 'addition', reservations: 1, revenue: '50', quantity: null, averageUnitPrice: null }),

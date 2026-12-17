@@ -4,6 +4,10 @@
 
 export type Env = Record<string, string | undefined>;
 
+export function isDevelopment(): boolean {
+  return process.env.NODE_ENV === 'development';
+}
+
 export class ConfigError extends Error {
   constructor(message: string) {
     super(message);

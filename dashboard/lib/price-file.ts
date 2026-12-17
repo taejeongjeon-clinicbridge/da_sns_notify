@@ -170,17 +170,25 @@ async function readBoundedWorkbook(bytes: Buffer): Promise<Buffer> {
   }
 }
 
-class PriceWorkbook extends ExcelJS.Workbook {
+function createPriceWorkbook() {
+  const workbook = new ExcelJS.Workbook();
   // 셀을 읽을 때 필요 없는 이름 범위가 거대한 셀 표로 펼쳐지는 일을 막는다.
-  override set model(value: ExcelJS.Workbook['model']) {
-    super.model = { ...value, definedNames: [] };
-  }
+  const model = Object.getOwnPropertyDescriptor(ExcelJS.Workbook.prototype, 'model');
+  if (!model?.set) throw new Error('Missing workbook model setter');
+  const setModel = model.set;
+  Object.defineProperty(workbook, 'model', {
+    ...model,
+    set(value: ExcelJS.Workbook['model']) {
+      setModel.call(workbook, { ...value, definedNames: [] });
+    },
+  });
+  return workbook;
 }
 
 async function readXlsx(bytes: Buffer): Promise<PriceFilePreview> {
   try {
-    const workbook = new PriceWorkbook();
-    await workbook.xlsx.load(await readBoundedWorkbook(bytes), {
+    const workbook = createPriceWorkbook();
+    await workbook.xlsx.load(Uint8Array.from(await readBoundedWorkbook(bytes)).buffer, {
       ignoreNodes: ['mergeCells', 'cols', 'hyperlinks', 'drawing', 'conditionalFormatting', 'dataValidations'],
     });
     const sheet = workbook.worksheets[0];

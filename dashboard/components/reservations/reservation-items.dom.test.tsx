@@ -30,7 +30,7 @@ function Editor({ bookingMonth = '2026-12', initial = [] }: { bookingMonth?: str
 }
 
 function click(name: string) {
-  fireEvent.click(screen.getByRole('button', { name, exact: true }));
+  fireEvent.click(screen.getByRole('button', { name }));
 }
 
 function input(label: string, value: string) {

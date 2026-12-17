@@ -76,7 +76,7 @@ it('통합과 단일 채널의 범례를 표시하고 감지 부족을 일별 �
     Object.assign(series[0], { week, partial: true });
     Object.assign(series[1], { week, partial: true, ongoing: true });
   }
-  rerender(<AnalyticsCharts data={data} query={{ ...QUERY, unit: 'week', channel: 'instagram' }} />);
+  rerender(<AnalyticsCharts data={data} query={{ ...QUERY, unit: 'week', channel: 'instagram_direct' }} />);
   expect(legend.queryByText('왓츠앱')).toBeNull();
   expect(legend.getByText('위쪽 띠: 감지 4시간 미만인 날이 있는 주')).toBeTruthy();
   expect(screen.getByTestId('detection-marker').getAttribute('height')).toBe('4');

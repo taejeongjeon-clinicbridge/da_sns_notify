@@ -41,7 +41,7 @@ async function open(canDelete = false, reservation = base) {
 }
 
 function click(name: string) {
-  fireEvent.click(screen.getByRole('button', { name, exact: true }));
+  fireEvent.click(screen.getByRole('button', { name }));
 }
 
 function edit(label: string, value: string) {

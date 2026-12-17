@@ -44,9 +44,9 @@ function DimensionTable({ name, label, groups, basis, showInterpreter }: {
   basis: BasisLabel;
   showInterpreter?: boolean;
 }) {
-  const headers = [label, <Column label="예약 등록" basis="등록일" />, '예약 비중'];
+  const headers = [label, <Column key="registered" label="예약 등록" basis="등록일" />, '예약 비중'];
   if (showInterpreter) headers.push('통역 필요');
-  headers.push(<Column label="방문완료" basis={basis} />, <Column label="매출" basis={basis} />, <Column label="객단가" basis={basis} />);
+  headers.push(<Column key="visited" label="방문완료" basis={basis} />, <Column key="revenue" label="매출" basis={basis} />, <Column key="averageTicket" label="객단가" basis={basis} />);
   return (
     <BreakdownTable name={name} headers={headers}>
       {groups.map(({ title, rows }) => (
@@ -72,8 +72,8 @@ function DimensionTable({ name, label, groups, basis, showInterpreter }: {
 
 function ProcedureTable({ procedure, basis }: { procedure: BreakdownRows['procedure']; basis: BasisLabel }) {
   const headers = [
-    '시술', <Column label="예약 수" basis="이 시술이 든 방문완료" />, '수량', <Column label="매출" basis={basis} />,
-    '매출 비중', '평균 단가', <Column label="이벤트 가격" basis="적용 건수" />,
+    '시술', <Column key="reservations" label="예약 수" basis="이 시술이 든 방문완료" />, '수량', <Column key="revenue" label="매출" basis={basis} />,
+    '매출 비중', '평균 단가', <Column key="eventCount" label="이벤트 가격" basis="적용 건수" />,
   ];
   return (
     <BreakdownTable name="시술별 매출" headers={headers}
@@ -98,8 +98,8 @@ function ProcedureTable({ procedure, basis }: { procedure: BreakdownRows['proced
 
 function ChannelTable({ rows, basis }: { rows: BreakdownRows['channel']; basis: BasisLabel }) {
   const headers = [
-    '채널', '인입', <Column label="예약 등록" basis="등록일" />, '인입 대비 예약률', <Column label="방문완료" basis={basis} />,
-    <Column label="매출" basis={basis} />, <Column label="객단가" basis={basis} />, <Column label="인입당 매출" basis="등록일" />,
+    '채널', '인입', <Column key="registered" label="예약 등록" basis="등록일" />, '인입 대비 예약률', <Column key="visited" label="방문완료" basis={basis} />,
+    <Column key="revenue" label="매출" basis={basis} />, <Column key="averageTicket" label="객단가" basis={basis} />, <Column key="revenuePerInbound" label="인입당 매출" basis="등록일" />,
   ];
   return (
     <BreakdownTable name="채널별" headers={headers}>

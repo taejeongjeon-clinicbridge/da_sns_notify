@@ -24,7 +24,7 @@ const UserResponse = z.object({
   email: z.string().nullable().optional(),
   email_confirmed_at: z.iso.datetime({ offset: true }).nullable().optional(),
   app_metadata: z.object({ provider: z.unknown(), role: z.unknown() }),
-  user_metadata: z.object({ name: z.unknown(), full_name: z.unknown() }).nullable().optional(),
+  user_metadata: z.object({ name: z.unknown().optional(), full_name: z.unknown().optional() }).nullable().optional(),
 });
 const AccessClaims = z.object({
   iss: z.string(),

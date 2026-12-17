@@ -31,7 +31,7 @@ const fakeTokens = { access_token: 'access.token.issued', refresh_token: 'rotate
 
 function setup() {
   const fetchImpl = vi.fn<FetchLike>().mockResolvedValue({ status: 200, json: async () => fakeTokens });
-  const checkIdentity = vi.fn(async (_accessToken: string) => {});
+  const checkIdentity = vi.fn<(accessToken: string) => Promise<void>>().mockResolvedValue(undefined);
   const deps = { authConfig: () => cfg, appConfig: () => app, fetchImpl, checkIdentity };
   return { fetchImpl, checkIdentity, web: createWebAuth(deps), ext: createExtAuth(deps) };
 }

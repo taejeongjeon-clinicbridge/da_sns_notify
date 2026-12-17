@@ -84,7 +84,7 @@ export function AnalyticsFilters({ query, today, result, draftPeriod, draftRange
       {draftPeriod === 'week' && (
         <label className="grid gap-1 text-xs text-muted-foreground">
           주차
-          <select className={INPUT} value={query.from ?? monthWeekOf(today).start}
+          <select aria-label="주차" className={INPUT} value={query.from ?? monthWeekOf(today).start}
             onChange={(event) => onChange({ from: event.target.value })}>
             {monthWeeksAround(today, 52, {}).filter(({ start }) => start >= '2000-01-01').map(({ start, end, year, month, week }) => (
               <option key={start} value={start}>

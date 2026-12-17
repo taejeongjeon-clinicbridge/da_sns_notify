@@ -28,6 +28,7 @@ const RESPONSE: AnalyticsResponse = {
   cards: { ...ROW, bookingRate: null, revenueOccurred: 1, revenueOccurrenceRate: null, paidVisits: 1, averageTicket: '11000000' },
   deltas: { inbound: null, registered: null, bookingRate: null, visited: null, revenue: null, averageTicket: null },
   notices: { unnamed: 1, visitsWithoutAmount: 0, pendingVisits: 0, lowDetectionDays: 1 },
+  table: [ROW],
   series: { inbound: [ROW], performance: [{ ...ROW, visitsWithoutAmount: 0 }] },
   heatmap: { weekdays: [], total: 0, peak: null, busiestWeekday: null, overnight: { count: 0, rate: null } },
   funnel: [
