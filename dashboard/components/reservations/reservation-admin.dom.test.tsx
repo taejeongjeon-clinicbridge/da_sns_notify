@@ -69,7 +69,7 @@ afterEach(cleanup);
 it('기본 목록에 빈 상세 칸을 두지 않고 등록 버튼으로 모달을 열고 닫는다', async () => {
   render(<ReservationAdmin />);
   const trigger = await screen.findByRole('button', { name: '예약 등록 (폼 붙여넣기)' });
-  expect(screen.queryByRole('complementary', { name: '예약 상세' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: '예약 상세' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(trigger);
   const panel = within(screen.getByRole('dialog', { name: '예약 등록' }));
@@ -302,7 +302,7 @@ it.each([
 
   fireEvent.click(submit);
   expect(await screen.findByText(notice)).toBeTruthy();
-  const detail = within(await screen.findByRole('complementary', { name: '예약 상세' }));
+  const detail = within(await screen.findByRole('dialog', { name: '예약 상세' }));
   expect(await detail.findByRole('heading', { name: ROW.name })).toBeTruthy();
   expect(ids.size).toBe(1);
   expect(save).toHaveBeenCalledTimes(2);

@@ -116,14 +116,14 @@ it('2. 한국 자정 뒤 지난 예약을 자동 방문완료하고 오늘 생�
 it.each([
   [3, '확정 일시 없음', { to: 'confirmed' }, false, false, 'CONFIRM_NEEDS_DATETIME', '확정 일시를 넣으세요.'],
   [4, '지난 일시로 재확정', { to: 'confirmed' }, true, false, 'CONFIRM_NEEDS_NEW_DATETIME', '방문일이 지난 예약입니다. 새 확정 일시를 넣으세요.'],
-  [5, '웹에서 방문일 없이 방문완료', { to: 'visited' }, false, true, 'VISIT_NEEDS_DATE', '방문일을 넣으세요.'],
+  [5, '웹에서 미확정 예약 방문완료', { to: 'visited' }, false, true, 'VALIDATION', '예약을 확정한 뒤 방문완료로 변경하세요.'],
   [6, '미래에 방문완료', { to: 'visited', visitDate: '2099-12-20' }, false, false, 'VISIT_NEEDS_DATE', '방문일이 오늘보다 뒤입니다.'],
 ] as const)('%i. %s 요청을 거절하고 저장값을 유지한다', async (_number, _label, body, cancelled, cookie, code, message) => {
   if (cancelled) await seed({ confirmedAt: PAST, visitDate: dateOfInstant(PAST) }, { status: 'cancelled' });
   else await seed();
   const before = await read();
   const response = await request(POST, 'POST', '/status', body, { cookie });
-  expect(response.status).toBe(422);
+  expect(response.status).toBe(code === 'VALIDATION' ? 400 : 422);
   expect(await response.json()).toEqual({ error: { code, message } });
   expect(await read()).toEqual(before);
   expect(await audit()).toEqual([]);
@@ -265,7 +265,9 @@ it('14. 할인을 반영하고 시술 재요청은 한 번만 기록하며 웹 �
   expect((await audit())[0]!.changes).toEqual({
     amount: { old: 300_000, new: 270_000 }, itemCount: { old: 1, new: 2 },
   });
-  expect(await putItemsHandler(web, { id, items: [] })).toMatchObject({ reservation: { amount: null, items: [] } });
+  await expect(putItemsHandler(web, { id, items: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
+  expect(await read()).toMatchObject({ amount: 270_000, items });
+  await patchReservationHandler(web, { id, confirmedAt: FUTURE });
   await patchReservationHandler(web, { id, memo: '웹 메모' });
   await changeStatusHandler(web, { id, to: 'confirmed', confirmedAt: FUTURE });
   expect((await audit()).map(({ origin }) => origin)).toEqual(['web', 'web', 'web', 'web']);

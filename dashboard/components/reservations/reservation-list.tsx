@@ -96,7 +96,7 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
               return <tr key={row.id} className={styles.row} data-selected={selected}
                 onClick={() => onSelect(row.id)}>
                 <td>
-                  <button type="button" className={styles.name} aria-expanded={selected}
+                  <button type="button" className={styles.name} aria-haspopup="dialog" aria-expanded={selected}
                     title={[row.name, row.nameKo, row.nationality, row.registeredDate].filter(Boolean).join(' · ')}>
                     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
                     <strong>{row.nameKo || row.name}</strong>

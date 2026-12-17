@@ -44,6 +44,7 @@ export function ReservationItemsSummary({ items, amount, hint }: ItemListProps) 
 type ItemsProps = {
   value: Item[];
   concerns: string;
+  requestedTreatment?: string;
   bookingMonth: string;
   onChange: (items: Item[]) => void;
   onSave?: () => void;
@@ -54,7 +55,7 @@ type ItemsProps = {
 };
 
 export function ReservationItemsEditor({
-  value, concerns, bookingMonth, onChange, onSave, savedAmount, hint, disabled, error,
+  value, concerns, requestedTreatment, bookingMonth, onChange, onSave, savedAmount, hint, disabled, error,
 }: ItemsProps) {
   const suggestions = useId();
   const [prices, setPrices] = useState<PriceItem[]>();
@@ -186,7 +187,15 @@ export function ReservationItemsEditor({
       <div className="flex items-center justify-between border-t pt-3 font-semibold">
         <span>매출 합계</span><output className="text-xl tabular-nums text-primary">{valid ? amountLabel(amount) : '–'}</output>
       </div>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {requestedTreatment ? (
+        <div className="space-y-1 rounded-lg bg-blue-50 px-3 py-2.5">
+          <p className="text-xs font-semibold text-blue-700">고객 희망 시술</p>
+          <p className="max-h-28 overflow-y-auto overscroll-contain whitespace-pre-wrap text-sm font-medium leading-5 [overflow-wrap:anywhere]">
+            {requestedTreatment}
+          </p>
+          {hint && <p className="text-xs text-slate-600">{hint}</p>}
+        </div>
+      ) : hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {priceError
         ? <Button type="button" variant="outline" size="sm" onClick={() => setRetry((count) => count + 1)}>
             가격표 다시 받기

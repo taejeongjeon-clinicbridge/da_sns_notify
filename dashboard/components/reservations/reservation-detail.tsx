@@ -187,6 +187,43 @@ function ActionDialog({ title, busy, close, children, wide, actions, error }: {
   </dialog>;
 }
 
+function OriginalForm({ text }: { text: Reservation['rawText'] }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+
+  function open() {
+    dialog.current?.showModal();
+    if (content.current) {
+      content.current.scrollTop = 0;
+      content.current.focus({ preventScroll: true });
+    }
+  }
+
+  return (
+    <div>
+      <button type="button" aria-haspopup="dialog" onClick={open}
+        className="inline-flex items-center gap-1.5 rounded-sm font-medium text-primary hover:underline">
+        폼 원문
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M9 2h5v5M14 2 7 9M6 3H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3" />
+        </svg>
+      </button>
+      <dialog ref={dialog} aria-labelledby="original-form-title"
+        className="m-auto max-h-[85dvh] w-[94%] max-w-2xl flex-col overflow-hidden rounded-xl bg-card text-card-foreground shadow-xl open:flex backdrop:bg-slate-950/35">
+        <header className="flex shrink-0 items-center gap-2 border-b px-5 py-3">
+          <h2 id="original-form-title" className="mr-auto text-base font-semibold">폼 원문</h2>
+          {text && <CopyText text={text} label="원문 복사" />}
+          <Button type="button" size="sm" variant="ghost" onClick={() => dialog.current?.close()}>닫기</Button>
+        </header>
+        <div ref={content} tabIndex={0} role="region" aria-label="예약폼 원문 내용"
+          className="min-h-0 overflow-y-auto overscroll-contain whitespace-pre-wrap p-5 text-sm leading-6 [overflow-wrap:anywhere] focus-visible:outline-offset-[-3px]">
+          {text || '저장된 원문이 없습니다.'}
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
 function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted, onClose,
   position, onPrevious, onNext, mode: selectedMode, onMode }: EditorProps) {
   const [reservation, setReservation] = useState(initial.reservation);
@@ -216,7 +253,6 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const scheduled = kstWall(r.confirmedAt).replace('T', ' ');
   const month = bookingMonthOf({ ...r, preferred1Date: r.preferred[0].date }, today);
   const concerns = [r.concernsKo, r.concerns].filter(Boolean).join(' ');
-  const isDialog = mode !== 'overview' && mode !== 'more';
 
   useLayoutEffect(() => {
     setError('');
@@ -234,18 +270,6 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     setDate(kstWall(initialAt).slice(0, 10) || r.preferred[index]?.date || '');
     setTime(kstWall(initialAt).slice(11));
   }, [mode, r, today]);
-
-  useEffect(() => {
-    if (isDialog) return;
-    function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
-        if (mode === 'more') setMode('overview');
-        else onClose();
-      }
-    }
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [mode, setMode, isDialog, onClose]);
 
   async function run(operation: () => Promise<void>) {
     if (locked.current) return;
@@ -334,7 +358,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     (mode === 'book' && (!r.confirmedAt || r.amount === null || r.status !== 'reviewing')) ||
     (mode === 'visit' && (!visit || visit > today)) || (mode === 'delete' && !canDelete);
   return (
-    <div aria-busy={busy} className="min-w-0 break-words text-sm">
+    <div aria-busy={busy} className="flex min-h-full min-w-0 flex-col break-words text-sm">
       <header className="sticky top-0 z-10 flex items-center gap-1 border-b bg-card px-4 py-3">
         <h2 className="mr-auto text-base font-semibold">예약 상세</h2>
         <span className="mr-2 text-xs tabular-nums text-muted-foreground">{position}</span>
@@ -346,7 +370,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.5"/></svg>
         </Button>
       </header>
-      <div className="space-y-4 px-5 py-4">
+      <div className="space-y-5 px-5 pb-3 pt-5 sm:px-6">
         <section className="space-y-1.5">
           <div className="flex items-center gap-2">
             <h3 className="min-w-0 flex-1 break-words text-lg font-semibold">{r.nameKo || r.name}</h3>
@@ -368,11 +392,19 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
             </dl>
           </details>
         </section>
-        <section className="space-y-2 border-t pt-4">
-          <p className="text-base font-semibold tabular-nums">
-            {r.status === 'visited' ? r.visitDate : scheduled || preferredText(r.preferred[0])}
-            <span className="ml-2 text-xs font-normal text-muted-foreground">{scheduledLabel}</span>
-          </p>
+        <section className="space-y-3 border-t pt-5">
+          <dl className="grid grid-cols-2 gap-3 text-center">
+            <div className="rounded-lg bg-slate-50 px-2 py-4">
+              <dt className="text-xs text-muted-foreground">{scheduledLabel}</dt>
+              <dd className="mt-2 font-semibold tabular-nums sm:text-base">
+                {r.status === 'visited' ? r.visitDate : scheduled || preferredText(r.preferred[0])}
+              </dd>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2 py-4">
+              <dt className="text-xs text-muted-foreground">매출 정산</dt>
+              <dd className="mt-2 font-semibold tabular-nums sm:text-base">{r.amount === null ? '미정산' : won(r.amount)}</dd>
+            </div>
+          </dl>
           {(scheduled || r.preferred.slice(1).some(p => p.raw || p.date)) &&
             <details className="space-y-1 text-xs text-muted-foreground">
               <summary className="cursor-pointer">다른 희망 일시</summary>
@@ -382,7 +414,6 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           <dl className="grid grid-cols-[70px_minmax(0,1fr)] gap-2 pt-2 text-[13px] [&_dt]:text-muted-foreground">
             <dt>시술</dt><dd>{r.concernsKo || r.concerns || '미입력'}</dd>
             <dt>희망 예산</dt><dd>{r.budget || '미입력'}</dd>
-            <dt>매출 정산</dt><dd className="font-semibold">{r.amount === null ? '미정산' : won(r.amount)}</dd>
             <dt>동행자</dt><dd>{r.companion || '미입력'}</dd>
             {r.cancelReason && <><dt>취소 사유</dt><dd>{CANCEL_LABELS[r.cancelReason]}</dd></>}
             {r.memo && <><dt>메모</dt><dd className="whitespace-pre-wrap">{r.memo}</dd></>}
@@ -392,8 +423,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         <div className="space-y-3 border-t pt-3 text-xs text-muted-foreground">
           {!!r.items.length && <details><summary className="cursor-pointer">정산 내역</summary>
             <ReservationItemsSummary items={r.items} amount={r.amount} hint={REVENUE_HINT[r.status]} /></details>}
-          <details><summary className="cursor-pointer">폼 원문</summary>
-            <p className="mt-2 whitespace-pre-wrap">{r.rawText || '저장된 원문이 없습니다.'}</p></details>
+          <OriginalForm text={r.rawText} />
           <details><summary className="cursor-pointer">변경 기록</summary><ReservationHistory audit={audit} /></details>
         </div>
       </div>
@@ -454,6 +484,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
               onChange={e => setFields({ ...fields, companion: e.target.value })} />}
           </ReservationField>}
           {mode === 'items' && <ReservationItemsEditor value={items} onChange={setItems} concerns={concerns}
+            requestedTreatment={r.concerns?.trim() || r.concernsKo?.trim() || '미입력'}
             bookingMonth={month} onSave={submit} disabled={busy || r.status === 'cancelled'}
             hint={r.budget ? '희망 예산 ' + r.budget : undefined} error={fieldError(errors, 'items')} />}
           {mode === 'schedule' && <>

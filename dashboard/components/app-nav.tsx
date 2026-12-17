@@ -7,7 +7,6 @@ const MENU = [
   { href: '/analytics', label: '분석' },
   { href: '/reservations', label: '예약 관리' },
   { href: '/prices', label: '가격표' },
-  { href: '/translate', label: '번역' },
 ];
 
 export function AppNav() {

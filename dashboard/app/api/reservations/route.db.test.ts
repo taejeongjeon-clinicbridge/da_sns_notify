@@ -60,6 +60,7 @@ describe('POST /api/reservations', () => {
       .innerJoin('users', 'users.id', 'reservation_audit.actor_id')
       .select('users.id as user_id').executeTakeFirstOrThrow();
     expect(reservation).toEqual({
+      nameKo: '', visitKind: '', budget: '', treatmentHistory: '', companion: '',
       ...BODY,
       threadCustomerName: null,
       status: 'reviewing',

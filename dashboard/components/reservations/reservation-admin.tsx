@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { kstDateOf } from '@/domain/kst';
 import { periodEndLimit, resolvePeriod } from '@/domain/period';
@@ -64,6 +64,38 @@ export function ReservationAdmin({ initialFocusId = null }: { initialFocusId?: s
         <ReservationWorkspace initialFocusId={initialFocusId} me={me.data} />
       )}
     </div>
+  );
+}
+
+function DetailDrawer({ children, onClose, onEscape }: {
+  children: ReactNode;
+  onClose: () => void;
+  onEscape: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current!;
+    const overflow = document.body.style.overflow;
+    panel.showModal();
+    document.body.style.overflow = 'hidden';
+    return () => {
+      panel.close();
+      document.body.style.overflow = overflow;
+    };
+  }, []);
+
+  return (
+    <dialog ref={ref} className={styles.sidebar} aria-label="예약 상세"
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onEscape();
+      }}
+      onClick={event => {
+        if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) onClose();
+      }}>
+      {children}
+    </dialog>
   );
 }
 
@@ -247,13 +279,14 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
               tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />
           )}
         </div>
-        {selectedId && <aside className={styles.sidebar} aria-label="예약 상세" key={selectedId}>
+        {selectedId && <DetailDrawer onClose={closeDetail}
+          onEscape={() => mode === 'more' ? setMode('overview') : closeDetail()}>
           <ReservationDetail selectedId={selectedId} today={today} canDelete={canDelete}
             mode={mode} onMode={setMode} position={index >= 0 ? `${index + 1} / ${rows.length}` : ''}
             onPrevious={index > 0 ? () => selectRow(rows[index - 1].id) : undefined}
             onNext={index >= 0 && index + 1 < rows.length ? () => selectRow(rows[index + 1].id) : undefined}
             onClose={closeDetail} onSaved={reloadReservations} onDeleted={reservationDeleted} />
-        </aside>}
+        </DetailDrawer>}
       </div>
       {creating && <ReservationCreate today={today} onClose={() => setCreating(false)} onCreated={reservationCreated} />}
     </>

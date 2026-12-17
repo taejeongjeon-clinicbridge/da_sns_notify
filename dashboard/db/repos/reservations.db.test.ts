@@ -26,6 +26,7 @@ describe('예약 저장소', () => {
     expect(await insertReservation(db, { ...row, name: 'OTHER NAME' })).toBe(false);
     const saved = await findReservation(db, row.id);
     expect(saved).toEqual({
+      nameKo: '', visitKind: '', budget: '', treatmentHistory: '', companion: '',
       ...row, status: 'reviewing', cancelReason: null, autoVisited: false, everConfirmed: false,
       everVisited: false, bookingDate: '2026-12-22', createdBy: { id: me, name: 'Kim' },
       updatedAt: row.registeredAt,
