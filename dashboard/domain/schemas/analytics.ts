@@ -3,15 +3,9 @@
 import { z } from 'zod';
 import { CHANNELS, type ChannelFilter } from '../inbound';
 import { addDays } from '../kst';
+import { dateSchema } from './date';
 
 const MAX_DAYS = 366;
-
-const DATE_ERROR = '날짜는 YYYY-MM-DD 로 적습니다.';
-
-// abort 가 없으면 틀린 날짜로도 뒤의 refine 이 돌아 addDays 가 던지고, 400 이 아니라 500 이 된다.
-const dateSchema = z.iso
-  .date({ error: DATE_ERROR, abort: true })
-  .refine((date) => date >= '2000-01-01' && date < '2100-01-01', { error: DATE_ERROR, abort: true });
 
 export const inboundDailyQuerySchema = z
   .strictObject({
