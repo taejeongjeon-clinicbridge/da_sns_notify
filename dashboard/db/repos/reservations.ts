@@ -1,5 +1,6 @@
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import { bookingDateOf } from '../../domain/booking';
+import type { AdminRow } from '../../domain/reservation-admin';
 import type { AuditEntry, Changes, StatusState } from '../../domain/reservation-status';
 import type { Reservation } from '../../domain/schemas/reservation';
 import type { Db } from '../client';
@@ -126,6 +127,42 @@ function reservationQuery(db: Db) {
     .innerJoin('users as u', 'u.id', 'r.created_by')
     .selectAll('r')
     .select('u.name as creator_name');
+}
+
+export async function adminRows(db: Db): Promise<AdminRow[]> {
+  const rows = await db.selectFrom('reservations')
+    .select([
+      'id', 'channel', 'status', 'name', 'phone_digits', 'registered_at', 'registered_date',
+      'confirmed_at', 'visit_date', 'preferred1_date', 'amount', 'cancel_reason',
+    ])
+    .execute();
+
+  return rows.map((row) => ({
+    id: row.id,
+    channel: row.channel,
+    status: row.status,
+    name: row.name,
+    phoneDigits: row.phone_digits,
+    registeredAt: row.registered_at.toISOString(),
+    registeredDate: row.registered_date,
+    confirmedAt: row.confirmed_at?.toISOString() ?? null,
+    visitDate: row.visit_date,
+    preferred1Date: row.preferred1_date,
+    amount: row.amount,
+    cancelReason: row.cancel_reason,
+  }));
+}
+
+export async function findByIds(db: Db, ids: readonly string[]): Promise<Reservation[]> {
+  if (ids.length === 0) return [];
+  const rows = await reservationQuery(db).where('r.id', 'in', ids).execute();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const reservations: Reservation[] = [];
+  for (const id of ids) {
+    const row = byId.get(id.toLowerCase());
+    if (row) reservations.push(toReservation(row));
+  }
+  return reservations;
 }
 
 export async function insertReservation(db: Db, r: NewReservation): Promise<boolean> {
