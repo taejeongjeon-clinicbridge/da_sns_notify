@@ -6,7 +6,7 @@
 
 web
 
-(A Chrome Manifest V3 extension that runs inside Meta Business Suite in desktop Chrome. No mobile, no store distribution; loaded unpacked.)
+A Chrome Manifest V3 extension loaded unpacked in desktop Chrome and a web dashboard for reservations, pricing, and analytics. Mobile and Chrome Web Store distribution are outside this release.
 
 ## Users
 
@@ -23,11 +23,15 @@ Meta Inbox Helper (name used in the extension UI) makes the Meta inbox workable 
 - R5: counselors type in Korean and press Send/Enter; the text is translated to the conversation's target language and only the translation is sent.
 - R6–R7: quick messages (saved replies) inserted at the cursor, managed with JSON import/export on the options page.
 
-Success: no inquiry goes unnoticed, and no Korean original is ever sent to a customer.
+- Records observed inquiries and detection signals separately from Slack. Daily counts use Korea time and deduplicate by account, channel, and displayed name. Names can be shared or change, and background tabs can miss signals. Unmatched badge counts appear separately as an estimate of possible missed inquiries. Gaps in detection signals show periods with incomplete observation.
+- The inbox sidebar shows reservations for the conversation the counselor opened. The counselor can register from a selected bubble or pasted text, change status and dates, and edit treatments and amounts. The draft stays in tab memory for that conversation and survives switching conversations and temporarily hiding the sidebar. Closing or reloading the tab, signing out, or changing users clears it.
+- The dashboard supports pasted-form registration, reservation search and details, change history, price lists, and inquiry, reservation, and revenue analytics. Counselors manage reservations. Administrators can also delete reservations and edit or import prices. The price copied into a saved reservation stays with it, and the dashboard compares aggregate inquiries and reservations without linking individual records.
+
+Success means counselors can spot inquiries, review reservation details before saving, and send translations safely.
 
 ## Positioning
 
-A thin assistant layer on Meta's own inbox, not a replacement inbox. It uses only what Meta already renders on screen (no Meta API, no server), calls Slack and DeepL directly from the extension, and refuses to act on its own: it never opens, clicks, scrolls, or sends anything the counselor did not trigger.
+Meta remains the conversation workspace. The extension reads the visible inbox signals and acts on the counselor’s explicit choices. Slack and DeepL requests go directly from the extension and keep working during a dashboard outage or dashboard sign-out. Inquiry reporting and reservations use the signed-in dashboard service.
 
 ## Operating Context
 
@@ -38,12 +42,14 @@ A thin assistant layer on Meta's own inbox, not a replacement inbox. It uses onl
 
 ## Capabilities and Constraints
 
-- Prohibitions (spec §4) outrank features: no Meta internal API/GraphQL/websocket interception; no reading cookies or sessions; no auto-opening, clicking, scrolling, or refreshing; no reading bubble text the user did not click; no sending without a user send action; no data to anywhere but Slack and DeepL; no persistent message storage beyond dedupe/queue; stop everything on login, security-check, or captcha screens; never delete or alter Meta's DOM except the composer for R5/R6.
+- Spec §4 governs data and actions. The extension leaves Meta’s internal APIs, traffic, cookies, and sessions untouched. It reads only the bubble the counselor selects for translation, copying, or reservation entry. It never opens, clicks, scrolls, refreshes, or sends on its own. Meta login, security-check, and CAPTCHA screens stop the inbox functions. Composer edits are limited to R5/R6.
+- The dashboard receives inquiry account, channel, name or count, and detection time, plus detection account, time, and open channels. Inquiry previews stay out of dashboard requests. A WhatsApp number shown as a name may reach the dashboard as written. Slack’s phone masking setting applies to Slack.
+- Signed-in lookup for the open sidebar sends the account and conversation ID. Reservation parsing sends the selected bubble text or the text the counselor explicitly submits after pasting or editing it. A saved reservation keeps the last parsed source text and the counselor’s submitted fields. The dashboard keeps changes to reservations, and inbox conversation history stays in Meta. Form text and personal details stay out of logs.
 - Failure rule for R5: if translation or replacement fails, do not send.
 - Plain JavaScript, no build tools or libraries. Injected UI renders in a Shadow DOM under a single fixed host element (`mbx-root`); it reuses one floating toolbar rather than injecting into every bubble.
 - Selectors live in one file; when elements cannot be found the extension shows a status rather than failing silently.
 - Terminology: 빠른 메시지 (quick messages), 말풍선 (bubble), 감지 담당 탭 (detecting tab), 수신함 (inbox), 번역 전송 (send translation).
-- Status: implemented with automated tests, not yet verified on the live Meta screen (manual checks U1–U12, R1–R7 pending).
+- Local development uses the running dashboard server’s memory only. A restart clears its records. Form reading uses a test parser that returns simulated results. Actual AI integration, production sign-in and storage, deployment, and a scheduled automatic visit-completion job are pending. Live inbox checks remain pending.
 - Out of scope: multiple accounts, history collection, auto-replies, bulk translation, attachments, Messenger and comment inboxes, mobile.
 - Legacy code (`app/`, `web/` viewer, `chrome-extension/`, `mac/`) is frozen: bug fixes only, not a design surface.
 
@@ -54,7 +60,7 @@ A thin assistant layer on Meta's own inbox, not a replacement inbox. It uses onl
 
 ## Evidence on Hand
 
-- Spec of record: `docs/etc/meta-inbox-extension-implementation-spec.md` (v1.8).
+- Spec of record: `docs/etc/meta-inbox-extension-implementation-spec.md` (v1.9).
 - Manual check list: `docs/etc/meta-inbox-extension-manual-checks.md`.
 - Icons: `extension/icons/` (16, 48, 128).
 - No user research, metrics, or testimonials exist; do not invent them.
@@ -64,7 +70,7 @@ A thin assistant layer on Meta's own inbox, not a replacement inbox. It uses onl
 1. Safe by default: when unsure, don't send, don't click, don't read. A missed translation beats a Korean message sent to a patient.
 2. Stay out of Meta's way: augment the inbox without breaking or masking it; Meta's UI remains the primary surface.
 3. Always say what state you're in: translate-send on/off, target language, detection health, and errors are visible, never silent.
-4. Fast in the flow of a conversation: every helper works from the keyboard and inside the counselor's current conversation, without switching tabs.
+4. Keep everyday reply and reservation actions in the current conversation. Use the web dashboard for reservation search, price management, and analytics.
 
 ## Accessibility & Inclusion
 
