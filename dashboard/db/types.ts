@@ -111,6 +111,16 @@ export interface AiParseCallsTable {
   char_count: number;
 }
 
+export interface PriceItemsTable {
+  id: ColumnType<string, string | undefined, never>;
+  name: string;
+  price: number;
+  keywords: ColumnType<string[], string | undefined, string>;
+  event_month: string | null;
+  updated_at: Generated<Date>;
+  updated_by: string;
+}
+
 export interface Database {
   users: UsersTable;
   inbound_named: InboundNamedTable;
@@ -119,6 +129,7 @@ export interface Database {
   reservations: ReservationsTable;
   reservation_audit: ReservationAuditTable;
   ai_parse_calls: AiParseCallsTable;
+  price_items: PriceItemsTable;
 }
 
 export type UserRow = Selectable<UsersTable>;

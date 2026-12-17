@@ -258,9 +258,9 @@ create index on ai_parse_calls (user_id, at);
 create table price_items (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(btrim(name)) between 1 and 200),
-  price bigint not null check (price >= 0),
+  price bigint not null check (price between 0 and 1000000000),
   keywords jsonb not null default '[]',         -- 찾는 말. trim 한 문자열 배열
-  event_month text check (event_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),   -- null = 공통
+  event_month text check (event_month ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$'),   -- null = 공통
   updated_at timestamptz not null default now(),
   updated_by uuid not null references users(id)
 );
