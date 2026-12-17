@@ -7,6 +7,7 @@ import { monthWeekOf, resolvePeriod, type DateRange } from '@/domain/period';
 import type { AnalyticsQuery } from '@/domain/schemas/analytics';
 import { api, ApiError } from '@/lib/client/api';
 import { AnalyticsCards } from './analytics-cards';
+import { AnalyticsCharts } from './analytics-charts';
 import { AnalyticsFilters } from './analytics-filters';
 
 const DEFAULT_QUERY: AnalyticsQuery = {
@@ -88,6 +89,7 @@ export function AnalyticsView({ today }: { today: string }) {
       {data && (
         <div key={queryKey} className="min-w-0 space-y-3">
           <AnalyticsCards data={data} basis={query.basis} showChannels={query.channel === 'all'} />
+          <AnalyticsCharts data={data} query={query} />
         </div>
       )}
     </div>
