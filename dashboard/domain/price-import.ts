@@ -41,7 +41,11 @@ function parseCells(line: string): PriceRow | string {
   });
   if (result.success) return result.data;
 
-  switch (result.error.issues[0]?.path[0]) {
+  return priceRowErrorReason(result.error.issues[0]?.path[0]);
+}
+
+export function priceRowErrorReason(field: PropertyKey | undefined): string {
+  switch (field) {
     case 'name': return '시술명은 1~200자로 적으세요.';
     case 'price': return '가격은 0원부터 10억 원까지 적으세요.';
     case 'keywords': return '찾는 말은 200자씩 최대 50개까지 적으세요.';
@@ -79,7 +83,7 @@ export function parsePriceLines(text: string): {
   return { rows, lines, invalid };
 }
 
-function keyOf({ name, eventMonth }: PriceKey): string {
+export function priceKeyOf({ name, eventMonth }: PriceKey): string {
   return JSON.stringify([name, eventMonth]);
 }
 
@@ -87,12 +91,12 @@ export function dedupeAgainst(rows: readonly PriceRow[], existing: readonly Pric
   fresh: PriceRow[];
   skipped: { index: number; reason: 'DUPLICATE' }[];
 } {
-  const seen = new Set(existing.map(keyOf));
+  const seen = new Set(existing.map(priceKeyOf));
   const fresh: PriceRow[] = [];
   const skipped: { index: number; reason: 'DUPLICATE' }[] = [];
 
   rows.forEach((row, index) => {
-    const key = keyOf(row);
+    const key = priceKeyOf(row);
     if (seen.has(key)) {
       skipped.push({ index, reason: 'DUPLICATE' });
       return;

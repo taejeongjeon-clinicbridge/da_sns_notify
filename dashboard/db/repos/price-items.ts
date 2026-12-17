@@ -1,4 +1,4 @@
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { PriceItem, PriceRow } from '../../domain/schemas/price';
 import type { Db } from '../client';
 import type { PriceItemsTable } from '../types';
@@ -6,6 +6,17 @@ import type { PriceItemsTable } from '../types';
 interface PriceEditor {
   userId: string;
   at: Date;
+}
+
+function priceValues(item: PriceRow, by: PriceEditor) {
+  return {
+    name: item.name,
+    price: item.price,
+    keywords: JSON.stringify(item.keywords),
+    event_month: item.eventMonth,
+    updated_at: by.at,
+    updated_by: by.userId,
+  };
 }
 
 function toPriceItem(row: Selectable<PriceItemsTable>): PriceItem {
@@ -37,17 +48,22 @@ export async function listPriceItems(db: Db): Promise<PriceItem[]> {
 
 export async function insertPriceItem(db: Db, item: PriceRow, by: PriceEditor): Promise<PriceItem> {
   const row = await db.insertInto('price_items')
-    .values({
-      name: item.name,
-      price: item.price,
-      keywords: JSON.stringify(item.keywords),
-      event_month: item.eventMonth,
-      updated_at: by.at,
-      updated_by: by.userId,
-    })
+    .values(priceValues(item, by))
     .returningAll()
     .executeTakeFirstOrThrow();
   return toPriceItem(row);
+}
+
+export async function insertPriceItems(
+  db: Db, items: readonly PriceRow[], by: PriceEditor,
+): Promise<Pick<PriceRow, 'name' | 'eventMonth'>[]> {
+  if (items.length === 0) return [];
+  const rows = await db.insertInto('price_items')
+    .values(items.map((item) => priceValues(item, by)))
+    .onConflict((conflict) => conflict.expression(sql`name, coalesce(event_month, '')`).doNothing())
+    .returning(['name', 'event_month'])
+    .execute();
+  return rows.map(({ name, event_month }) => ({ name, eventMonth: event_month }));
 }
 
 export async function updatePriceItem(
