@@ -29,7 +29,8 @@ function setup(options = {}) {
   const changes = [];
   let respondPrefs;
   let respondAuth;
-  global.MBX = Object.assign({}, require('../lib/sidebarstate.js'), kst, require('../content/selectors.js'), require('../content/inject.js'));
+  global.MBX = Object.assign({}, require('../lib/sidebarstate.js'), require('../lib/resvform.js'), kst,
+    require('../content/selectors.js'), require('../content/inject.js'));
   global.MBX.sel.blockedScreen = () => route.blocked;
   global.MBX.sel.dialogOpen = () => route.dialog;
   global.MBX.util = {
@@ -46,7 +47,7 @@ function setup(options = {}) {
         return Promise.resolve({ ok: true, auth: options.auth || 'in' });
       }
       if (type === 'RESV_LIST') return new Promise(resolve => { loads.push({ ...payload, resolve }); });
-      if (type === 'RESV_STATUS' || type === 'RESV_SET_CONFIRMED_AT') {
+      if (['RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_CREATE', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS'].includes(type)) {
         return new Promise(resolve => { changes.push({ type, payload, resolve }); });
       }
       return Promise.resolve({ ok: false });
@@ -457,4 +458,112 @@ test('a status response after switching updates only the original conversation',
   env.sidebar.refreshContext();
   assert.equal(env.body().querySelector('.mbx-resv-status.cancelled').getAttribute('aria-pressed'), 'true');
   assert.equal(env.loads.length, 3);
+});
+
+const completeSaves = () => new Promise(resolve => setImmediate(resolve));
+
+async function openSaveDraft(env) {
+  await flush();
+  const thread = env.sidebar.currentContext().thread;
+  const form = global.MBX.newForm({
+    id: '314cd2fb-a77f-43bc-9e27-52758fcdb5d5', source: 'inbox_paste',
+    text: '고객이 보낸 글', channel: 'instagram_direct'
+  });
+  form.fields.name = 'New Name';
+  form.items = [{ name: '시술', qty: 2, unitPrice: 30000, eventMonth: null, custom: true, priceItemId: null }];
+  thread.form = form;
+  thread.view = 'form';
+  env.sidebar.render();
+  return {
+    thread, form,
+    saved: { id: form.id, assetId: '1', threadId: 'A', status: 'reviewing', name: 'Old Name', amount: null }
+  };
+}
+
+function pressSaveButton(env, text) {
+  const button = env.shadow.querySelectorAll('button').find(el => el.textContent === text);
+  assert.ok(button, 'missing button ' + text);
+  button.click();
+}
+
+test('creation displays the server card immediately and refreshes its list', async () => {
+  const env = setup();
+  const { thread, saved } = await openSaveDraft(env);
+  pressSaveButton(env, '저장');
+  env.changes[0].resolve({ ok: true, existing: false, reservation: saved });
+  await completeSaves();
+  assert.equal(thread.form, null);
+  assert.deepEqual(thread.list.items, [saved]);
+  assert.match(env.body().textContent, /검토중 예약을 만들었습니다/);
+  assert.match(env.body().textContent, /Old Name/);
+  assert.equal(env.loads.length, 2);
+  env.loads[0].resolve({ ok: true, reservations: [] });
+  await flush();
+  assert.deepEqual(thread.list.items, [saved]);
+});
+
+test('partial reapplication retries only the same items and keeps the patched card on cancel', async () => {
+  const env = setup();
+  const { thread, form, saved } = await openSaveDraft(env);
+  pressSaveButton(env, '저장');
+  env.changes[0].resolve({ ok: true, existing: true, reservation: saved });
+  await completeSaves();
+  pressSaveButton(env, '이번 내용으로 고치기');
+  env.changes[1].resolve({ ok: false, status: 503 });
+  await completeSaves();
+  assert.equal(env.changes.length, 2);
+  assert.equal(env.shadow.querySelector('[name="name"]').disabled, false);
+
+  pressSaveButton(env, '이번 내용으로 고치기');
+  const patched = { ...saved, name: 'New Name' };
+  env.changes[2].resolve({ ok: true, reservation: patched });
+  await completeSaves();
+  assert.equal(thread.list.items[0], patched);
+  assert.equal(env.changes[3].type, 'RESV_SET_ITEMS');
+  assert.deepEqual(env.changes[3].payload, { id: form.id, items: form.items });
+  env.changes[3].resolve({ ok: false, code: 'DISCONNECTED' });
+  await completeSaves();
+  assert.match(env.shadow.textContent, /예약 항목은 저장했습니다. 시술·금액을 저장하지 못했습니다/);
+  assert.equal(env.shadow.querySelector('[name="name"]').disabled, true);
+
+  pressSaveButton(env, '시술·금액 다시 저장');
+  assert.equal(env.changes[4].type, 'RESV_SET_ITEMS');
+  assert.deepEqual(env.changes[4].payload, env.changes[3].payload);
+  env.changes[4].resolve({
+    ok: false, status: 422, code: 'ITEMS_LOCKED_CANCELLED', message: '취소된 예약의 시술·금액은 고칠 수 없습니다.'
+  });
+  await completeSaves();
+  assert.match(env.shadow.textContent, /취소된 예약의 시술·금액은 고칠 수 없습니다/);
+  assert.doesNotMatch(env.shadow.textContent, /이번 내용을 저장했습니다/);
+  pressSaveButton(env, '취소');
+  assert.equal(thread.form, null);
+  assert.match(env.body().textContent, /New Name/);
+});
+
+test('a reapplication stays in its starting thread and discards responses after a user change', async () => {
+  const env = setup();
+  const { thread, saved } = await openSaveDraft(env);
+  pressSaveButton(env, '저장');
+  env.changes[0].resolve({ ok: true, existing: true, reservation: saved });
+  await completeSaves();
+  pressSaveButton(env, '이번 내용으로 고치기');
+  env.route.thread = 'B';
+  const other = env.sidebar.refreshContext().thread;
+  const patched = { ...saved, name: 'New Name' };
+  env.changes[1].resolve({ ok: true, reservation: patched });
+  await completeSaves();
+  assert.equal(env.changes[2].type, 'RESV_SET_ITEMS');
+  assert.deepEqual(other.list.items, []);
+  assert.equal(other.form, null);
+  assert.equal(thread.list.items[0], patched);
+
+  env.handlers.RESV_AUTH_CHANGED({ auth: 'in', identityChanged: true });
+  env.changes[2].resolve({ ok: true, reservation: { ...patched, amount: 60000 } });
+  await completeSaves();
+  env.route.thread = 'A';
+  const newThread = env.sidebar.refreshContext().thread;
+  assert.notEqual(newThread, thread);
+  assert.equal(newThread.form, null);
+  assert.deepEqual(newThread.list.items, []);
+  assert.doesNotMatch(env.body().textContent, /이번 내용을 저장했습니다/);
 });

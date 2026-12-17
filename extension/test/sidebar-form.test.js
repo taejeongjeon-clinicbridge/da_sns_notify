@@ -31,6 +31,7 @@ async function setup(path = 'all') {
   });
   const host = doc.body.appendChild(doc.createElement('mbx-root')).attachShadow({ mode: 'open' });
   const requests = [];
+  const saves = [];
   const messages = {};
   global.MBX = {
     ...require('../lib/sidebarstate.js'),
@@ -47,6 +48,10 @@ async function setup(path = 'all') {
           case 'GET_SERVER_STATUS': return Promise.resolve({ ok: true, auth: 'in' });
           case 'RESV_LIST': return Promise.resolve({ ok: true, reservations: [] });
           case 'RESV_PARSE': return new Promise(resolve => { requests.push({ payload, resolve }); });
+          case 'RESV_CREATE':
+          case 'RESV_SET_FIELDS':
+          case 'RESV_SET_ITEMS':
+            return new Promise(resolve => { saves.push({ type, payload, resolve }); });
           default: return Promise.resolve({ ok: true });
         }
       }
@@ -64,11 +69,13 @@ async function setup(path = 'all') {
   sidebar.refreshContext();
   await flush();
 
-  function press(text) {
+  function findButton(text) {
     const button = host.querySelectorAll('button').find(el => el.textContent === text);
     assert.ok(button, 'missing button ' + text);
-    button.click();
+    return button;
   }
+
+  function press(text) { findButton(text).click(); }
 
   function field(name) {
     const control = host.querySelector('[name="' + name + '"]');
@@ -88,7 +95,7 @@ async function setup(path = 'all') {
   }
 
   return {
-    sidebar, route, host, requests, messages, press, field, write, paste,
+    sidebar, route, host, requests, saves, messages, findButton, press, field, write, paste,
     thread: () => sidebar.currentContext().thread,
     body: () => host.querySelector('.mbx-resv-body')
   };
@@ -124,6 +131,89 @@ test('pasting only updates the draft; explicit reading validates text and shows 
   assert.equal(env.requests.length, 2);
   assert.equal(env.field('rawText').value, text);
   assert.equal(env.thread().form.channel, 'instagram_direct');
+});
+
+const completeRequests = () => new Promise(resolve => setImmediate(resolve));
+
+async function draft(env, itemsDraft = []) {
+  env.paste('처음 받은 글');
+  env.press('AI로 읽기');
+  env.requests[0].resolve(parsed({ name: 'First Name' }, { itemsDraft }));
+  await flush();
+  const { id, rawText } = env.thread().form;
+  return {
+    id, rawText, name: 'First Name', assetId: '1', threadId: 'A',
+    channel: 'instagram_direct', status: 'reviewing', amount: null
+  };
+}
+
+test('a lost create response retries the same UUID and edits an existing reservation only on request', async () => {
+  const env = await setup('instagram_direct');
+  const saved = await draft(env);
+  env.press('저장');
+  assert.equal(env.findButton('저장').disabled, true);
+  assert.equal(env.findButton('다시 읽기').disabled, true);
+  env.press('저장');
+  env.press('다시 읽기');
+  assert.equal(env.saves.length, 1);
+  assert.equal(env.requests.length, 1);
+  env.saves[0].resolve({ ok: false, code: 'SERVER_DOWN' });
+  await completeRequests();
+  assert.match(env.host.textContent, /예약을 저장하지 못했습니다/);
+  assert.equal(env.field('name').value, 'First Name');
+
+  env.write('name', 'Second Name');
+  env.write('rawText', '덧붙인 글');
+  env.press('저장');
+  assert.equal(env.saves[1].payload.input.id, env.saves[0].payload.input.id);
+  assert.equal(env.saves[1].payload.input.name, 'Second Name');
+  env.saves[1].resolve({ ok: true, reservation: saved, existing: true });
+  await completeRequests();
+  assert.equal(env.saves.length, 2);
+  assert.match(env.host.textContent, /지금 입력한 내용은 아직 반영되지 않았습니다/);
+  const rawNotice = env.body().querySelectorAll('.mbx-resv-form-hint').find(el =>
+    el.textContent === '기존 예약의 원문은 처음 저장한 내용이 유지됩니다.');
+  assert.equal(rawNotice.hidden, false);
+  assert.equal(env.field('name').value, 'Second Name');
+  assert.equal(env.field('rawText').value, '덧붙인 글');
+
+  env.press('이번 내용으로 고치기');
+  const fields = env.saves[2];
+  assert.equal(fields.type, 'RESV_SET_FIELDS');
+  assert.equal(fields.payload.id, saved.id);
+  assert.equal(fields.payload.patch.name, 'Second Name');
+  for (const key of ['rawText', 'status', 'amount', 'items', 'flags', 'source', 'threadId']) {
+    assert.equal(Object.hasOwn(fields.payload.patch, key), false);
+  }
+  assert.equal(env.saves.length, 3);
+  const patched = { ...saved, name: 'Second Name' };
+  fields.resolve({ ok: true, reservation: patched });
+  await completeRequests();
+  assert.equal(env.saves[3].type, 'RESV_SET_ITEMS');
+  assert.deepEqual(env.saves[3].payload, { id: saved.id, items: [] });
+  env.saves[3].resolve({ ok: true, reservation: patched });
+  await completeRequests();
+  assert.equal(env.thread().form, null);
+  assert.match(env.host.textContent, /이번 내용을 저장했습니다/);
+});
+
+test('save validation displays field errors and preserves the original draft', async () => {
+  const env = await setup('instagram_direct');
+  const saved = await draft(env);
+  env.write('name', ' ');
+  env.press('저장');
+  assert.equal(env.saves.length, 0);
+  assert.equal(env.field('name').getAttribute('aria-invalid'), 'true');
+  env.write('name', 'First Name');
+  env.press('저장');
+  env.saves[0].resolve({
+    ok: false, status: 429, retryAfterSec: 7, fields: { name: '이름을 확인하세요.' }
+  });
+  await completeRequests();
+  assert.match(env.host.textContent, /7초 뒤 다시 시도하세요/);
+  assert.match(env.body().textContent, /이름을 확인하세요/);
+  assert.equal(env.field('rawText').value, saved.rawText);
+  assert.equal(env.thread().form.id, saved.id);
 });
 
 test('a parse stays with its original thread across navigation and a Meta dialog', async () => {

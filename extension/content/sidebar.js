@@ -176,6 +176,11 @@
         return;
       }
     }
+    if (view === 'list' && auth === 'in' && thread?.saveNotice) {
+      const notice = element('div', 'mbx-resv-form-banner', thread.saveNotice);
+      notice.setAttribute('role', 'status');
+      ui.body.appendChild(notice);
+    }
     views.renderList(ui.body, context, listActions(context));
   }
 
@@ -196,6 +201,7 @@
         if (!canUse() || (view === 'form' && form.busy && !form.reading)) return;
         if (view === 'paste') thread.paste = null;
         else thread.form = null;
+        thread.pendingBubble = null;
         thread.view = 'list';
         render(true);
       },
@@ -216,6 +222,9 @@
         } else {
           startRead(thread, form, form.rawText);
         }
+      },
+      save: function () {
+        if (view === 'form' && canUse()) saveForm(previous, form);
       }
     };
   }
@@ -223,7 +232,8 @@
   async function startRead(thread, form, text, kind) {
     const previous = currentContext();
     if (auth !== 'in' || !previous.available || !state.open || state.hiddenByDialog ||
-        previous.thread !== thread || thread.view !== 'form' || thread.form !== form || form.busy) return;
+        previous.thread !== thread || thread.view !== 'form' || thread.form !== form ||
+        form.busy || form.existing?.pendingItems) return;
 
     form.rawText = text;
     form.readError = forms.textError(text);
@@ -258,6 +268,111 @@
     if (context.thread === thread) render(true);
   }
 
+  function saveError(result, fallback) {
+    const retry = result?.retryAfterSec;
+    const retryHint = Number.isFinite(retry) && retry > 0 ? ' ' + retry + '초 뒤 다시 시도하세요.' : '';
+    return { message: (result?.message || fallback) + retryHint, fields: result?.fields };
+  }
+
+  async function saveForm(previous, form) {
+    if (form.busy) return;
+    const { thread } = previous;
+    const id = form.id;
+    const existing = form.existing;
+    let input;
+    let patch;
+    if (!existing?.pendingItems) {
+      // 재반영에는 원문이 포함되지 않으며, 시술은 생성과 동일한 형식으로 준비한다.
+      const result = root.toCreateInput(existing ? { ...form, rawText: '' } : form, previous);
+      if (!result.ok) {
+        form.error = result.error;
+        render(true);
+        return;
+      }
+      input = result.input;
+      if (existing) patch = root.toPatchInput(form).input;
+    }
+
+    const saving = { id };
+    form.saving = saving;
+    form.busy = true;
+    form.error = null;
+    thread.saveNotice = '';
+    render(true);
+
+    function active() {
+      return isCurrentSession(previous) && thread.form === form && form.id === id && form.saving === saving;
+    }
+
+    async function send(type, payload) {
+      const result = await util.send(type, payload).catch(function () { return null; });
+      refreshContext();
+      if (!active()) return;
+      if (result?.status === 401 || result?.code === 'LOGIN_REQUIRED') {
+        updateAuth('expired', false);
+        return;
+      }
+      return result || { ok: false };
+    }
+
+    function settle(error) {
+      form.saving = null;
+      form.busy = false;
+      form.error = error || null;
+      if (context.thread === thread) render(true);
+    }
+
+    function finish(reservation, message) {
+      thread.form = null;
+      thread.pendingBubble = null;
+      thread.view = 'list';
+      thread.saveNotice = message;
+      applyReservation(previous, reservation);
+    }
+
+    function matches(result) {
+      const reservation = result.reservation;
+      return result.ok && reservation?.id === id &&
+        reservation.assetId === previous.assetId && reservation.threadId === previous.threadId;
+    }
+
+    if (!existing) {
+      const result = await send('RESV_CREATE', { input });
+      if (!active()) return;
+      if (!matches(result) || typeof result.existing !== 'boolean') {
+        settle(saveError(result, '예약을 저장하지 못했습니다. 내용을 보관했습니다. 잠시 뒤 다시 저장하세요.'));
+      } else if (result.existing) {
+        form.existing = { rawText: result.reservation.rawText, pendingItems: null };
+        settle();
+        applyReservation(previous, result.reservation);
+      } else {
+        finish(result.reservation, '검토중 예약을 만들었습니다. ' + result.reservation.name);
+      }
+      return;
+    }
+
+    if (!existing.pendingItems) {
+      const result = await send('RESV_SET_FIELDS', { id, patch });
+      if (!active()) return;
+      if (!matches(result)) {
+        settle(saveError(result, '예약 항목을 저장하지 못했습니다. 잠시 뒤 다시 시도하세요.'));
+        return;
+      }
+      existing.pendingItems = input.items;
+      applyReservation(previous, result.reservation);
+    }
+
+    const result = await send('RESV_SET_ITEMS', { id, items: existing.pendingItems });
+    if (!active()) return;
+    if (matches(result)) {
+      finish(result.reservation, '이번 내용을 저장했습니다.');
+    } else {
+      const error = saveError(result, '잠시 뒤 [시술·금액 다시 저장]을 누르세요.');
+      error.message = '예약 항목은 저장했습니다. 시술·금액을 저장하지 못했습니다. ' + error.message;
+      settle(error);
+    }
+  }
+
   function listActions(previous) {
     function onCard(action) {
       return function (id, value) {
@@ -276,6 +391,7 @@
       retry: function () { lookup(previous.assetId, previous.threadId); },
       openPaste: function () {
         if (!canUseDraft(previous, 'list')) return;
+        previous.thread.saveNotice = '';
         previous.thread.paste ||= { text: '', error: null };
         previous.thread.view = 'paste';
         render(true);
@@ -496,6 +612,10 @@
       for (const thread of Object.values(state.threads)) {
         if (thread.form?.reading) {
           thread.form.reading = null;
+          thread.form.busy = false;
+        }
+        if (thread.form?.saving) {
+          thread.form.saving = null;
           thread.form.busy = false;
         }
       }

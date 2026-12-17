@@ -161,6 +161,8 @@
 
   function renderForm(body, footer, context, actions) {
     const { form, list } = context.thread;
+    const existing = form.existing;
+    const locked = form.busy || !!existing?.pendingItems;
     if (form.reading) {
       renderReading(body, footer, form, actions);
       return;
@@ -174,7 +176,14 @@
       return;
     }
 
-    if (list.items.length) {
+    if (existing) {
+      if (!existing.pendingItems) {
+        note(body, 'mbx-resv-form-banner warn',
+          '이 예약은 이미 저장됐습니다. 지금 입력한 내용은 아직 반영되지 않았습니다.', 'status');
+      } else if (!form.error && !form.busy) {
+        note(body, 'mbx-resv-form-banner warn', '예약 항목은 저장했습니다. 시술·금액을 다시 저장하세요.', 'status');
+      }
+    } else if (list.items.length) {
       note(body, 'mbx-resv-form-banner plain', '이 대화에는 이미 예약 ' + list.items.length +
         '건이 있습니다. 지금 저장하면 새 예약으로 따로 등록됩니다.');
     }
@@ -197,7 +206,7 @@
       const model = options.model || fields;
       const messageKey = options.messageKey || key;
       return field(grid, key, label, model, {
-        disabled: form.busy, flag: form.flags[messageKey], error: errors[messageKey], ...options
+        disabled: locked, flag: form.flags[messageKey], error: errors[messageKey], ...options
       });
     }
 
@@ -224,10 +233,10 @@
       group.appendChild(title);
       const pair = element('div', 'mbx-resv-form-pair');
       group.appendChild(pair);
-      field(pair, 'date', '날짜', preferred, { type: 'date', id: key + 'Date', disabled: form.busy });
-      field(pair, 'time', '시각', preferred, { type: 'time', id: key + 'Time', disabled: form.busy });
+      field(pair, 'date', '날짜', preferred, { type: 'date', id: key + 'Date', disabled: locked });
+      field(pair, 'time', '시각', preferred, { type: 'time', id: key + 'Time', disabled: locked });
       field(group, 'raw', '희망 일시 원문', preferred,
-        { id: key + 'Raw', flag: form.flags[key], error: errors[key], disabled: form.busy });
+        { id: key + 'Raw', flag: form.flags[key], error: errors[key], disabled: locked });
       grid.appendChild(group);
     });
     input('confirmedAtInput', '확정 일시 (비워 둘 수 있음)',
@@ -243,18 +252,27 @@
     } else {
       hint(items, '고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.');
     }
+    if (errors.items) note(items, 'mbx-resv-form-warning', errors.items);
     body.appendChild(items);
 
     const raw = element('div', 'mbx-resv-form-section');
-    field(raw, 'rawText', (form.source === 'inbox_paste' ? '붙여 넣은 글' : '폼 원문') + ' (고쳐 쓸 수 있음)',
-      form, { type: 'textarea', height: 110, error: errors.rawText, disabled: form.busy });
-    hint(raw, '이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.');
+    const rawControl = field(raw, 'rawText', (form.source === 'inbox_paste' ? '붙여 넣은 글' : '폼 원문') +
+      (locked ? '' : ' (고쳐 쓸 수 있음)'), form,
+      { type: 'textarea', height: 110, error: errors.rawText, disabled: locked });
+    if (!existing?.pendingItems) hint(raw, '이 칸에 글을 더 붙여 넣고 [다시 읽기]를 눌러도 됩니다.');
+    if (existing) {
+      const rawNotice = hint(raw, '기존 예약의 원문은 처음 저장한 내용이 유지됩니다.');
+      function updateRawNotice() { rawNotice.hidden = form.rawText === existing.rawText; }
+      updateRawNotice();
+      rawControl.addEventListener('input', updateRawNotice);
+    }
     body.appendChild(raw);
 
     if (form.error?.message) note(footer, 'mbx-resv-error', form.error.message, 'alert');
     button(footer, '취소', actions.cancel, false, form.busy);
-    button(footer, '다시 읽기', actions.read, false, form.busy);
-    button(footer, '저장', actions.save, true, form.busy || !actions.save);
+    button(footer, '다시 읽기', actions.read, false, locked);
+    const saveLabel = existing?.pendingItems ? '시술·금액 다시 저장' : existing ? '이번 내용으로 고치기' : '저장';
+    button(footer, saveLabel, actions.save, true, form.busy || !actions.save);
   }
 
   root.sidebarForm = { css, textError, applyRead, renderPasteAction, renderPaste, renderForm };
