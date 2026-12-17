@@ -269,3 +269,41 @@ test('popups shield their own events (they may be moved under mbx-root)', async 
   dispatch(popQ('[data-part="qsearch"]') || pop.querySelector('[data-part="qsearch"]'), new FakeEvent('keydown', { key: 'a' }));
   assert.deepEqual(seen, []);
 });
+
+test('the existing toolbar reattaches exactly one reservation button and keeps a zero count', async () => {
+  await ready();
+  let state = { visible: true, open: false, count: 0 };
+  let refreshes = 0;
+  let toggles = 0;
+  global.MBX.sidebar = {
+    toolbarState: () => state,
+    refreshContext: () => { refreshes++; },
+    toggle: () => { toggles++; }
+  };
+  try {
+    U.tick();
+    const button = q('[data-part="reservation"]');
+    assert.equal(button.hidden, false);
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    assert.equal(q('[data-part="reservation-count"]').textContent, '0');
+    assert.equal(q('[data-part="reservation-count"]').hidden, false);
+    button.click();
+    assert.equal(toggles, 1);
+
+    state = { visible: true, open: true, count: 2 };
+    bars()[0].remove();
+    U.tick();
+    assert.equal(refreshes, 2);
+    assert.equal(bars()[0].shadowRoot.querySelectorAll('[data-part="reservation"]').length, 1);
+    assert.equal(q('[data-part="reservation"]'), button);
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    assert.equal(q('[data-part="reservation-count"]').textContent, '2');
+
+    state = { visible: false, open: true, count: null };
+    U.tick();
+    assert.equal(button.hidden, true);
+    assert.equal(q('[data-part="reservation-count"]').hidden, true);
+  } finally {
+    delete global.MBX.sidebar;
+  }
+});

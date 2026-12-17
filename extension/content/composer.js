@@ -616,6 +616,9 @@
     'padding:6px 8px;margin-left:-8px;border-radius:6px;cursor:pointer;white-space:nowrap}' +
     '.mbx-quick[hidden]{display:none}.mbx-quick svg{width:16px;height:16px;flex:none}' +
     '.mbx-quick:hover{background:#F0F2F5}.mbx-quick[aria-expanded="true"]{background:#E7F3FF;color:#1877F2}' +
+    '.mbx-start{display:flex;align-items:center;gap:8px;min-width:0}' +
+    '.mbx-resv-btn[aria-pressed="true"]{background:#E7F3FF;color:#1877F2}' +
+    '.mbx-resv-btn span[hidden]{display:none}.mbx-resv-btn span{border-radius:999px;padding:0 5px;background:#E7F3FF;color:#1877F2;font-size:11px}' +
     '.mbx-quick:focus-visible,.mbx-langbtn:focus-visible,.mbx-sw:focus-visible{outline:2px solid #1877F2;outline-offset:1px}' +
     '@container mbxbar (max-width: 300px){.mbx-qlbl{display:none}}' +
     '.mbx-tctl{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}.mbx-tctl[hidden]{display:none}' +
@@ -700,6 +703,22 @@
     quickBtn.appendChild(el('span', 'mbx-qlbl', '빠른 메시지'));
     quickBtn.addEventListener('click', toggleQuick);
 
+    const reservationBtn = keepFocus(el('button', 'mbx-quick mbx-resv-btn'));
+    reservationBtn.type = 'button';
+    reservationBtn.setAttribute('data-part', 'reservation');
+    reservationBtn.setAttribute('title', '예약 사이드바 켜기/끄기');
+    reservationBtn.hidden = true;
+    reservationBtn.appendChild(svg(['M5 4h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M3 7.5h12M6.5 2.5v3M11.5 2.5v3'], '0 0 18 18'));
+    reservationBtn.appendChild(document.createTextNode('예약'));
+    const reservationCount = el('span');
+    reservationCount.setAttribute('data-part', 'reservation-count');
+    reservationCount.hidden = true;
+    reservationBtn.appendChild(reservationCount);
+    reservationBtn.addEventListener('click', function () { if (root.sidebar) root.sidebar.toggle(); });
+    const start = el('div', 'mbx-start');
+    start.appendChild(quickBtn);
+    start.appendChild(reservationBtn);
+
     const tctl = el('div', 'mbx-tctl'); tctl.setAttribute('data-part', 'tctl');
     const state = el('span', 'mbx-state'); state.setAttribute('data-part', 'state');
     const div = el('span', 'mbx-div'); div.setAttribute('aria-hidden', 'true');
@@ -712,7 +731,7 @@
     sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', '이 대화에서 한글 입력을 번역해 전송');
     sw.addEventListener('click', onSwitch);
     tctl.appendChild(state); tctl.appendChild(div); tctl.appendChild(langBtn); tctl.appendChild(sw);
-    row.appendChild(quickBtn); row.appendChild(tctl);
+    row.appendChild(start); row.appendChild(tctl);
 
     // 빠른 메시지 목록 창(5장)
     const qpop = el('div', 'mbx-pop mbx-qpop'); qpop.setAttribute('data-part', 'qpop'); qpop.hidden = true;
@@ -744,7 +763,7 @@
     // 겹쳐 뜨는 창은 mbx-root 로 옮겨질 수 있으므로 창 자체에도 이벤트 전달 차단을 건다(2장 10번).
     root.inject.shieldEvents(qpop); root.inject.shieldEvents(lpop);
     sh.appendChild(aux); sh.appendChild(row); sh.appendChild(qpop); sh.appendChild(lpop);
-    bar = { host, sh, aux, auxText, quickBtn, tctl, state, langBtn, langName, sw, qpop, qs, qsearch, qlist, qfoot, lpop, llist };
+    bar = { host, sh, aux, auxText, quickBtn, reservationBtn, reservationCount, tctl, state, langBtn, langName, sw, qpop, qs, qsearch, qlist, qfoot, lpop, llist };
 
     // 창 밖을 누르면 닫는다.
     document.addEventListener('mousedown', function (e) {
@@ -1021,9 +1040,21 @@
   }
 
   // ---- 그리기 ----
+  function renderReservationButton() {
+    if (!bar || !root.sidebar) return;
+    const state = root.sidebar.toolbarState();
+    const pressed = String(state.open);
+    const count = state.count === null ? '' : String(state.count);
+    if (bar.reservationBtn.hidden === state.visible) bar.reservationBtn.hidden = !state.visible;
+    if (bar.reservationBtn.getAttribute('aria-pressed') !== pressed) bar.reservationBtn.setAttribute('aria-pressed', pressed);
+    if (bar.reservationCount.hidden !== (state.count === null)) bar.reservationCount.hidden = state.count === null;
+    if (bar.reservationCount.textContent !== count) bar.reservationCount.textContent = count;
+  }
+
   function render() {
     const attached = ensureToolbar();
     if (!attached) return;
+    renderReservationButton();
     const s = curSettings() || {};
     if (sel.dialogOpen()) closePops(); // Meta 대화상자가 열리면 겹쳐 뜨는 창만 닫는다(2장 11번)
     bar.quickBtn.hidden = s.quickRepliesEnabled === false;
@@ -1050,6 +1081,7 @@
   }
 
   function tick() {
+    if (root.sidebar) root.sidebar.refreshContext();
     // 대화 전환 감지(주소 변화 콜백보다 먼저일 수 있다). 대화가 바뀌면 언어를 다시 불러온다.
     const tid = currentThread();
     if (tid !== loadingThread) { closePops(); onThreadChanged(); loadLang(); }
@@ -1077,6 +1109,7 @@
 
   root.composer = {
     notify: notify,
+    renderReservationButton: renderReservationButton,
     insertText: insertText,
     currentLang: currentLang,
     text: text,
