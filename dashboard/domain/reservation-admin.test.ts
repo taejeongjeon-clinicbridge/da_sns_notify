@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listPage, summarize, type AdminFilter, type AdminRow } from './reservation-admin';
+import { ALL_DATES, listPage, summarize, type AdminFilter, type AdminRow } from './reservation-admin';
 
 const TODAY = '2026-12-17';
 const FILTER: AdminFilter = { from: '2026-12-16', to: '2026-12-17', channel: 'wec', basis: 'booking' };
@@ -21,6 +21,18 @@ function row(id: string, fields: Partial<AdminRow> = {}): AdminRow {
     ...fields,
   };
 }
+
+it('전체 기간에는 미래 확정 건과 날짜 미정 건을 함께 집계하고 예약 확정 탭은 확정 건만 표시한다', () => {
+  const rows = [
+    row('future', { status: 'confirmed', confirmedAt: '2027-10-27T01:00:00Z' }),
+    row('no-date', { preferred1Date: null }),
+  ];
+  const filter = { ...FILTER, ...ALL_DATES };
+  expect(summarize(rows, filter, TODAY).statusBar).toMatchObject({ total: 2, confirmed: 1 });
+  expect(listPage(rows, { ...filter, tab: 'all' }, TODAY).ids).toEqual(['future', 'no-date']);
+  expect(listPage(rows, { ...filter, tab: 'confirmed' }, TODAY).ids).toEqual(['future']);
+  expect(listPage(rows, { ...FILTER, tab: 'confirmed' }, TODAY).ids).toEqual([]);
+});
 
 describe('summarize', () => {
   it('선택 범위의 금액과 현황, 채널 전체의 기간 밖 검토중과 응대 지연을 계산한다', () => {

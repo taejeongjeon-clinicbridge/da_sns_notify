@@ -10,7 +10,7 @@ export const CHANNEL_LABELS = { all: '통합', instagram_direct: '인스타그�
 export const BASIS_LABELS = { booking: '예약일', registered: '등록일' } as const;
 
 const PERIOD_CHOICES = [
-  ['last7', '최근 7일'], ['last30', '최근 30일'], ['thisMonth', '이번 달'],
+  ['all', '전체 기간'], ['last7', '최근 7일'], ['last30', '최근 30일'], ['thisMonth', '이번 달'],
   ['last60', '최근 60일'], ['week', '주차 선택'], ['custom', '직접 지정'],
 ] as const;
 const BASIS_CHOICES = Object.entries(BASIS_LABELS) as [AdminFilter['basis'], string][];
@@ -18,7 +18,7 @@ const CHANNEL_CHOICES = Object.entries(CHANNEL_LABELS) as [ChannelFilter, string
 const INPUT = 'min-h-9 rounded-md border bg-background px-2 py-1 text-sm';
 
 export interface FilterSelection {
-  preset: PeriodPreset;
+  preset: PeriodPreset | 'all';
   basis: AdminFilter['basis'];
   channel: ChannelFilter;
   week?: string;
@@ -115,8 +115,9 @@ export function ReservationFilters({ selection, range, today, options, onChange,
       <Choices label="채널" choices={CHANNEL_CHOICES} value={selection.channel}
         onChange={(channel) => onChange({ ...selection, channel })} />
       <p className="pb-2 text-xs tabular-nums text-muted-foreground">
-        {range.from} ~ {range.to} · {daysBetween(range.from, range.to) + 1}일
-        {range.to > today && ' (오늘 이후 포함)'}
+        {selection.preset === 'all' ? '날짜 미정과 앞으로 잡힌 예약도 포함합니다.' : (
+          <>{range.from} ~ {range.to} · {daysBetween(range.from, range.to) + 1}일{range.to > today && ' (오늘 이후 포함)'}</>
+        )}
       </p>
       {selection.basis === 'booking' && (
         <p className="w-full rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">

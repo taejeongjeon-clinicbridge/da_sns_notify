@@ -68,7 +68,7 @@ it('상담사에게 삭제 버튼을 표시하지 않고 변경이 없으면 요
   await open();
   click('더보기');
   expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
-  expect((screen.getByRole('button', { name: '확정' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '일정 확정' }) as HTMLButtonElement).disabled).toBe(true);
   click('수정');
   submit('수정 저장');
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -110,12 +110,12 @@ it('2순위 희망일만 수정하고 정산 후 별도로 한국 시각을 확�
   submit('수정 저장');
   expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { preferred });
   expect(await screen.findByText('예약 정보를 저장했습니다.')).toBeTruthy();
-  await waitFor(() => expect((screen.getByRole('button', { name: '확정' }) as HTMLButtonElement).matches(':disabled')).toBe(false));
+  await waitFor(() => expect((screen.getByRole('button', { name: '일정 확정' }) as HTMLButtonElement).matches(':disabled')).toBe(false));
   const confirmedAt = '2026-12-17T15:30:00.000Z';
   const next = { ...edited, confirmedAt, visitDate: '2026-12-18' };
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
   continueWith(next);
-  click('확정');
+  click('일정 확정');
   fireEvent.click(screen.getByLabelText('직접 입력'));
   edit('예약 날짜', '2026-12-18');
   edit('예약 시각', '00:30');

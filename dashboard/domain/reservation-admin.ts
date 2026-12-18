@@ -57,7 +57,11 @@ export interface ReservationAdminSummary {
   cancelRate: number | null;
 }
 
+export const ALL_DATES = { from: '2000-01-01', to: '2099-12-31' } as const;
+
 function inRange(date: string | null, range: DateRange): boolean {
+  // 전체 기간에는 아직 희망일을 받지 못한 예약도 포함한다.
+  if (range.from === ALL_DATES.from && range.to === ALL_DATES.to) return true;
   return date !== null && date >= range.from && date <= range.to;
 }
 

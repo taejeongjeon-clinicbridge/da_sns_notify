@@ -10,7 +10,7 @@ import type { DetailMode } from './reservation-detail';
 import { won } from './reservation-summary';
 
 const TABS: readonly [AdminTab, string][] = [
-  ['reviewing', '검토중'], ['confirmed', '확정'], ['visited', '방문완료'], ['cancelled', '취소'],
+  ['reviewing', '검토중'], ['confirmed', '예약 확정'], ['visited', '방문완료'], ['cancelled', '취소'],
   ['all', '전체'], ['no_amount', '금액 미입력'], ['late', '응대 지연'],
 ];
 
@@ -22,7 +22,7 @@ export function ReservationStatus({ row }: { row: Reservation }) {
 
 export function nextStep(row: Reservation): { mode: DetailMode; label: string } | null {
   if (row.status === 'reviewing') return row.confirmedAt && row.amount !== null
-    ? { mode: 'book', label: '예약 확정' } : { mode: 'schedule', label: '확정' };
+    ? { mode: 'book', label: '예약 확정' } : { mode: 'schedule', label: '일정 확정' };
   if (row.status === 'confirmed') return { mode: 'visit', label: '방문완료' };
   return null;
 }

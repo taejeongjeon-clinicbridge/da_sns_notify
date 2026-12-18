@@ -87,7 +87,7 @@ it('예약 관리 첫 화면에 기간 필터와 매출, 예약 현황이 표 �
   });
   render(<ReservationAdmin />);
   const filters = await screen.findByRole('region', { name: '예약 필터' });
-  expect(within(filters).getByRole('button', { name: '이번 달', pressed: true })).toBeTruthy();
+  expect(within(filters).getByRole('button', { name: '전체 기간', pressed: true })).toBeTruthy();
   const revenue = await screen.findByRole('region', { name: '매출' });
   expect(within(revenue).getByText('1,500,000원')).toBeTruthy();
   expect(within(revenue).getByText('750,000원')).toBeTruthy();
@@ -97,6 +97,7 @@ it('예약 관리 첫 화면에 기간 필터와 매출, 예약 현황이 표 �
     expect(section.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   const controls = within(screen.getByRole('group', { name: '예약 상태' }));
+  expect(controls.getByRole('button', { name: '예약 확정 0' })).toBeTruthy();
   expect(controls.getByRole('button', { name: '금액 미입력 0' })).toBeTruthy();
   expect(controls.getByRole('button', { name: '응대 지연 0' })).toBeTruthy();
   expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent))
@@ -107,6 +108,13 @@ it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST �
   render(<ReservationAdmin />);
   expect(await screen.findByText('이 기간에 예약이 없습니다.')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: '예약 현황' })).getAllByText('—')).toHaveLength(2);
+  const all = { ...FILTER, from: '2000-01-01', to: '2099-12-31' };
+  expect(get).toHaveBeenCalledWith('/api/reservations/summary', all);
+  fireEvent.click(screen.getByRole('button', { name: '예약 확정 0' }));
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
+    expect.objectContaining({ ...all, tab: 'confirmed' })));
+  fireEvent.click(screen.getByRole('button', { name: '전체 0' }));
+  fireEvent.click(screen.getByRole('button', { name: '이번 달' }));
   expect(screen.getByText(/오늘 이후 포함/)).toBeTruthy();
   expect(get).toHaveBeenCalledWith('/api/reservations/summary', FILTER);
   expect(send).toHaveBeenCalledWith('POST', '/api/reservations/list', expect.objectContaining({ ...FILTER, tab: 'all', page: 1 }));

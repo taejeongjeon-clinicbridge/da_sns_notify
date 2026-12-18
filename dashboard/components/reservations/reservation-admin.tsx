@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { kstDateOf } from '@/domain/kst';
 import { periodEndLimit, resolvePeriod } from '@/domain/period';
 import type { DateRange, PeriodOptions } from '@/domain/period';
-import type { AdminTab, ReservationAdminSummary } from '@/domain/reservation-admin';
+import { ALL_DATES, type AdminTab, type ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import type { Role } from '@/lib/auth/identity';
 import { api, ApiError } from '@/lib/client/api';
@@ -24,7 +24,7 @@ type Load<T> =
   | { state: 'done'; data: T }
   | { state: 'error'; error: unknown };
 
-const DEFAULT_FILTER: FilterSelection = { preset: 'thisMonth', basis: 'booking', channel: 'all' };
+const DEFAULT_FILTER: FilterSelection = { preset: 'all', basis: 'booking', channel: 'all' };
 
 function LoadError({ error, label, retry }: { error: unknown; label: string; retry: () => void }) {
   const status = error instanceof ApiError ? error.status : null;
@@ -121,7 +121,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
 
   const { basis, channel } = selection;
   const options: PeriodOptions = { ...selection, allowFuture: basis === 'booking', maxBookingDate };
-  const { from, to } = resolvePeriod(selection.preset, today, options);
+  const { from, to } = selection.preset === 'all' ? ALL_DATES : resolvePeriod(selection.preset, today, options);
   const searchPending = search.trim() !== q;
 
   useEffect(() => {
