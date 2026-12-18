@@ -47,17 +47,21 @@ it('이벤트 가격과 공통 가격을 중복 제안하지 않고 기존 시�
   const { rerender } = render(<Editor />);
   const search = screen.getByLabelText('가격표에서 시술 찾기') as HTMLInputElement;
   await waitFor(() => expect(search.disabled).toBe(false));
-  const options = document.getElementById(search.getAttribute('list')!)?.querySelectorAll('option');
+  fireEvent.focus(search);
+  const options = screen.getAllByRole('option');
   expect(options).toHaveLength(1);
-  expect(options?.[0].label).toBe('100,000원');
+  expect(options[0].textContent).toContain('100,000원');
   expect(screen.getByRole('status').textContent).toBe('100,000원');
-  input('가격표에서 시술 찾기', '피코토닝');
-  click('넣기');
+  input('가격표에서 시술 찾기', '피코');
+  fireEvent.click(screen.getByRole('option'));
+  expect(search.value).toBe('');
+  expect(screen.queryByRole('listbox')).toBeNull();
   expect(screen.getByRole('status').textContent).toBe('200,000원');
   expect(screen.getAllByLabelText('단가 (원)')).toHaveLength(1);
   rerender(<Editor bookingMonth="2027-01" />);
   expect(screen.getByRole('status').textContent).toBe('200,000원');
-  expect(document.getElementById(search.getAttribute('list')!)?.querySelector('option')?.label).toBe('150,000원');
+  fireEvent.click(search);
+  expect(screen.getByRole('option').textContent).toContain('150,000원');
 });
 
 it('빈 시술, 0원, 직접 입력한 음수 할인 금액을 구분한다', () => {
@@ -102,4 +106,23 @@ it('가격표 단가를 바꾼 뒤 같은 시술을 더 넣어도 예약에 복�
   click('넣기');
   expect(screen.getByRole('status').textContent).toBe('200,000원');
   expect((screen.getByLabelText('단가 (원)') as HTMLInputElement).value).toBe('100000');
+});
+
+it('검색 결과를 누르면 바로 추가하고 같은 시술을 다시 선택하면 수량만 늘린다', async () => {
+  render(<Editor />);
+  input('관심 시술', '');
+  click('직접 항목');
+  click('1번째 시술 빼기');
+  const search = screen.getByRole('combobox', { name: '가격표에서 시술 찾기' }) as HTMLInputElement;
+  await waitFor(() => expect(search.disabled).toBe(false));
+  for (const qty of [1, 2]) {
+    fireEvent.change(search, { target: { value: '피코' } });
+    const option = screen.getByRole('option', { name: /피코토닝/ });
+    fireEvent.mouseDown(option);
+    fireEvent.click(option);
+    expect(search.value).toBe('');
+    expect(screen.getAllByLabelText('수량')).toHaveLength(1);
+    expect((screen.getByLabelText('수량') as HTMLInputElement).value).toBe(String(qty));
+    expect(screen.getByRole('status').textContent).toBe(qty === 1 ? '100,000원' : '200,000원');
+  }
 });

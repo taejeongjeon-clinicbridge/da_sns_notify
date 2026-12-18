@@ -58,6 +58,8 @@ export function ReservationItemsEditor({
   value, concerns, requestedTreatment, bookingMonth, onChange, onSave, savedAmount, hint, disabled, error,
 }: ItemsProps) {
   const suggestions = useId();
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
   const [prices, setPrices] = useState<PriceItem[]>();
   const [priceError, setPriceError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -98,6 +100,9 @@ export function ReservationItemsEditor({
   }, [retry]);
 
   const applicable = selectPriceRows(prices ?? [], bookingMonth);
+  const query = search.trim().toLowerCase();
+  const matches = applicable.filter(item => item.name.toLowerCase().includes(query));
+  const selected = open && highlight >= 0 ? matches[highlight] : undefined;
   const valid = itemsSchema.safeParse(value).success;
   const amount = savedAmount !== undefined ? savedAmount : valid ? amountOf(value) : null;
 
@@ -112,8 +117,9 @@ export function ReservationItemsEditor({
     change(value.map((item, i) => i === index ? { ...item, ...patch } : item));
   }
 
-  function addPrice() {
-    const row = applicable.find((item) => item.name === search.trim());
+  function addPrice(row = applicable.find(item => item.name === search.trim())) {
+    setOpen(false);
+    setHighlight(-1);
     if (!row) {
       setMessage('이번 달에 적용할 가격표에서 시술을 고르세요.');
       return;
@@ -201,13 +207,56 @@ export function ReservationItemsEditor({
             가격표 다시 받기
           </Button>
         : !prices && <p className="text-xs text-muted-foreground">가격표를 불러오는 중입니다.</p>}
-      <div className="flex gap-2">
-        <input aria-label="가격표에서 시술 찾기" className={INPUT_CLASS} placeholder="가격표에서 시술 찾기"
-          list={suggestions} value={search} disabled={!prices} onChange={(event) => setSearch(event.target.value)} />
-        <datalist id={suggestions}>
-          {applicable.map((item) => <option key={item.id} value={item.name} label={amountLabel(item.price)} />)}
-        </datalist>
-        <Button type="button" variant="outline" size="sm" disabled={!prices} onClick={addPrice}>넣기</Button>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <input aria-label="가격표에서 시술 찾기" className={INPUT_CLASS} placeholder="가격표에서 시술 찾기"
+            role="combobox" aria-autocomplete="list" autoComplete="off" aria-expanded={open}
+            aria-controls={open ? suggestions : undefined}
+            aria-activedescendant={selected ? suggestions + selected.id : undefined}
+            value={search} disabled={!prices}
+            onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+            onBlur={() => { setOpen(false); setHighlight(-1); }}
+            onChange={event => {
+              setSearch(event.target.value);
+              setOpen(true);
+              setHighlight(-1);
+              setMessage('');
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Escape' && open) {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpen(false);
+                setHighlight(-1);
+              } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                setOpen(true);
+                const index = event.key === 'ArrowDown' ? Math.min(highlight + 1, matches.length - 1)
+                  : highlight < 0 ? matches.length - 1 : Math.max(0, highlight - 1);
+                setHighlight(index);
+                const item = matches[index];
+                if (item) document.getElementById(suggestions + item.id)?.scrollIntoView?.({ block: 'nearest' });
+              } else if (event.key === 'Enter' && (selected || query)) {
+                event.preventDefault();
+                addPrice(selected ?? (matches.length === 1 ? matches[0] : undefined));
+              }
+            }} />
+          {open && <ul role="listbox" id={suggestions} aria-label="시술 검색 결과"
+            className="mt-1 max-h-48 overflow-y-auto overscroll-contain rounded-md border bg-card py-1 text-sm shadow-sm"
+            onMouseDown={event => event.preventDefault()}>
+            {matches.map(item => (
+              <li key={item.id} id={suggestions + item.id} role="option" aria-selected={selected === item}
+                className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-blue-50 aria-selected:bg-blue-50"
+                onClick={() => { if (!disabled) addPrice(item); }}>
+                <span className="break-words">{item.name}</span>
+                <span className="shrink-0 font-medium tabular-nums">{amountLabel(item.price)}</span>
+              </li>
+            ))}
+            {!matches.length && <li role="option" aria-selected={false} aria-disabled="true" className="px-3 py-2 text-muted-foreground">검색 결과가 없습니다.</li>}
+          </ul>}
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={!prices} onClick={() => addPrice()}>넣기</Button>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" disabled={value.length >= MAX_ITEMS}
