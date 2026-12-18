@@ -48,11 +48,13 @@ export function applyStatusChange(r: StatusState, req: StatusRequest, today: str
     if (visitDate === null) return { error: 'CONFIRM_NEEDS_DATETIME' };
     if (req.confirmedAt == null && visitDate < today) return { error: 'CONFIRM_NEEDS_NEW_DATETIME' };
   } else if (req.to === 'visited') {
-    const known = [dateOfInstant(r.confirmedAt), r.visitDate].filter((date) => date !== null);
-    visitDate = req.visitDate ?? known.find((date) => date <= today)
+    const confirmedDate = dateOfInstant(r.confirmedAt);
+    const scheduledDate = r.status === 'confirmed' ? confirmedDate : null;
+    const known = [confirmedDate, r.visitDate].filter((date) => date !== null);
+    visitDate = req.visitDate ?? scheduledDate ?? known.find((date) => date <= today)
       ?? (known.length > 0 || req.origin === 'inbox' ? today : null);
     if (visitDate === null) return { error: 'VISIT_NEEDS_DATE' };
-    if (visitDate > today) return { error: 'VISIT_IN_FUTURE' };
+    if (visitDate > today && visitDate !== scheduledDate) return { error: 'VISIT_IN_FUTURE' };
   } else if (req.to === 'reviewing') {
     visitDate = dateOfInstant(r.confirmedAt);
   }

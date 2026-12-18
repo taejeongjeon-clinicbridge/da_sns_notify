@@ -340,3 +340,17 @@ it('등록일시를 수정하면 한국 날짜와 변경 이력을 함께 저장
   expect(await read()).toMatchObject({ registeredAt, registeredDate: '2026-12-15' });
   expect(await audit()).toMatchObject([{ action: 'fields_changed', changes: { registeredAt: { new: registeredAt } } }]);
 });
+
+it('웹 방문완료 후 다시 조회해도 한국 시간으로 확정한 예약일시와 매출이 유지된다', async () => {
+  const confirmedAt = '2027-10-27T01:00:00.000Z';
+  const visitDate = '2027-10-27';
+  await seed({ confirmedAt, visitDate, items: [{ ...ITEM, unitPrice: 275000, qty: 1 }], amount: 275000 }, { status: 'confirmed', everConfirmed: true });
+  const res = await request(POST, 'POST', '/status', { to: 'visited', visitDate }, { cookie: true });
+  expect(res.status).toBe(200);
+  const saved = await read();
+  expect(saved).toMatchObject({
+    status: 'visited', confirmedAt, visitDate, bookingDate: visitDate, amount: 275000, autoVisited: false,
+  });
+  expect(await res.json()).toEqual({ reservation: saved });
+  expect(await audit()).toMatchObject([{ action: 'status_changed', changes: { status: { old: 'confirmed', new: 'visited' } } }]);
+});

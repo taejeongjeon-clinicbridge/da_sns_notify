@@ -362,3 +362,14 @@ it('두 명의 폼을 따로 읽고 수정한 공통 닉네임과 등록일시�
     })),
   });
 });
+
+it('방문완료 목록에 예약일과 같은 방문일이면 한국 시간까지 표시한다', async () => {
+  const row: Reservation = {
+    ...ROW, status: 'visited', confirmedAt: '2027-10-27T01:00:00.000Z', visitDate: '2027-10-27', bookingDate: '2027-10-27',
+  };
+  send.mockResolvedValue({ ...EMPTY_LIST, rows: [row], total: 1 });
+  render(<ReservationAdmin />);
+  const table = within(await screen.findByRole('table'));
+  expect(await table.findByText('2027-10-27 10:00')).toBeTruthy();
+  expect(table.getByText('방문완료')).toBeTruthy();
+});

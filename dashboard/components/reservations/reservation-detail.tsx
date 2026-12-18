@@ -252,6 +252,8 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const next = nextStep(r);
   const active = r.status === 'reviewing' || r.status === 'confirmed';
   const scheduled = kstWall(r.confirmedAt).replace('T', ' ');
+  const scheduledDate = scheduled.slice(0, 10);
+  const visitedAt = scheduledDate && scheduledDate === r.visitDate ? scheduled : r.visitDate;
   const month = bookingMonthOf({ ...r, preferred1Date: r.preferred[0].date }, today);
   const concerns = [r.concernsKo, r.concerns].filter(Boolean).join(' ');
 
@@ -264,7 +266,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     setRegistered(kstWall(r.registeredAt));
     setItems(r.items);
     setReason('');
-    setVisit(r.visitDate && r.visitDate <= today ? r.visitDate : today);
+    setVisit(r.visitDate ?? today);
     const first = r.preferred.findIndex(p => p.at || p.date);
     const index = r.confirmedAt ? r.preferred.findIndex(p => p.at === r.confirmedAt) : first;
     const initialAt = r.confirmedAt ?? r.preferred[index]?.at ?? null;
@@ -343,7 +345,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         case 'visit':
         case 'cancel': {
           const status: ChangeStatus = mode === 'book' ? { to: 'confirmed', confirmedAt: r.confirmedAt } :
-            mode === 'visit' ? { to: 'visited', visitDate: visit } : { to: 'cancelled', cancelReason: reason || null };
+            mode === 'visit' ? { to: 'visited', visitDate: scheduledDate } : { to: 'cancelled', cancelReason: reason || null };
           await save('POST', '/status', status, mode === 'book' ? '예약을 확정했습니다.' : mode === 'visit' ? '방문완료 처리했습니다.' : '예약을 취소했습니다.');
           break;
         }
@@ -357,12 +359,12 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   }
 
   const visitField = <ReservationField label="방문일" error={errors.visitDate}>
-    {input => <input {...input} type="date" className={INPUT_CLASS} max={today} value={visit} onChange={e => setVisit(e.target.value)} />}
+    {input => <input {...input} type="date" className={INPUT_CLASS} max={visit === r.visitDate && visit > today ? visit : today} value={visit} onChange={e => setVisit(e.target.value)} />}
   </ReservationField>;
-  const scheduledLabel = r.status === 'visited' ? '방문일' : scheduled ? '예약 일시' : '희망 일시';
+  const scheduledLabel = r.status === 'visited' ? '방문 일시' : scheduled ? '예약 일시' : '희망 일시';
   const disabled = busy || (mode === 'schedule' && (!date || !time || r.amount === null)) ||
     (mode === 'book' && (!r.confirmedAt || r.amount === null || r.status !== 'reviewing')) ||
-    (mode === 'visit' && (!visit || visit > today)) || (mode === 'delete' && !canDelete);
+    (mode === 'visit' && (!scheduledDate || r.status !== 'confirmed')) || (mode === 'delete' && !canDelete);
   return (
     <div aria-busy={busy} className="flex min-h-full min-w-0 flex-col break-words text-sm">
       <header className="sticky top-0 z-10 flex items-center gap-1 border-b bg-card px-4 py-3">
@@ -403,7 +405,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
             <div className="rounded-lg bg-slate-50 px-2 py-4">
               <dt className="text-xs text-muted-foreground">{scheduledLabel}</dt>
               <dd className="mt-2 font-semibold tabular-nums sm:text-base">
-                {r.status === 'visited' ? r.visitDate : scheduled || preferredText(r.preferred[0])}
+                {r.status === 'visited' ? visitedAt : scheduled || preferredText(r.preferred[0])}
               </dd>
             </div>
             <div className="rounded-lg bg-slate-50 px-2 py-4">
@@ -466,7 +468,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
             {mode === 'edit' || mode === 'guest' ? '수정 저장' : mode === 'schedule' && r.status === 'confirmed' ? '일정 변경' : dialogTitles[mode]}
           </Button>}>
           {mode !== 'edit' && <p className="text-sm font-semibold">{name}
-            <span className="ml-2 text-xs font-normal text-muted-foreground">{scheduled || preferredText(r.preferred[0])}</span>
+            {mode !== 'visit' && <span className="ml-2 text-xs font-normal text-muted-foreground">{scheduled || preferredText(r.preferred[0])}</span>}
           </p>}
           {mode === 'edit' && <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="min-w-0 space-y-3">
@@ -517,7 +519,13 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
             <p className="text-xs text-muted-foreground">한국 시간 기준 · {r.amount === null ? '정산을 먼저 저장하세요.' : '정산 완료 ' + won(r.amount)}</p>
           </>}
           {mode === 'book' && <p>{r.amount !== null && scheduled ? `정산 금액 ${won(r.amount)}으로 위 예약을 확정할까요?` : '금액과 일정을 먼저 저장하세요.'}</p>}
-          {mode === 'visit' && visitField}
+          {mode === 'visit' && <div className="space-y-2">
+            <div className="rounded-lg bg-slate-50 px-3 py-2">
+              <p className="text-xs text-muted-foreground">방문 일시 (한국 시간)</p>
+              <p className="font-semibold tabular-nums">{scheduled || '예약 일시가 없습니다.'}</p>
+            </div>
+            {scheduled && <p className="text-sm">이 예약 일시로 방문완료 처리할까요?</p>}
+          </div>}
           {mode === 'cancel' && <ReservationField label="취소 사유" error={errors.cancelReason}>
             {input => <select {...input} className={INPUT_CLASS} value={reason} onChange={e => setReason(e.target.value as CancelReason | '')}>
               <option value="">선택 사항</option>

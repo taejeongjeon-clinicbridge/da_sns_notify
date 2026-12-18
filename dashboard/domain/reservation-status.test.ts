@@ -90,7 +90,7 @@ describe('예약 상태 변경', () => {
     expect('audit' in result && result.audit).toHaveLength(1);
   });
 
-  it('4. 방문일은 직접 입력, 지난 확정일이나 방문일, 오늘 순으로 고른다', () => {
+  it('4. 확정 예약은 미래라도 예약일을 방문일로 사용하고 다른 미래 날짜는 막는다', () => {
     const req = { to: 'visited', origin: 'web' } as const;
     const manual = { status: 'visited', autoVisited: false, everConfirmed: true, everVisited: true };
     expect(applyStatusChange(reviewing, { ...req, visitDate: EARLIER_VISIT }, TODAY))
@@ -103,8 +103,10 @@ describe('예약 상태 변경', () => {
 
     const future = { ...confirmed, confirmedAt: FUTURE_AT, visitDate: '2026-12-20' };
     for (const origin of ['inbox', 'web'] as const) {
-      expect(applyStatusChange(future, { ...req, origin }, TODAY))
-        .toMatchObject({ patch: { ...manual, visitDate: TODAY } });
+      for (const visitDate of [undefined, future.visitDate]) {
+        expect(applyStatusChange(future, { ...req, origin, visitDate }, TODAY))
+          .toMatchObject({ patch: { ...manual, confirmedAt: FUTURE_AT, visitDate: future.visitDate } });
+      }
     }
     expect(applyStatusChange(future, { ...req, visitDate: '2026-12-17' }, TODAY))
       .toEqual({ error: 'VISIT_IN_FUTURE' });

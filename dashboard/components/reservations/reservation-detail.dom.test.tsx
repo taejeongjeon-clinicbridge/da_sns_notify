@@ -172,13 +172,22 @@ it('과거 일시로 확정하면 서버가 반환한 방문완료와 과거부�
   ]);
 });
 
-it('미래 방문일 저장을 막고 예약 취소에는 선택한 사유만 전송한다', async () => {
-  await open(false, { ...paid, status: 'confirmed', confirmedAt: paid.preferred[0].at });
+it('미래 예약도 방문완료 창과 처리 후 상세에 예약 일시를 그대로 표시한다', async () => {
+  const row = { ...paid, status: 'confirmed', confirmedAt: '2027-10-27T01:00:00.000Z', visitDate: '2027-10-27' } as const;
+  await open(false, row);
+  const next = { ...row, status: 'visited' } as const;
+  vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
+  continueWith(next);
   click('방문완료');
-  edit('방문일', '2026-12-20');
+  expect(within(screen.getByRole('dialog')).getByText('2027-10-27 10:00')).toBeTruthy();
   submit('방문완료');
-  expect(api.send).not.toHaveBeenCalled();
-  submit('돌아가기');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith('POST', path + '/status', { to: 'visited', visitDate: '2027-10-27' });
+  expect(await screen.findByText('방문완료 처리했습니다.')).toBeTruthy();
+  expect(screen.getByText('2027-10-27 10:00')).toBeTruthy();
+});
+
+it('예약 취소에는 선택한 사유만 전송한다', async () => {
+  await open(false, { ...paid, status: 'confirmed', confirmedAt: paid.preferred[0].at });
   const next = { ...paid, status: 'cancelled', cancelReason: 'customer_request' } as const;
   vi.mocked(api.send).mockResolvedValueOnce({ reservation: next });
   continueWith(next);
