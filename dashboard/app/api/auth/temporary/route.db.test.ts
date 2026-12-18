@@ -5,6 +5,7 @@ import { identityFromToken } from '@/lib/auth/identity';
 import { EMPTY_SEGMENT } from '@/server/http';
 import { setupLocalAuthEnv } from '@/test/local-auth';
 import { POST } from './route';
+import { POST as session } from './session/route';
 
 setupLocalAuthEnv();
 const origin = 'http://localhost:3000';
@@ -49,4 +50,33 @@ it('관리자 세션은 쿠키로만 사용하고 변조, 만료, 설정 제거 
     await expect(identityFromToken(token, 'cookie')).rejects.toMatchObject({ status: 401 });
     expect((await submit(password)).status).toBe(404);
   } finally { vi.stubEnv('TEMP_ACCESS_CONFIG', current); }
+});
+
+it('확장 프로그램 접속은 전용 토큰만 발급하고 웹 쿠키와 구분한다', async () => {
+  const source = 'chrome-extension://' + 'a'.repeat(32);
+  const res = await submit(password, source);
+  expect(res.status).toBe(200);
+  expect(res.headers.get('set-cookie')).toBeNull();
+  const { idToken, expiresIn, role } = await res.json();
+  expect(expiresIn).toBe(TEMP_TTL);
+  expect(role).toBe('admin');
+  expect(await identityFromToken(idToken, 'bearer')).toMatchObject({ via: 'bearer', role });
+  await expect(identityFromToken(idToken, 'cookie')).rejects.toMatchObject({ status: 401 });
+  await expect(identityFromToken(idToken + '1', 'bearer')).rejects.toMatchObject({ status: 401 });
+  expect((await submit('wrong', source)).status).toBe(401);
+});
+
+it('비밀번호를 다시 보내지 않고 기기별로 갱신하며 로그아웃한 기기는 갱신을 거부한다', async () => {
+  const source = 'chrome-extension://' + 'b'.repeat(32);
+  const { refreshToken } = await (await submit(password, source)).json();
+  const request = (action: 'refresh' | 'logout') => session(new Request(origin + '/api/auth/temporary/session', {
+    method: 'POST', headers: { origin: source, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, refreshToken }),
+  }), EMPTY_SEGMENT);
+  const renewal = await request('refresh');
+  expect(renewal.status).toBe(200);
+  const { idToken } = await renewal.json();
+  expect((await identityFromToken(idToken, 'bearer')).role).toBe('admin');
+  expect((await request('logout')).status).toBe(204);
+  expect((await request('refresh')).status).toBe(401);
 });

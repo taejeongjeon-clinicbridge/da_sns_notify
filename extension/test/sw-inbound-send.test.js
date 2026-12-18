@@ -48,7 +48,7 @@ const state = (env) => env.store().inboundState;
 const setState = (env, patch) => env.setLocal({ inboundState: Object.assign({}, state(env), patch) });
 const callsTo = (env, url) => env.calls.filter((c) => c.url === url);
 const nudge = (env) => env.send({ type: 'GET_QUICK_REPLIES' }, OPTIONS_SENDER);
-const login = (env) => env.send({ type: 'AUTH_LOGIN' }, OPTIONS_SENDER);
+const login = (env) => env.send({ type: 'AUTH_LOGIN', provider: 'google' }, OPTIONS_SENDER);
 const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 5000, label + ': ' + actual + ' is not near ' + expected);
 const itemKeys = (it) => Object.keys(it).sort().join();
 

@@ -17,6 +17,8 @@
   root.LOGOUT_TIMEOUT_MS = 3000;
   root.AUTH_REDIRECT_PATH = 'auth';
   root.SERVER_PATHS = {
+    passwordSession: '/api/auth/temporary/session',
+    authPassword: '/api/auth/temporary',
     authToken: '/api/auth/extension/token',
     authRefresh: '/api/auth/extension/refresh',
     authLogout: '/api/auth/extension/logout',

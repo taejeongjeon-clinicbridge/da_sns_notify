@@ -56,9 +56,9 @@ async function start(initial, opts = {}) {
   return env;
 }
 const ask = (env, type) => within(env.send({ type }, OPTIONS_SENDER));
-const login = (env) => ask(env, 'AUTH_LOGIN');
+const login = (env) => within(openLogin(env));
 // 시험이 붙잡아 두는 로그인. 1초는 답을 기다리기 시작할 때부터 세도록 within 은 받는 쪽에서 씌운다.
-const openLogin = (env) => env.send({ type: 'AUTH_LOGIN' }, OPTIONS_SENDER);
+const openLogin = (env) => env.send({ type: 'AUTH_LOGIN', provider: 'google' }, OPTIONS_SENDER);
 const logout = (env) => ask(env, 'AUTH_LOGOUT');
 const serverStatus = (env) => ask(env, 'GET_SERVER_STATUS');
 const refreshOnce = (env) => within(env.ctx.MBX.sw.auth.refreshOnce());
@@ -641,4 +641,25 @@ test('price status shows the last successful count and time only while logged in
   status = await serverStatus(env);
   assert.deepEqual([status.priceCount, status.priceFetchedAt], [0, 0]);
   assert.equal(env.calls.length, 0);
+});
+
+test('비밀번호는 저장하지 않고 자동 갱신한 뒤 로그아웃한다', async () => {
+  const path = P + '/api/auth/temporary';
+  const env = await start({}, { routes: {
+    [path]: () => ({ status: 200, json: { idToken: 'temp-ext.sample', refreshToken: 'remember-ext.sample', expiresIn: 28800, role: 'admin' } }),
+    [path + '/session']: (_url, init) => JSON.parse(init.body).action === 'logout'
+      ? noContent() : { status: 200, json: { idToken: 'temp-ext.renewed', expiresIn: 28800, role: 'admin' } }
+  } });
+  const result = await env.send({ type: 'AUTH_LOGIN', password: 'sample-password' }, OPTIONS_SENDER);
+  assert.equal(result.ok, true);
+  const auth = env.store().auth;
+  assert.equal(auth.method, 'password');
+  assert.equal(JSON.stringify(auth).includes('sample-password'), false);
+  assert.equal(env.ctx.MBX.needsRefresh(auth, auth.expiresAt - 1), true);
+  assert.equal(env.ctx.MBX.authStatus(auth, auth.expiresAt + 1), 'in');
+  assert.equal((await refreshOnce(env)).ok, true);
+  assert.equal(env.store().auth.idToken, 'temp-ext.renewed');
+  assert.equal(env.store().auth.refreshToken, auth.refreshToken);
+  await logout(env);
+  assert.equal(env.store().auth.state, 'out');
 });

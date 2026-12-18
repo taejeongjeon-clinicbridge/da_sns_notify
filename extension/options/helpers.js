@@ -164,7 +164,7 @@
     return { tone: 'gray', text: '로그인 안 됨' };
   }
 
-  const LOGIN_SUB_OUT = '회사 Google 계정(@clinicbridge.co.kr)으로 로그인합니다. 로그인하지 않아도 Slack 알림, 번역, 빠른 메시지는 그대로 동작하고, 인입 전송과 예약 등록만 멈춥니다.';
+  const LOGIN_SUB_OUT = '웹과 같은 비밀번호로 로그인합니다. 로그아웃하거나 비밀번호가 바뀔 때까지 로그인이 유지됩니다. 로그인하지 않아도 Slack 알림, 번역, 빠른 메시지는 그대로 동작하고, 인입 전송과 예약 등록만 멈춥니다.';
   const LOGIN_SUB = {
     in: '로그인한 동안 인입 기록과 예약 등록을 씁니다.',
     out: LOGIN_SUB_OUT,
@@ -184,7 +184,7 @@
       email: email,
       roleLine: on ? roleLine(server.role) : '',
       avatar: on ? email.charAt(0).toUpperCase() || '?' : '',
-      loginLabel: busy === 'login' ? '로그인 창을 여는 중…' : mode === 'expired' ? 'Google로 다시 로그인' : 'Google로 로그인',
+      loginLabel: busy === 'login' ? '로그인 중…' : mode === 'expired' ? '다시 로그인' : '로그인',
       loginDisabled: busy !== null || mode === 'unavailable',
       logoutLabel: busy === 'logout' ? '로그아웃하는 중…' : '로그아웃',
       logoutDisabled: busy !== null
@@ -194,8 +194,12 @@
   // 로그인 실패 code → 화면 글. 모르는 code 는 기본 글.
   function loginErrorText(code) {
     switch (code) {
-      case 'FORBIDDEN': return '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
-      case 'LOGIN_FAILED': return '로그인을 끝내지 못했습니다. 회사 Google 계정인지, 서버에 연결되는지 확인한 뒤 다시 시도하세요.';
+      case 'FORBIDDEN': return '로그인 요청이 거절됐습니다. 확장 프로그램 설정을 확인하세요.';
+      case 'PASSWORD_REQUIRED': return '비밀번호를 입력하세요.';
+      case 'INVALID_PASSWORD': return '비밀번호가 올바르지 않습니다.';
+      case 'RATE_LIMITED': return '로그인 시도가 많습니다. 1분 뒤 다시 시도하세요.';
+      case 'PASSWORD_UNAVAILABLE': return '서버에서 비밀번호 로그인을 사용할 수 없습니다.';
+      case 'LOGIN_FAILED': return '로그인을 끝내지 못했습니다. 서버 연결을 확인한 뒤 다시 시도하세요.';
       case 'SERVER_DOWN': return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.';
       case 'PERMISSION_OFF': return '서버 주소의 사이트 액세스 권한이 꺼져 있습니다. 시작하기에서 허용하세요.';
       default: return '로그인하지 못했습니다. 다시 시도하세요.';

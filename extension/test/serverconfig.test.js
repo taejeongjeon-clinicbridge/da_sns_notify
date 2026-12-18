@@ -27,6 +27,8 @@ test('timeouts, the redirect path and the server paths', () => {
   assert.equal(C.LOGOUT_TIMEOUT_MS, 3000);
   assert.equal(C.AUTH_REDIRECT_PATH, 'auth');
   assert.deepEqual(C.SERVER_PATHS, {
+    passwordSession: '/api/auth/temporary/session',
+    authPassword: '/api/auth/temporary',
     authToken: '/api/auth/extension/token',
     authRefresh: '/api/auth/extension/refresh',
     authLogout: '/api/auth/extension/logout',

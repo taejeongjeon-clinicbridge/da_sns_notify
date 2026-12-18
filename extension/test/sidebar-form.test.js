@@ -525,3 +525,28 @@ test('the existing UUID flow reapplies the edited price snapshot', async () => {
     id: saved.id, items: [{ ...original, unitPrice: 50000, qty: 2 }]
   });
 });
+
+test('동반자 두 명의 원문과 수정한 공통 정보가 한 번에 저장된다', async () => {
+  const env = await setup('wec');
+  env.paste('Name: Jamie\nName: Sam');
+  env.write('threadCustomerName', 'original');
+  env.press('AI로 읽기');
+  for (const [i, name] of ['Jamie', 'Sam'].entries()) {
+    assert.deepEqual(env.requests[i].payload, { text: 'Name: ' + name, source: 'inbox_paste' });
+    env.requests[i].resolve(parsed({ name }));
+    await flush();
+  }
+  assert.equal(env.field('threadCustomerName').value, 'original');
+  env.write('threadCustomerName', 'corrected');
+  env.write('registeredAtInput', '2026-12-14T00:15');
+  env.press('2. Sam');
+  assert.equal(env.field('threadCustomerName').value, 'corrected');
+  env.press('2명 함께 등록');
+  assert.equal(env.saves.length, 1);
+  const inputs = env.saves[0].payload.input;
+  assert.deepEqual(inputs.map(row => row.name), ['Jamie', 'Sam']);
+  for (const row of inputs) {
+    assert.equal(row.registeredAt, '2026-12-13T15:15:00.000Z');
+    assert.equal(row.threadCustomerName, 'corrected');
+  }
+});

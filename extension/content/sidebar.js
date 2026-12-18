@@ -166,6 +166,7 @@
     ui.footer.hidden = true;
     if (view === 'paste' && thread.paste) {
       ui.footer.hidden = false;
+      thread.paste.threadCustomerName ??= sel.threadCustomerName?.(context.assetId, context.threadId, context.channel) ?? '';
       forms.renderPaste(ui.body, ui.footer, context, formActions(context));
       return;
     }
@@ -337,10 +338,22 @@
     return prefix ? prefix + '\n' + text : text;
   }
 
+  // 폼은 대화별로 유지하고, 다른 대화로 이동해도 일행 정보가 섞이지 않게 한다.
+  const parties = new WeakMap();
+
+  function shareContact(form, party) {
+    for (const person of party) {
+      person.channel = form.channel;
+      person.threadCustomerName = form.threadCustomerName;
+      person.registeredAtInput = form.registeredAtInput;
+    }
+  }
+
   function newInboxForm(source, text) {
     const { assetId, threadId, channel } = context;
     const form = root.newForm({ id: crypto.randomUUID(), source, text, channel });
     form.threadCustomerName = sel.threadCustomerName?.(assetId, threadId, channel) ?? '';
+    form.registeredAtInput = root.msToKstWall(Date.now());
     return form;
   }
 
@@ -391,6 +404,21 @@
     }
     const canEdit = () => canUse() && !form.busy && !form.existing?.pendingItems;
     return {
+      party: parties.get(form),
+      selectPerson(person, remove) {
+        const party = parties.get(form);
+        if (!canEdit() || !party?.includes(person)) return;
+        shareContact(form, party);
+        if (remove) {
+          party.splice(party.indexOf(person), 1);
+          parties.delete(person);
+          if (party.length === 1) parties.delete(party[0]);
+          person = party[0];
+        }
+        thread.form = person;
+        if (!person.hasRead && !person.readError) startRead(thread, person, person.rawText);
+        else render(true);
+      },
       items: form && editorActions(previous, form, 'form', canEdit, () => price.formMonth(form),
         () => form.fields.concerns),
       priceInputChanged: function () { form.priceEditor.revision++; },
@@ -411,6 +439,7 @@
             return;
           }
           thread.form = newInboxForm('inbox_paste', paste.text);
+          thread.form.threadCustomerName = paste.threadCustomerName ?? thread.form.threadCustomerName;
           thread.paste = null;
           thread.view = 'form';
           startRead(thread, thread.form, paste.text, 'paste');
@@ -516,6 +545,20 @@
         previous.thread !== thread || thread.view !== 'form' || thread.form !== form ||
         form.busy || form.existing?.pendingItems) return;
 
+    const parts = form.existing ? [text] : root.splitReservationForms(text);
+    const party = parties.get(form) || [form];
+    if (party.length + parts.length - 1 > 20) {
+      form.readError = '한 번에 20명까지 등록할 수 있습니다.';
+      render(true);
+      return;
+    }
+    if (parts.length > 1) {
+      const others = parts.slice(1).map(raw => newInboxForm(form.source, raw));
+      party.splice(party.indexOf(form) + 1, 0, ...others);
+      for (const member of party) parties.set(member, party);
+      shareContact(form, party);
+      text = parts[0];
+    }
     form.rawText = text;
     form.readError = forms.textError(text);
     if (form.readError) {
@@ -571,6 +614,14 @@
     }
     form.reading = null;
     form.busy = false;
+    if (context.thread === thread && party.length > 1 && !form.readError && state.open && !state.hiddenByDialog) {
+      const next = party.find(person => !person.hasRead && !person.readError);
+      if (next) {
+        thread.form = next;
+        return startRead(thread, next, next.rawText, 'raw');
+      }
+      if (party.every(person => !person.readError)) thread.form = party[0];
+    }
     if (context.thread === thread) render(true);
   }
 
@@ -587,7 +638,24 @@
     const existing = form.existing;
     let input;
     let patch;
-    if (!existing?.pendingItems) {
+    const party = parties.get(form);
+    if (party) {
+      shareContact(form, party);
+      input = [];
+      for (const person of party) {
+        const prepared = price.prepareItems(person.items);
+        const result = root.toCreateInput({ ...person, items: prepared.items || [] }, previous);
+        if (!person.hasRead || person.readError || root.splitReservationForms(person.rawText).length > 1 ||
+            prepared.error || !result.ok) {
+          thread.form = person;
+          person.error = prepared.error ? { message: prepared.error } :
+            !person.hasRead || person.readError || result.ok ? { message: '이 고객의 폼을 다시 읽어 주세요.' } : result.error;
+          render(true);
+          return;
+        }
+        input.push(result.input);
+      }
+    } else if (!existing?.pendingItems) {
       const prepared = price.prepareItems(form.items);
       if (prepared.error) {
         form.error = { message: prepared.error, fields: { items: prepared.error } };
@@ -657,6 +725,16 @@
     if (!existing) {
       const result = await send('RESV_CREATE', { input });
       if (!active()) return;
+      if (party) {
+        if (!result?.ok || !Array.isArray(result.reservations) || result.reservations.length !== party.length) {
+          settle(saveError(result, '동반 예약을 저장하지 못했습니다. 내용을 확인하고 다시 저장하세요.'));
+          return;
+        }
+        const [first, ...others] = result.reservations;
+        for (const reservation of others) root.upsertReservation(thread, reservation);
+        finish(first, result.existing ? '이미 저장된 동반 예약입니다.' : '동반 예약 ' + party.length + '명을 등록했습니다.');
+        return;
+      }
       if (!matches(result) || typeof result.existing !== 'boolean') {
         settle(saveError(result, '예약을 저장하지 못했습니다. 내용을 보관했습니다. 잠시 뒤 다시 저장하세요.'));
       } else if (result.existing) {

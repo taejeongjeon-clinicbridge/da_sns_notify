@@ -11,20 +11,25 @@ export function passwordHash(password: string, salt: string): Promise<Buffer> {
   });
 }
 
-function signature(data: string, settings: Settings) {
+export function temporarySignature(data: string, settings: Settings) {
   return createHmac('sha256', Buffer.from(settings.signingKey, 'hex'))
     .update([settings.role, settings.hash, data].join('.')).digest();
 }
 
-export async function createTemporarySession(password: string, settings: Settings) {
+export async function createTemporarySession(password: string, settings: Settings, via: 'cookie' | 'bearer' = 'cookie') {
   const actual = await passwordHash(password, settings.salt);
   if (!timingSafeEqual(actual, Buffer.from(settings.hash, 'hex'))) return null;
-  const data = ['temp', Math.floor(Date.now() / 1000) + TEMP_TTL, randomBytes(16).toString('hex')].join('.');
-  return data + '.' + signature(data, settings).toString('hex');
+  return issueTemporarySession(settings, via);
 }
 
-export function validTemporarySession(token: string, settings: Settings) {
-  const parts = /^(temp\.(\d{10})\.[0-9a-f]{32})\.([0-9a-f]{64})$/.exec(token);
+export function issueTemporarySession(settings: Settings, via: 'cookie' | 'bearer') {
+  const data = [via === 'bearer' ? 'temp-ext' : 'temp', Math.floor(Date.now() / 1000) + TEMP_TTL, randomBytes(16).toString('hex')].join('.');
+  return data + '.' + temporarySignature(data, settings).toString('hex');
+}
+
+export function validTemporarySession(token: string, settings: Settings, via: 'cookie' | 'bearer' = 'cookie') {
+  if (!token.startsWith(via === 'bearer' ? 'temp-ext.' : 'temp.')) return false;
+  const parts = /^(temp(?:-ext)?\.(\d{10})\.[0-9a-f]{32})\.([0-9a-f]{64})$/.exec(token);
   return !!parts && Number(parts[2]) > Date.now() / 1000 &&
-    timingSafeEqual(signature(parts[1], settings), Buffer.from(parts[3], 'hex'));
+    timingSafeEqual(temporarySignature(parts[1], settings), Buffer.from(parts[3], 'hex'));
 }

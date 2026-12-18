@@ -191,7 +191,7 @@
       const notice = element('div', 'mbx-resv-empty mbx-resv-list-empty');
       notice.appendChild(element('b', '', '로그인이 필요합니다'));
       const prefix = context.auth === 'expired' ? '로그인이 만료됐습니다. ' : '';
-      notice.appendChild(element('div', '', prefix + '예약을 보거나 등록하려면 설정에서 회사 Google 계정으로 로그인하세요. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다.'));
+      notice.appendChild(element('div', '', prefix + '예약을 보거나 등록하려면 설정에서 웹과 같은 비밀번호로 로그인하세요. Slack 알림, 번역, 빠른 메시지는 그대로 동작합니다.'));
       notice.appendChild(button('mbx-resv-primary', '설정 열기', actions.openOptions));
       container.appendChild(notice);
       return;

@@ -101,7 +101,7 @@ for (const nextUser of [null, 'b', 'a']) {
     await env.settle();
     assert.ok(env.calls.some((call) => call.url === LIST));
     assert.equal((await env.send({ type: 'AUTH_LOGOUT' }, OPTIONS_SENDER)).ok, true);
-    if (nextUser) assert.equal((await env.send({ type: 'AUTH_LOGIN' }, OPTIONS_SENDER)).ok, true);
+    if (nextUser) assert.equal((await env.send({ type: 'AUTH_LOGIN', provider: 'google' }, OPTIONS_SENDER)).ok, true);
     g.open(response([price]));
     assert.deepEqual(await pending, { ok: false, code: 'LOGIN_REQUIRED' });
     assert.deepEqual(cached(env), { items: [], fetchedAt: 0 });

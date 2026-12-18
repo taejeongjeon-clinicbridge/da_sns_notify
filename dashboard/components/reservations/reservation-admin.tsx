@@ -242,10 +242,10 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
     setSelectedId(null);
   }
 
-  function reservationCreated(id: string, status: number) {
+  function reservationCreated(id: string, status: number, count = 1) {
     setCreating(false);
     setSelectedId(null);
-    setNotice(status === 201 ? '새 예약을 등록했습니다.' : '이미 저장된 예약입니다.');
+    setNotice(status !== 201 ? '이미 저장된 예약입니다.' : count > 1 ? `동반 예약 ${count}명을 등록했습니다.` : '새 예약을 등록했습니다.');
     setQuery(search.trim());
     setFocus({ id, adjusted: false });
     reloadReservations();

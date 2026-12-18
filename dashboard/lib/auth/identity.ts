@@ -105,9 +105,9 @@ export async function identityFromToken(
   if (!token) throw appError('UNAUTHENTICATED');
   let sub: string;
   let user: Pick<Identity, 'email' | 'name' | 'role'>;
-  if (token.startsWith('temp.')) {
+  if (token.startsWith('temp.') || token.startsWith('temp-ext.')) {
     const access = temporaryAccess();
-    if (via !== 'cookie' || !access || !validTemporarySession(token, access)) throw appError('UNAUTHENTICATED');
+    if (!access || !validTemporarySession(token, access, via)) throw appError('UNAUTHENTICATED');
     sub = 'temporary:web:' + access.role;
     user = { email: 'temporary@access.invalid', name: '임시 접속', role: access.role };
   } else {

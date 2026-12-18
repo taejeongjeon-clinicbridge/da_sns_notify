@@ -128,6 +128,7 @@ export interface PriceItemsTable {
 }
 
 export interface Database {
+  extension_sessions: { token_hash: string; created_at: Generated<Date> };
   users: UsersTable;
   inbound_named: InboundNamedTable;
   inbound_unnamed: InboundUnnamedTable;

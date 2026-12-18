@@ -69,7 +69,7 @@
               <li class="step" id="step-account"><span class="mark"></span><div><b>알림 대상 계정 지정</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="slack" data-focus="account">설정하기</button></div></li>
               <li class="step" id="step-deepl"><span class="mark"></span><div><b>DeepL 연결</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="translate" data-focus="deepl">설정하기</button></div></li>
               <li class="step" id="step-slackTest"><span class="mark"></span><div><b>Slack 테스트 메시지 보내기</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="slack" data-focus="test">설정하기</button></div></li>
-              <li class="step" id="step-login"><span class="mark"></span><div><b>Google 로그인</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="server">로그인하기</button></div></li>
+              <li class="step" id="step-login"><span class="mark"></span><div><b>비밀번호 로그인</b><small class="desc"></small></div><div class="step-act"><button type="button" class="btn sm" data-go="server">로그인하기</button></div></li>
             </ol>
           </section>
 
@@ -358,7 +358,13 @@
             </div>
             <p class="sub" id="login-sub"></p>
             <div class="acct" id="acct-in" hidden><span class="av" id="acct-av" aria-hidden="true"></span><span class="who"><b id="acct-email"></b><small id="acct-role"></small></span><button type="button" class="btn" id="btn-logout">로그아웃</button></div>
-            <div class="acct" id="acct-out"><button type="button" class="btn pri lg gbtn" id="btn-login"><span class="gm" aria-hidden="true">G</span><span id="btn-login-text">Google로 로그인</span></button><button type="button" class="btn lg" id="btn-logout-expired" hidden>로그아웃</button></div>
+            <div class="acct" id="acct-out">
+              <label for="login-password">비밀번호</label>
+              <input class="inp" type="password" id="login-password" maxlength="512" autocomplete="off"
+                placeholder="웹 접속 비밀번호" aria-describedby="login-result">
+              <button type="button" class="btn pri lg" id="btn-login"><span id="btn-login-text">로그인</span></button>
+              <button type="button" class="btn lg" id="btn-logout-expired" hidden>로그아웃</button>
+            </div>
             <p class="result" id="login-result" role="status"></p>
           </section>
 

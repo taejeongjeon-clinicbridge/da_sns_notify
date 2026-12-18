@@ -89,6 +89,7 @@ export const createReservationSchema = z.strictObject({
   assetId: assetId.nullish(),
   threadId: threadId.nullish(),
   threadCustomerName: singleLine(200).nullish(),
+  registeredAt: instantSchema.optional(),
   rawText: textSchema,
   items,
   confirmedAt: instantSchema.nullish(),

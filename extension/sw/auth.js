@@ -23,7 +23,9 @@
     if (typeof token !== 'string' || token === '') return;
     try {
       await sw.server.raw({
-        method: 'POST', path: root.SERVER_PATHS.authLogout, body: { refreshToken: token }, timeoutMs: root.LOGOUT_TIMEOUT_MS
+        method: 'POST', timeoutMs: root.LOGOUT_TIMEOUT_MS,
+        path: token.startsWith('remember-ext.') ? root.SERVER_PATHS.passwordSession : root.SERVER_PATHS.authLogout,
+        body: token.startsWith('remember-ext.') ? { action: 'logout', refreshToken: token } : { refreshToken: token }
       });
     } catch (e) { console.debug('token revoke failed'); }
   }
@@ -61,7 +63,11 @@
     });
     if (key === null) return failure('LOGIN_REQUIRED');
     const sent = auth.refreshToken;
-    const r = await sw.server.raw({ method: 'POST', path: root.SERVER_PATHS.authRefresh, body: { refreshToken: sent } });
+    const password = auth.method === 'password';
+    const r = await sw.server.raw({
+      method: 'POST', path: password ? root.SERVER_PATHS.passwordSession : root.SERVER_PATHS.authRefresh,
+      body: password ? { action: 'refresh', refreshToken: sent } : { refreshToken: sent }
+    });
     const { result, unused } = await sw.runSerial(function () { return settleRefresh(sent, key, r); });
     revoke(unused); // 기다리지 않는다
     return result;
@@ -114,6 +120,34 @@
     return failure(r.status >= 500 ? 'SERVER_DOWN' : 'LOGIN_FAILED');
   }
 
+  async function passwordLogin(password) {
+    if (typeof password !== 'string' || !password.length || password.length > 512) return failure('PASSWORD_REQUIRED');
+    const startEpoch = epoch;
+    if (!(await accessIsOn())) return failure('PERMISSION_OFF');
+    const response = await sw.server.raw({ method: 'POST', path: root.SERVER_PATHS.authPassword, body: { password } });
+    if (!response.ok) {
+      if (response.status === 401) return failure('INVALID_PASSWORD');
+      if (response.status === 429) return failure('RATE_LIMITED');
+      if (response.status === 404) return failure('PASSWORD_UNAVAILABLE');
+      return exchangeFailure(response);
+    }
+    const { idToken, refreshToken, expiresIn, role } = response.json || {};
+    if (typeof refreshToken !== 'string' || !refreshToken.startsWith('remember-ext.')) return failure('LOGIN_FAILED');
+    if (typeof idToken !== 'string' || !idToken.startsWith('temp-ext.') ||
+        !Number.isFinite(expiresIn) || expiresIn <= 0 || !['admin', 'counselor'].includes(role)) return failure('LOGIN_FAILED');
+    const result = await sw.runSerial(async () => {
+      if (epoch !== startEpoch) return failure('LOGIN_FAILED');
+      const now = Date.now();
+      const auth = { state: 'in', method: 'password', idToken, refreshToken, expiresAt: now + expiresIn * 1000,
+        email: '비밀번호 접속', name: '임시 접속', role, updatedAt: now };
+      await sw.saveState({ auth, priceCache: { items: [], fetchedAt: 0 } });
+      session++;
+      return { ok: true, email: auth.email, role };
+    });
+    if (!result.ok) revoke(refreshToken);
+    return result;
+  }
+
   async function login() {
     const startEpoch = epoch;
     if (!(await accessIsOn())) return failure('PERMISSION_OFF');
@@ -142,9 +176,9 @@
 
   // 로그인은 한 번에 하나다. 진행 중이면 창을 새로 열지 않고 같은 Promise 를 돌려준다. reject 하지 않는다.
   // 사용자가 창을 닫은 것과 다른 오류를 가르지 않는다.
-  function loginOnce() {
+  function loginOnce(message) {
     if (!loggingIn) {
-      loggingIn = login()
+      loggingIn = (message.provider === 'google' ? login() : passwordLogin(message.password))
         .catch(function () { console.debug('login failed'); return failure('LOGIN_FAILED'); })
         .finally(function () { loggingIn = null; });
     }

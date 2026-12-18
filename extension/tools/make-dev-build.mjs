@@ -82,7 +82,7 @@ function setAddress(dir, server, hostPattern) {
   const file = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   // 운영 사본은 설치 폴더가 달라져도 같은 로그인 반환 주소를 사용한다.
-  if (server === 'https://dadashboard-ivory.vercel.app') {
+  if (server === 'https://dadashboard-ivory.vercel.app' || server === 'https://da-dashboard-phi.vercel.app') {
     manifest.key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtCxGlWBuuluGHb7IJQNsrjetcfKT+1NKmlkdAvlWTxwdxRwlSwZNE6Zd+TadVP42c0JY9mDPE+NIUOuvMfAWpPdzesM/xDpmhVc8Cqp1Qrh03biFEtQfVB+a2BbED9DdKmwq+lntknY7N/aH+ajBuk8s/+Qr8rN7T0C1ozxKwwrSH2Lu5Xcx+hZMJ8rWlhJooVvjEpJWhnqaTNF6YJPr22p15ZTWgzG/i+9mQdzTdzQjkhGu9aJhKu41vnaT/PvlZHL7sOJbidAQ5MNrVCsR4RzmNnXTH1BN5+uUiNKScJPHktVF+Q9X75FmACaXuxm3MuyocbQKTH9j3gPvGzOTawIDAQAB';
   }
   const hosts = manifest.host_permissions;

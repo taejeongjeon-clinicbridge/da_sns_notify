@@ -6,10 +6,10 @@ const path = require('node:path');
 const H = require('../options/helpers.js');
 const { createServerCard, createPriceCard } = require('../options/server.js');
 
-const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'login', 'loginText', 'logoutExpired', 'result'];
+const KEYS = ['expired', 'sub', 'boxIn', 'av', 'email', 'role', 'logout', 'boxOut', 'password', 'login', 'loginText', 'logoutExpired', 'result'];
 const IN = { auth: 'in', email: 'a@clinicbridge.co.kr', role: 'counselor' };
 const LOGOUT_FAILED = '로그아웃하지 못했습니다. 다시 시도하세요.';
-const FORBIDDEN_TEXT = '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.';
+const FORBIDDEN_TEXT = '로그인 요청이 거절됐습니다. 확장 프로그램 설정을 확인하세요.';
 
 test('server disclosure names automatic lookup identifiers and explicit AI reading actions', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'options', 'options.html'), 'utf8');
@@ -32,6 +32,7 @@ const fe = () => ({
 function mk(send) {
   const els = {};
   KEYS.forEach((k) => { els[k] = fe(); });
+  els.password.value = 'test-password';
   const changed = { n: 0 };
   const card = createServerCard({ els, send, H, onChanged: () => { changed.n++; } });
   return { els, changed, card };
@@ -54,9 +55,9 @@ test('signed out: shows the login row only, with an enabled button and no result
   assert.equal(els.boxIn.hidden, true);
   assert.equal(els.boxOut.hidden, false);
   assert.equal(els.expired.hidden, true);
-  assert.equal(els.loginText.textContent, 'Google로 로그인');
+  assert.equal(els.loginText.textContent, '로그인');
   assert.equal(els.login.disabled, false);
-  assert.ok(els.sub.textContent.startsWith('회사 Google 계정(@clinicbridge.co.kr)으로'));
+  assert.ok(els.sub.textContent.startsWith('웹과 같은 비밀번호로'));
   assert.equal(els.result.textContent, '');
   assert.equal(els.result.className, 'result');
   assert.equal(changed.n, 0);
@@ -94,7 +95,7 @@ test('expired asks to log in again; no status yet or a null status disables logi
   unavailable(); // 만든 직후. render 를 부르기 전이다
   card.render({ auth: 'expired', email: 'a@x' });
   assert.equal(els.expired.hidden, false);
-  assert.equal(els.loginText.textContent, 'Google로 다시 로그인');
+  assert.equal(els.loginText.textContent, '다시 로그인');
   assert.equal(els.boxOut.hidden, false);
   assert.equal(els.login.disabled, false);
   card.render(null);
@@ -108,9 +109,10 @@ test('login click: sends AUTH_LOGIN once while busy, then reports the change', a
   const { els, card, changed } = mk((m) => { sent.push(m); return g.promise; });
   card.render({ auth: 'out' });
   els.login.click();
-  assert.equal(els.loginText.textContent, '로그인 창을 여는 중…');
+  assert.equal(els.loginText.textContent, '로그인 중…');
   assert.equal(els.login.disabled, true);
-  assert.deepEqual(sent, [{ type: 'AUTH_LOGIN' }]);
+  assert.deepEqual(sent, [{ type: 'AUTH_LOGIN', password: 'test-password' }]);
+  assert.equal(els.password.value, '');
   els.login.click();
   els.logout.click(); // 로그인하는 동안에는 로그아웃도 보내지 않는다
   assert.equal(sent.length, 1);
@@ -130,7 +132,7 @@ test('login failure: shows the text for the code and lets the user press again',
   await tick();
   assert.equal(a.els.result.textContent, FORBIDDEN_TEXT);
   assert.equal(a.els.result.className, 'result error');
-  assert.equal(a.els.loginText.textContent, 'Google로 로그인');
+  assert.equal(a.els.loginText.textContent, '로그인');
   assert.equal(a.changed.n, 1);
 
   const b = mk(async () => ({ ok: false, code: 'LOGIN_FAILED' }));
@@ -269,7 +271,7 @@ test('refreshes do not end a pending login or hide its failure; onChanged errors
   els.login.click();
   card.render({ auth: 'out' });
   assert.equal(els.login.disabled, true);
-  assert.equal(els.loginText.textContent, '로그인 창을 여는 중…');
+  assert.equal(els.loginText.textContent, '로그인 중…');
   g.open({ ok: false, code: 'FORBIDDEN' });
   await tick();
   card.render({ auth: 'out' });

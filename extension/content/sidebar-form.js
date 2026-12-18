@@ -138,6 +138,9 @@
       '고객이 보낸 글을 복사해 아래에 붙여 넣으세요. 양식을 지키지 않았거나 여러 메시지로 나눠 보낸 글도 한꺼번에 넣으면 됩니다. 예약은 ');
     banner.appendChild(element('b', '', '지금 열린 대화'));
     banner.appendChild(element('span', '', channel ? '(' + channel + ')에 붙습니다.' : '에 붙습니다. 채널은 등록 폼에서 고르세요.'));
+    hint(body, '동반 예약은 여러 폼을 이어 붙이세요. 양식이 다르면 폼 사이에 ---를 한 줄로 넣으세요.');
+    field(body, 'threadCustomerName', '메신저 닉네임 (선택)', paste,
+      { placeholder: '대화에 표시된 이름' }).maxLength = 200;
     field(body, 'text', '고객이 보낸 글', paste,
       { id: 'pasteText', type: 'textarea', height: 200, placeholder: '여기에 붙여 넣기 (Ctrl+V / ⌘V)' });
     hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.');
@@ -162,6 +165,17 @@
     const { form, list, pendingBubble } = context.thread;
     const existing = form.existing;
     const locked = form.busy || !!existing?.pendingItems;
+    const party = actions.party;
+    if (party) {
+      const banner = note(body, 'mbx-resv-form-banner plain', '동반 예약 ' + party.length + '명 · 채널, 닉네임, 등록일시는 공통입니다.');
+      const tabs = element('div');
+      for (const [i, person] of party.entries()) {
+        const name = person.fields.name || (person.readError ? '다시 읽기' : person.hasRead ? '이름 확인' : '읽기 전');
+        button(tabs, (i + 1) + '. ' + name, () => actions.selectPerson(person), person === form, locked);
+      }
+      button(tabs, '현재 폼 제외', () => actions.selectPerson(form, true), false, locked);
+      banner.appendChild(tabs);
+    }
     if (form.reading) {
       renderReading(body, footer, form, actions);
       return;
@@ -224,6 +238,11 @@
     }
     if (!existing) {
       input('threadCustomerName', '메신저 닉네임 (선택)', { full: true, model: form }).maxLength = 200;
+      input('registeredAtInput', '등록일시 (한국 시간)', {
+        type: 'datetime-local', full: true, model: form, messageKey: 'registeredAt'
+      });
+      const registrationHint = hint(grid, '비워 두면 저장한 시각이 적용됩니다.');
+      registrationHint.classList.add('full');
     }
     input('name', '여권 영문 이름');
     input('nationality', '국적');
@@ -281,7 +300,7 @@
     if (form.error?.message) note(footer, 'mbx-resv-error', form.error.message, 'alert');
     button(footer, '취소', actions.cancel, false, form.busy);
     button(footer, '다시 읽기', actions.read, false, locked);
-    const saveLabel = existing?.pendingItems ? '시술·금액 다시 저장' : existing ? '이번 내용으로 고치기' : '저장';
+    const saveLabel = party ? party.length + '명 함께 등록' : existing?.pendingItems ? '시술·금액 다시 저장' : existing ? '이번 내용으로 고치기' : '저장';
     button(footer, saveLabel, actions.save, true, form.busy || !actions.save);
   }
 

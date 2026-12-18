@@ -5,7 +5,7 @@
   const fieldKeys = ['name', 'nationality', 'birthDate', 'phone', 'gender', 'consultRequired',
     'interpreterRequired', 'concerns', 'preferred', 'referral'];
   const patchKeys = [...fieldKeys, 'channel', 'confirmedAt', 'memo'];
-  const createKeys = [...patchKeys, 'id', 'source', 'assetId', 'threadId', 'threadCustomerName', 'rawText', 'items'];
+  const createKeys = [...patchKeys, 'id', 'source', 'assetId', 'threadId', 'threadCustomerName', 'registeredAt', 'rawText', 'items'];
   const statuses = ['reviewing', 'confirmed', 'visited', 'cancelled'];
   const webPath = '/reservations';
   const webFocusPrefix = webPath + '?focus=';
@@ -99,6 +99,16 @@
   };
 
   sw.handlers.RESV_CREATE = function ({ input }) {
+    if (Array.isArray(input)) {
+      if (input.length < 2 || input.length > 20 || !input.every(r => onlyKeys(r, createKeys) && uuid(r.id))) return rejected();
+      return request({ method: 'POST', path: root.SERVER_PATHS.reservations + '/batch', body: { reservations: input } },
+        function ({ reservations }, status) {
+          return (status === 200 || status === 201) && Array.isArray(reservations) &&
+            reservations.length === input.length && reservations.every((r, i) => isReservation(r) &&
+              r.id === input[i].id && r.threadId === input[i].threadId && r.assetId === input[i].assetId) &&
+            { reservations, existing: status === 200 };
+        });
+    }
     if (!onlyKeys(input, createKeys) || !uuid(input.id)) return rejected();
     return request({ method: 'POST', path: root.SERVER_PATHS.reservations, body: input }, function ({ reservation }, status) {
       return (status === 200 || status === 201) && isReservation(reservation) && { reservation, existing: status === 200 };

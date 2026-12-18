@@ -259,8 +259,8 @@ details.more ul li { margin-bottom: 6px; }
 .acct .who { flex: 1; min-width: 160px; }
 .acct .who b { display: block; overflow-wrap: anywhere; }
 .acct .who small { color: var(--t2); font-size: 13px; }
-.gbtn { display: inline-flex; align-items: center; gap: 8px; }
-.gbtn .gm { width: 18px; height: 18px; border-radius: 50%; background: #fff; color: var(--blue); display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+#login-password { flex: 1 1 180px; min-width: 0; max-width: 340px; }
+
 
 /* ---- 도움말 ---- */
 .faq details { border-top: 1px solid var(--line); padding: 12px 0; }

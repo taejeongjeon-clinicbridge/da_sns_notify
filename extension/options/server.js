@@ -25,6 +25,8 @@
       els.logout.disabled = m.logoutDisabled;
       put(els.loginText, m.loginLabel);
       els.login.disabled = m.loginDisabled;
+      els.password.disabled = m.loginDisabled;
+      if (m.mode === 'in') els.password.value = '';
       els.logoutExpired.hidden = m.mode !== 'expired';
       put(els.logoutExpired, m.logoutLabel);
       els.logoutExpired.disabled = m.logoutDisabled;
@@ -59,7 +61,12 @@
       message = noMessage();
       paint();
       let r = null;
-      try { r = await send({ type: type }); } catch (e) { r = null; }
+      const payload = { type };
+      if (action === 'login') {
+        payload.password = els.password.value;
+        els.password.value = '';
+      }
+      try { r = await send(payload); } catch (e) { r = null; }
       busy = null;
       if (!(r && r.ok === true)) message = { text: failText(r && r.code), error: true, from: action, code: (r && r.code) || null, auth: auth };
       if (messageIsStale()) message = noMessage(); // 응답보다 먼저 온 상태가 이미 그 동작이 끝났다고 알렸다
@@ -67,6 +74,11 @@
       try { await onChanged(); } catch (e) { /* 상태를 다시 읽지 못해도 카드는 그대로 쓴다 */ }
     }
 
+    els.password.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.isComposing || els.login.disabled) return;
+      event.preventDefault();
+      els.login.click();
+    });
     els.login.addEventListener('click', function () { run('login', 'AUTH_LOGIN', H.loginErrorText); });
     const logout = function () { run('logout', 'AUTH_LOGOUT', function () { return LOGOUT_FAILED; }); };
     els.logout.addEventListener('click', logout);

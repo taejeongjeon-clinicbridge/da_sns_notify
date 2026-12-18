@@ -149,10 +149,10 @@ test('options page: the server chip comes after the translate chip and opens the
   assert.ok(chip.includes('<span class="k">서버</span>'));
 });
 
-test('options page: getting started has six steps and the last one is the Google login', () => {
+test('options page: getting started has six steps and the last one is the password login', () => {
   assert.deepEqual(all(html, /<li class="step" id="([^"]*)"/g), ['step-permissions', 'step-webhook', 'step-account', 'step-deepl', 'step-slackTest', 'step-login']);
   const step = html.slice(at('id="step-login"'), html.indexOf('</li>', at('id="step-login"')));
-  assert.ok(step.includes('<b>Google 로그인</b>'));
+  assert.ok(step.includes('<b>비밀번호 로그인</b>'));
   assert.ok(step.includes('data-go="server">로그인하기</button>'));
   at('0 / 6 완료');
   assert.equal(count(html, '0 / 5 완료'), 0);
@@ -233,7 +233,7 @@ test('options page: login data comes only from the status reply and the card is 
   };
   // 실패하면 다시 누를 버튼으로, 성공하면 제목으로 간다
   assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: false, code: 'FORBIDDEN' }, OUT), 'btn-login');
-  assert.equal(p.text('login-result'), '회사 계정(@clinicbridge.co.kr)만 로그인할 수 있습니다.');
+  assert.equal(p.text('login-result'), '로그인 요청이 거절됐습니다. 확장 프로그램 설정을 확인하세요.');
   assert.equal(await press('btn-login', 'AUTH_LOGIN', { ok: true }, IN), 'h-server');
   assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: false }, IN), 'btn-logout');
   assert.equal(await press('btn-logout', 'AUTH_LOGOUT', { ok: true }, OUT), 'h-server');
@@ -289,8 +289,8 @@ test('options page: expired notice, login row, first visibility and styles', () 
   assert.ok(isHidden('login-expired'));
   assert.ok(isHidden('acct-in'));
   assert.ok(!isHidden('acct-out'));
-  assert.ok(tagOf('btn-login').includes('class="btn pri lg gbtn"'));
-  ['.acct {', '.gbtn {', '.btn.lg {'].forEach((rule) => assert.ok(css.includes(rule), rule));
+  assert.ok(tagOf('btn-login').includes('class="btn pri lg"'));
+  ['.acct {', '#login-password {', '.btn.lg {'].forEach((rule) => assert.ok(css.includes(rule), rule));
   // 좁은 창에서 메뉴 줄이 안에서만 가로로 밀린다. 둘 중 하나라도 빠지면 페이지 전체가 넓어진다.
   ['nav { min-width: 0; }', 'nav .badge { position: relative; }'].forEach((rule) => assert.ok(css.includes(rule), rule));
   // 키보드로 옮긴 메뉴가 다 보이게 한다. 가장 넓은 메뉴보다 커야 한다.

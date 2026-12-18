@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { setSessionCookies, clearSessionCookies } from '@/lib/auth/cookies';
+import { rememberExtension } from '@/server/handlers/extension-session';
 import { createTemporarySession, TEMP_TTL } from '@/lib/auth/temporary';
 import { loadAppConfig, temporaryAccess } from '@/lib/config';
 import { appError, rateLimited } from '@/server/errors';
@@ -14,7 +15,8 @@ let active = 0;
 export const POST = publicRoute(async req => {
   const settings = temporaryAccess();
   if (!settings) throw appError('NOT_FOUND');
-  assertSameOrigin(req, loadAppConfig().appOrigin);
+  const extension = /^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.get('origin') ?? '');
+  if (!extension) assertSameOrigin(req, loadAppConfig().appOrigin);
   const now = Date.now();
   if (now >= resetAt) {
     attempts = 0;
@@ -26,8 +28,13 @@ export const POST = publicRoute(async req => {
   attempts++;
   active++;
   try {
-    const token = await createTemporarySession(parsed.data.password, settings);
+    const token = await createTemporarySession(parsed.data.password, settings, extension ? 'bearer' : 'cookie');
     if (!token) throw appError('UNAUTHENTICATED');
+    if (extension) {
+      const refreshToken = await rememberExtension(settings);
+      return NextResponse.json({ idToken: token, refreshToken, expiresIn: TEMP_TTL, role: settings.role },
+        { headers: { 'Cache-Control': 'no-store' } });
+    }
     const res = new NextResponse(null, { status: 204 });
     clearSessionCookies(res);
     setSessionCookies(res, { idToken: token, expiresIn: TEMP_TTL });

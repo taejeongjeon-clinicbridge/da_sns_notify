@@ -172,7 +172,7 @@ export async function findByIds(db: Db, ids: readonly string[]): Promise<Reserva
   return reservations;
 }
 
-export async function insertReservation(db: Db, r: NewReservation): Promise<boolean> {
+export async function insertReservation(db: Db, r: NewReservation, savedAt?: Date): Promise<boolean> {
   const at = new Date(r.registeredAt);
   const row = await db.insertInto('reservations')
     .values({
@@ -182,7 +182,7 @@ export async function insertReservation(db: Db, r: NewReservation): Promise<bool
       registered_at: at,
       registered_date: r.registeredDate,
       created_by: r.createdBy,
-      updated_at: at,
+      updated_at: savedAt ?? at,
     })
     .onConflict((oc) => oc.column('id').doNothing())
     .returning('id')

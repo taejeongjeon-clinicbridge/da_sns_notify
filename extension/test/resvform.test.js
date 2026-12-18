@@ -140,3 +140,11 @@ test('patch includes only editable reservation fields and complete nested values
     }
   });
 });
+
+test('동반 예약은 반복된 이름이나 구분선으로 고객별 원문을 나눈다', () => {
+  const { splitReservationForms } = require('../lib/resvform.js');
+  const first = '- Full name (as shown on passport): Jamie\n- Companion: Sam';
+  const second = '- Full name: Sam';
+  assert.deepEqual(splitReservationForms(first + '\n\n' + second), [first, second]);
+  assert.deepEqual(splitReservationForms('Jamie\n---\nSam'), ['Jamie', 'Sam']);
+});

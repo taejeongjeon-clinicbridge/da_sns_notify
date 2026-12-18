@@ -5,7 +5,7 @@
     return typeof v === 'string' && v !== '';
   }
 
-  // now는 판정에 쓰지 않는다. 만료 시각이 지나도 'in'이고, 'expired'는 서버가 갱신을 거절했을 때만 저장되는 값이다.
+  // 접속 만료 여부는 서버의 갱신 결과를 따른다.
   function authStatus(auth, now) {
     if (!auth || typeof auth !== 'object') return 'out';
     if (auth.state === 'expired') return 'expired';
@@ -65,6 +65,10 @@
     if (!Number.isFinite(expiresAt)) return null; // 저장하면 만료 비교가 되지 않는다
     const refreshToken = filled(res.refreshToken) ? res.refreshToken : (auth && auth.refreshToken);
     if (!filled(refreshToken)) return null;
+    if (auth?.method === 'password') {
+      if (!res.idToken.startsWith('temp-ext.') || !['admin', 'counselor'].includes(res.role)) return null;
+      return { ...auth, idToken: res.idToken, expiresAt, refreshToken, role: res.role, updatedAt: now };
+    }
     const { email, name, role } = claimsForDisplay(res.idToken);
     return {
       state: 'in',

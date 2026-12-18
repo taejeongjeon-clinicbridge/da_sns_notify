@@ -252,3 +252,30 @@ describe('GET /api/reservations', () => {
     expect((await get('by-name')).status).toBe(400);
   });
 });
+
+describe('동반 예약 일괄 등록', () => {
+  const second = { ...BODY, id: rid(2), name: 'JAMIE LEE', rawText: 'Name: JAMIE LEE' };
+  async function batch(reservations: unknown[]) {
+    const { POST: create } = await import('./batch/route');
+    return create(postRequest({ reservations }), EMPTY_SEGMENT);
+  }
+
+  it('사람별 원문과 일행을 저장하고 재전송해도 중복 생성하지 않는다', async () => {
+    const response = await batch([BODY, second]);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ reservations: [
+      { id: BODY.id, rawText: BODY.rawText, companion: second.name },
+      { id: second.id, rawText: second.rawText, companion: BODY.name },
+    ] });
+    expect((await batch([BODY, second])).status).toBe(200);
+    expect(await rows()).toHaveLength(2);
+    expect(await audit()).toHaveLength(1);
+  });
+
+  it('두 번째 고객의 날짜 오류가 있으면 첫 고객과 이력도 남기지 않는다', async () => {
+    const response = await batch([BODY, { ...second, birthDate: '2099-01-01' }]);
+    expect(response.status).toBe(400);
+    expect(await rows()).toEqual([]);
+    expect(await audit()).toEqual([]);
+  });
+});
