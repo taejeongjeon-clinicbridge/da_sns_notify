@@ -102,7 +102,7 @@ export function ReservationSummary({ summary, basis, onTab }: {
           <span className={NOTE}>이 기간 밖 검토중 <b>{summary.reviewingOutsideRange}건</b></span>
         )}
         {summary.noBookingDateCount > 0 && (
-          <span className={NOTE}>예약일이 없는 예약 <b>{summary.noBookingDateCount}건</b></span>
+          <span className={NOTE}>방문일 미정 <b>{summary.noBookingDateCount}건</b></span>
         )}
       </div>
     </>

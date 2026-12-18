@@ -99,7 +99,7 @@ export function AnalyticsFilters({ query, today, result, draftPeriod, draftRange
       <Options label="보기" options={UNITS} value={query.unit} onChange={(unit) => onChange({ unit })} />
       <div className="flex flex-wrap items-end gap-2">
         <Options label="기준" options={BASES} value={query.basis} onChange={(basis) => onChange({ basis })} />
-        <p className="pb-2 text-xs text-muted-foreground">방문완료·매출·객단가에 적용</p>
+        <p className="pb-2 text-xs text-muted-foreground">예약 확정·방문완료·매출·객단가에 적용</p>
       </div>
       <Options label="채널" options={CHANNELS} value={query.channel} onChange={(channel) => onChange({ channel })} />
       {result && (

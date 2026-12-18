@@ -25,7 +25,7 @@ export const analyticsQuerySchema = z.strictObject({
   unit: z.enum(['day', 'week'], { error: '일별 또는 주별을 골라 주세요.' }).default('day'),
   basis: z.enum(['registered', 'visit'], { error: '등록일 또는 방문일을 골라 주세요.' }).default('registered'),
   channel: z.enum(['all', ...CHANNELS], { error: '채널을 다시 골라 주세요.' }).default('all'),
-  funnelMode: z.enum(['current', 'reached'], { error: '지금 상태 또는 도달 기준을 골라 주세요.' }).default('current'),
+  funnelMode: z.enum(['current', 'reached'], { error: '현재 상태 또는 확정·방문 이력을 골라 주세요.' }).default('current'),
   from: dateSchema.optional(),
   to: dateSchema.optional(),
 }, { error: '지원하지 않는 입력 항목이 있습니다.' }).superRefine(({ preset, from, to }, ctx) => {

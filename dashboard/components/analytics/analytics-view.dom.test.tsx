@@ -16,9 +16,9 @@ const EMPTY: AnalyticsResponse = {
   previousRange: null,
   cards: {
     inbound: 0, instagram: 0, whatsapp: 0, registered: 0, bookingRate: null, revenueOccurred: 0,
-    revenueOccurrenceRate: null, visited: 0, revenue: '0', paidVisits: 0, averageTicket: null,
+    revenueOccurrenceRate: null, confirmed: 0, visited: 0, revenue: '0', paidVisits: 0, averageTicket: null,
   },
-  deltas: { inbound: null, registered: null, bookingRate: null, visited: null, revenue: null, averageTicket: null },
+  deltas: { inbound: null, registered: null, bookingRate: null, confirmedOrVisited: null, visited: null, revenue: null, averageTicket: null },
   notices: { unnamed: 0, visitsWithoutAmount: 0, pendingVisits: 0, lowDetectionDays: 30 },
   series: { inbound: [], performance: [] },
   heatmap: { weekdays: [], total: 0, peak: null, busiestWeekday: null, overnight: { count: 0, rate: null } },
@@ -111,7 +111,7 @@ it('실적 기준에 따라 매출과 전기를 표시하고 0원 방문과 미�
     previousRange: { from: '2026-10-19', to: '2026-11-17', dayCount: 30 },
     cards: {
       ...EMPTY.cards, inbound: 5, registered: 4, bookingRate: 0.8, revenueOccurred: 1, revenueOccurrenceRate: 0.2,
-      visited: 2, revenue: '0',
+      confirmed: 1, visited: 2, revenue: '0',
     },
     notices: { ...EMPTY.notices, visitsWithoutAmount: 1 },
     deltas: { ...EMPTY.deltas, bookingRate: { kind: 'percentagePoint', value: 10, previousValue: 0.7 } },
@@ -125,7 +125,7 @@ it('실적 기준에 따라 매출과 전기를 표시하고 0원 방문과 미�
   render(<AnalyticsView today={TODAY} />);
   await screen.findByRole('region', { name: '실적' });
   expect(screen.getByText(/전기 2026-10-19 ~ 2026-11-17/, { selector: 'p' })).toBeTruthy();
-  expect(card('방문완료').getByText('2건')).toBeTruthy();
+  expect(card('예약 확정 + 방문완료').getByText('3건')).toBeTruthy();
   expect(card('매출').getByText('0원')).toBeTruthy();
   expect(card('객단가').getByText('–')).toBeTruthy();
   expect(within(screen.getByRole('list', { name: '안내' })).getByText('1건')).toBeTruthy();

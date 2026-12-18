@@ -47,11 +47,11 @@ describe('cards', () => {
     const registered = cards(data, filter);
     expect(registered).toEqual({
       inbound: 1, instagram: 0, whatsapp: 1, registered: 7, bookingRate: 7,
-      revenueOccurred: 3, revenueOccurrenceRate: 3,
+      revenueOccurred: 3, revenueOccurrenceRate: 3, confirmed: 1,
       visited: 5, paidVisits: 2, revenue: '1799', averageTicket: '900',
     });
     expect(cards(data, { ...filter, basis: 'visit' })).toEqual({
-      ...registered, revenue: '3799', averageTicket: '1900',
+      ...registered, confirmed: 0, revenue: '3799', averageTicket: '1900',
     });
   });
 
@@ -107,6 +107,7 @@ describe('deltas', () => {
       inbound: null, bookingRate: null, revenue: null, averageTicket: null,
       registered: { kind: 'percent', value: -100, previousValue: 1 },
       visited: { kind: 'percent', value: -100, previousValue: 1 },
+      confirmedOrVisited: { kind: 'percent', value: -100, previousValue: 1 },
     });
   });
 
@@ -125,30 +126,37 @@ describe('deltas', () => {
   });
 });
 
+it('방문일 기준 합계는 기간 내 확정 예약과 방문완료를 포함하며 매출은 방문완료만 센다', () => {
+  const data = input({ reservations: [
+    row('booked', { status: 'confirmed', registeredDate: PREVIOUS, visitDate: DAY, amount: 500 }),
+    row('visited', { status: 'visited', visitDate: DAY, amount: 300 }),
+    row('outside', { status: 'confirmed', visitDate: PREVIOUS }),
+    row('cancelled', { status: 'cancelled', visitDate: DAY }),
+  ] });
+  const filter = { ...FILTER, basis: 'visit' as const };
+  expect(cards(data, filter)).toMatchObject({ confirmed: 1, visited: 1, revenue: '300', averageTicket: '300' });
+  expect(deltas(data, data, filter, { from: PREVIOUS, to: PREVIOUS }).confirmedOrVisited)
+    .toEqual({ kind: 'percent', value: 100, previousValue: 1 });
+});
+
 describe('funnel', () => {
-  it('도달 기준에서는 노쇼로 취소된 예약을 포함하고 매출 발생은 지금 상태로 센다', () => {
-    const data = input({
-      cells: [{ date: DAY, hour: 8, channel: 'wec', count: 1 }],
-      reservations: [
-        row('confirmed', { status: 'confirmed', amount: 100, everConfirmed: true }),
-        row('visited', { status: 'visited', amount: 0, visitDate: DAY, everConfirmed: true, everVisited: true }),
-        row('no-show', { status: 'cancelled', amount: 100, cancelReason: 'no_show', everConfirmed: true, everVisited: true }),
-        row('older', { registeredDate: PREVIOUS, status: 'visited', visitDate: DAY, everConfirmed: true, everVisited: true }),
-      ],
-    });
+  it('등록일 기준으로 현재 상태는 하나씩 세고 이력은 취소 전 단계도 포함한다', () => {
+    const data = input({ reservations: [
+      row('reviewing', {}),
+      row('confirmed', { status: 'confirmed', everConfirmed: true }),
+      row('visited', { status: 'visited', visitDate: DAY, everConfirmed: true, everVisited: true }),
+      row('no-show', { status: 'cancelled', cancelReason: 'no_show', everConfirmed: true, everVisited: true }),
+      row('older', { registeredDate: PREVIOUS, status: 'visited', visitDate: DAY, everConfirmed: true, everVisited: true }),
+    ] });
     const filter = { ...FILTER, basis: 'visit' as const };
     expect(funnel(data, filter, 'current')).toEqual([
-      { key: 'inbound', count: 1, denominator: null, rate: null },
-      { key: 'registered', count: 3, denominator: 'inbound', rate: 3 },
-      { key: 'confirmed', count: 2, denominator: 'registered', rate: 2 / 3 },
-      { key: 'revenueOccurred', count: 1, denominator: 'confirmed', rate: 0.5 },
-      { key: 'visited', count: 1, denominator: 'confirmed', rate: 0.5 },
+      { key: 'inbound', count: 0, denominator: null, rate: null },
+      { key: 'reviewing', count: 1, denominator: 'registered', rate: 0.25 },
+      { key: 'confirmed', count: 1, denominator: 'registered', rate: 0.25 },
+      { key: 'visited', count: 1, denominator: 'registered', rate: 0.25 },
+      { key: 'cancelled', count: 1, denominator: 'registered', rate: 0.25 },
     ]);
-    expect(funnel(data, filter, 'reached').slice(2)).toEqual([
-      { key: 'confirmed', count: 3, denominator: 'registered', rate: 1 },
-      { key: 'revenueOccurred', count: 1, denominator: 'confirmed', rate: 1 / 3 },
-      { key: 'visited', count: 2, denominator: 'confirmed', rate: 2 / 3 },
-    ]);
+    expect(funnel(data, filter, 'reached').map(step => step.count)).toEqual([0, 1, 3, 2, 1]);
     expect(funnel(input(), FILTER, 'current').map(({ rate }) => rate)).toEqual([null, null, null, null, null]);
   });
 });

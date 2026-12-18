@@ -32,6 +32,7 @@ export interface AnalyticsCards {
   bookingRate: number | null;
   revenueOccurred: number;
   revenueOccurrenceRate: number | null;
+  confirmed: number;
   visited: number;
   revenue: string;
   paidVisits: number;
@@ -44,15 +45,16 @@ export interface AnalyticsDeltas {
   registered: Delta<number>;
   bookingRate: Delta<number>;
   visited: Delta<number>;
+  confirmedOrVisited: Delta<number>;
   revenue: Delta<string>;
   averageTicket: Delta<string>;
 }
 
-export type FunnelKey = 'inbound' | 'registered' | 'confirmed' | 'revenueOccurred' | 'visited';
+export type FunnelKey = 'inbound' | 'reviewing' | 'confirmed' | 'visited' | 'cancelled';
 export interface FunnelStep {
   key: FunnelKey;
   count: number;
-  denominator: FunnelKey | null;
+  denominator: 'registered' | null;
   rate: number | null;
 }
 
@@ -201,8 +203,13 @@ export function isVisited(row: AnalyticsRow, filter: AnalyticsFilter): boolean {
     && inAnalyticsRange(basisDateOf(row, filter.basis), filter);
 }
 
+function isConfirmedAwaitingVisit(row: AnalyticsRow, filter: AnalyticsFilter): boolean {
+  return row.status === 'confirmed' && isAnalyticsChannel(row.channel, filter.channel)
+    && inAnalyticsRange(basisDateOf(row, filter.basis), filter);
+}
+
 export function hasAnalyticsData(input: AnalyticsInput, filter: AnalyticsFilter): boolean {
-  return input.reservations.some((row) => isRegistered(row, filter) || isVisited(row, filter))
+  return input.reservations.some((row) => isRegistered(row, filter) || isVisited(row, filter) || isConfirmedAwaitingVisit(row, filter))
     || input.cells.some(({ date, channel }) => inAnalyticsRange(date, filter) && isAnalyticsChannel(channel, filter.channel))
     || input.unnamed.some(({ date, channel }) => inAnalyticsRange(date, filter) && isAnalyticsChannel(channel, filter.channel))
     || input.beats.some((beat) => inAnalyticsRange(kstDateOf(beat), filter));
@@ -245,6 +252,7 @@ export function cards(input: AnalyticsInput, filter: AnalyticsFilter): Analytics
   let registered = 0;
   let revenueOccurred = 0;
   let visited = 0;
+  let confirmed = 0;
   let paidVisits = 0;
   let revenue = 0n;
 
@@ -253,6 +261,7 @@ export function cards(input: AnalyticsInput, filter: AnalyticsFilter): Analytics
       registered++;
       if (hasRevenueOccurred(row)) revenueOccurred++;
     }
+    if (isConfirmedAwaitingVisit(row, filter)) confirmed++;
     if (isVisited(row, filter)) {
       visited++;
       revenue += BigInt(row.amount ?? 0);
@@ -266,6 +275,7 @@ export function cards(input: AnalyticsInput, filter: AnalyticsFilter): Analytics
     bookingRate: ratio(registered, counts.inbound),
     revenueOccurred,
     revenueOccurrenceRate: ratio(revenueOccurred, counts.inbound),
+    confirmed,
     visited,
     revenue: revenue.toString(),
     paidVisits,
@@ -312,7 +322,7 @@ export function deltas(
 ): AnalyticsDeltas {
   const previousFilter = { ...filter, from: previousRange.from, to: previousRange.to };
   if (prev === null || !hasAnalyticsData(prev, previousFilter)) {
-    return { inbound: null, registered: null, bookingRate: null, visited: null, revenue: null, averageTicket: null };
+    return { inbound: null, registered: null, bookingRate: null, visited: null, confirmedOrVisited: null, revenue: null, averageTicket: null };
   }
 
   const current = cards(cur, filter);
@@ -327,6 +337,8 @@ export function deltas(
       previousValue: previous.bookingRate,
     },
     visited: visitsComparable ? percentChange(current.visited, previous.visited) : null,
+    confirmedOrVisited: visitsComparable
+      ? percentChange(current.confirmed + current.visited, previous.confirmed + previous.visited) : null,
     revenue: visitsComparable ? moneyChange(current, previous) : null,
     averageTicket: visitsComparable ? averageChange(current, previous) : null,
   };
@@ -335,24 +347,18 @@ export function deltas(
 export function funnel(input: AnalyticsInput, filter: AnalyticsFilter, mode: FunnelMode): FunnelStep[] {
   const { inbound } = inboundCounts(input.cells, filter);
   let registered = 0;
-  let confirmed = 0;
-  let revenueOccurred = 0;
-  let visited = 0;
-
+  const counts = { reviewing: 0, confirmed: 0, visited: 0, cancelled: 0 };
   for (const row of input.reservations) {
     if (!isRegistered(row, filter)) continue;
-
     registered++;
-    if (mode === 'reached' ? row.everConfirmed : isConfirmed(row)) confirmed++;
-    if (hasRevenueOccurred(row)) revenueOccurred++;
-    if (mode === 'reached' ? row.everVisited : row.status === 'visited') visited++;
+    if (row.status === 'reviewing' || row.status === 'cancelled') counts[row.status]++;
+    if (mode === 'reached' ? row.everConfirmed : row.status === 'confirmed') counts.confirmed++;
+    if (mode === 'reached' ? row.everVisited : row.status === 'visited') counts.visited++;
   }
 
-  return [
-    { key: 'inbound', count: inbound, denominator: null, rate: null },
-    { key: 'registered', count: registered, denominator: 'inbound', rate: ratio(registered, inbound) },
-    { key: 'confirmed', count: confirmed, denominator: 'registered', rate: ratio(confirmed, registered) },
-    { key: 'revenueOccurred', count: revenueOccurred, denominator: 'confirmed', rate: ratio(revenueOccurred, confirmed) },
-    { key: 'visited', count: visited, denominator: 'confirmed', rate: ratio(visited, confirmed) },
-  ];
+  const steps: FunnelStep[] = [{ key: 'inbound', count: inbound, denominator: null, rate: null }];
+  for (const key of ['reviewing', 'confirmed', 'visited', 'cancelled'] as const) {
+    steps.push({ key, count: counts[key], denominator: 'registered', rate: ratio(counts[key], registered) });
+  }
+  return steps;
 }

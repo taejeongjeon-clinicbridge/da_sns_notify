@@ -25,18 +25,18 @@ const CHANNEL = { inbound: 0, registered: 0, bookingRate: null, visited: 0, reve
 const RESPONSE: AnalyticsResponse = {
   range: { from: TODAY, to: TODAY, dayCount: 1 },
   previousRange: null,
-  cards: { ...ROW, bookingRate: null, revenueOccurred: 1, revenueOccurrenceRate: null, paidVisits: 1, averageTicket: '11000000' },
-  deltas: { inbound: null, registered: null, bookingRate: null, visited: null, revenue: null, averageTicket: null },
+  cards: { ...ROW, bookingRate: null, revenueOccurred: 1, revenueOccurrenceRate: null, confirmed: 0, paidVisits: 1, averageTicket: '11000000' },
+  deltas: { inbound: null, registered: null, bookingRate: null, confirmedOrVisited: null, visited: null, revenue: null, averageTicket: null },
   notices: { unnamed: 1, visitsWithoutAmount: 0, pendingVisits: 0, lowDetectionDays: 1 },
   table: [ROW],
   series: { inbound: [ROW], performance: [{ ...ROW, visitsWithoutAmount: 0 }] },
   heatmap: { weekdays: [], total: 0, peak: null, busiestWeekday: null, overnight: { count: 0, rate: null } },
   funnel: [
     { key: 'inbound', count: 0, denominator: null, rate: null },
-    { key: 'registered', count: 2, denominator: 'inbound', rate: null },
-    { key: 'confirmed', count: 1, denominator: 'registered', rate: 0.5 },
-    { key: 'revenueOccurred', count: 1, denominator: 'confirmed', rate: 1 },
-    { key: 'visited', count: 1, denominator: 'confirmed', rate: 1 },
+    { key: 'reviewing', count: 1, denominator: 'registered', rate: 0.5 },
+    { key: 'confirmed', count: 0, denominator: 'registered', rate: 0 },
+    { key: 'visited', count: 1, denominator: 'registered', rate: 0.5 },
+    { key: 'cancelled', count: 0, denominator: 'registered', rate: 0 },
   ],
   breakdowns: {
     nationality: [
@@ -62,18 +62,20 @@ afterEach(() => {
   vi.mocked(api.get).mockReset();
 });
 
-it('등록일 고정과 비율의 분모를 표시하고 도달 기준만 바꿔 다시 조회한다', async () => {
+it('등록일 고정과 비율의 분모를 표시하고 확정·방문 이력만 바꿔 다시 조회한다', async () => {
   vi.mocked(api.get).mockResolvedValueOnce(RESPONSE).mockResolvedValueOnce({
     ...RESPONSE,
     funnel: RESPONSE.funnel.map((step) => step.key === 'visited' || step.key === 'confirmed' ? { ...step, count: 2, rate: 1 } : step),
   });
   render(<AnalyticsView today={TODAY} />);
 
-  const funnel = within(await screen.findByRole('region', { name: '단계별 인원 등록일 기준' }));
-  expect(funnel.getByText('인입 대비 –')).toBeTruthy();
-  expect(funnel.getByText('예약 등록 대비 50%')).toBeTruthy();
-  fireEvent.click(funnel.getByRole('button', { name: '도달 기준' }));
-  expect((await screen.findByText(/방문완료 뒤 노쇼로 취소된 예약도/)).textContent).toContain('매출 발생은 지금 상태로 셉니다.');
+  const funnel = within(await screen.findByRole('region', { name: '예약 상태별 건수 등록일 기준' }));
+  expect(funnel.getByText('검토중')).toBeTruthy();
+  expect(funnel.getByText('취소')).toBeTruthy();
+  expect(funnel.queryByText('매출 발생')).toBeNull();
+  expect(funnel.getAllByText('전체 예약 대비 50%')).toHaveLength(2);
+  fireEvent.click(funnel.getByRole('button', { name: '확정·방문 이력' }));
+  expect(await screen.findByText(/예약 확정 후 취소하면 두 항목/)).toBeTruthy();
   expect(vi.mocked(api.get).mock.calls).toEqual([
     ['/api/analytics', QUERY],
     ['/api/analytics', { ...QUERY, funnelMode: 'reached' }],

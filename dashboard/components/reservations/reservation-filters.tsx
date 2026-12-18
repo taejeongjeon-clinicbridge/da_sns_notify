@@ -7,7 +7,7 @@ import type { AdminFilter } from '@/domain/reservation-admin';
 import { Button } from '@/components/ui/button';
 
 export const CHANNEL_LABELS = { all: '통합', instagram_direct: '인스타그램', wec: '왓츠앱' } as const;
-export const BASIS_LABELS = { booking: '예약일', registered: '등록일' } as const;
+export const BASIS_LABELS = { booking: '방문일', registered: '등록일' } as const;
 
 const PERIOD_CHOICES = [
   ['all', '전체 기간'], ['last7', '최근 7일'], ['last30', '최근 30일'], ['thisMonth', '이번 달'],
@@ -121,7 +121,7 @@ export function ReservationFilters({ selection, range, today, options, onChange,
       </p>
       {selection.basis === 'booking' && (
         <p className="w-full rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
-          <b>예약일</b>은 확정 일시를 기준으로 봅니다. 방문완료는 방문일을, 확정 전에는 희망 1순위 날짜를 씁니다.
+          <b>방문일</b> 기준으로 조회하면 방문완료 건은 실제 방문일을, 방문 전에는 확정된 일정을 사용합니다. 일정이 미정이면 1순위 희망일을 사용합니다.
           앞으로 잡힌 예약도 볼 수 있습니다.
         </p>
       )}

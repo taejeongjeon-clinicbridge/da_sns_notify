@@ -48,11 +48,11 @@ function fixture(count: number, amounts: string[] = []): AnalyticsResponse {
   return {
     series, cards: {
       inbound: 0, instagram: 0, whatsapp: 0, registered: 0, bookingRate: null, revenueOccurred: 0,
-      revenueOccurrenceRate: null, visited: count, revenue, paidVisits: 0, averageTicket: null,
+      revenueOccurrenceRate: null, confirmed: 0, visited: count, revenue, paidVisits: 0, averageTicket: null,
     },
     range: { from: FIRST, to: points.at(-1)?.to ?? FIRST, dayCount: count },
     previousRange: null,
-    deltas: { inbound: null, registered: null, bookingRate: null, visited: null, revenue: null, averageTicket: null },
+    deltas: { inbound: null, registered: null, bookingRate: null, confirmedOrVisited: null, visited: null, revenue: null, averageTicket: null },
     notices: { unnamed: 0, visitsWithoutAmount: 0, pendingVisits: 0, lowDetectionDays: 0 },
     heatmap: EMPTY_HEATMAP, table: [], funnel: [],
     breakdowns: { nationality: [], procedure: { rows: [], totalRevenue: '0' }, channel: [], demographic: { gender: [], age: [] } },

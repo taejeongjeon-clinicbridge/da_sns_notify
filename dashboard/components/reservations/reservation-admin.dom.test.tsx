@@ -104,7 +104,7 @@ it('예약 관리 첫 화면에 기간 필터와 매출, 예약 현황이 표 �
     .toEqual(['NO', '닉네임', '고객명', '채널', '등록일시', '예약일시 / 방문일시', '상태', '매출', '처리']);
 });
 
-it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {
+it('이번 달 방문일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {
   render(<ReservationAdmin />);
   expect(await screen.findByText('이 기간에 예약이 없습니다.')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: '예약 현황' })).getAllByText('—')).toHaveLength(2);
@@ -180,7 +180,7 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
     } as never;
   });
   render(<ReservationAdmin />);
-  await screen.findByText('전체 21건 · 예약일이 늦은 순', { exact: false });
+  await screen.findByText('전체 21건 · 방문일이 늦은 순', { exact: false });
   fireEvent.click(screen.getByRole('button', { name: '다음' }));
   const row = await screen.findByRole('button', { name: ROW.name });
   row.focus();

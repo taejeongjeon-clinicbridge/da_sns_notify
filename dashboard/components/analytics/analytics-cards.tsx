@@ -111,8 +111,9 @@ export function AnalyticsCards({ data, basis, showChannels }: {
             {!byVisit && <p>최근 등록 예약은 방문 전일 수 있어 실적 비교는 방문일 기준에서 제공합니다.</p>}
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
-            <Card label="방문완료" value={formatCases(cards.visited)} caption={byVisit ? '이 기간에 방문' : '이 기간에 등록한 예약 중'}
-              comparison={byVisit && <Comparison label="방문완료" delta={deltas.visited} range={previousRange} format={formatCases} />} />
+            <Card label="예약 확정 + 방문완료" value={formatCases(cards.confirmed + cards.visited)}
+              caption={`예약 확정 ${formatCases(cards.confirmed)} · 방문완료 ${formatCases(cards.visited)}`}
+              comparison={byVisit && <Comparison label="예약 확정 + 방문완료" delta={deltas.confirmedOrVisited} range={previousRange} format={formatCases} />} />
             <Card label="매출" value={formatWon(cards.revenue)} caption={byVisit ? '이 기간의 방문완료 매출' : '이 기간에 등록한 예약의 방문완료 매출'}
               comparison={byVisit && <Comparison label="매출" delta={deltas.revenue} range={previousRange} format={formatWon} />} />
             <Card label="객단가" value={formatWon(cards.averageTicket)} caption={`매출 ÷ 결제 금액이 1원 이상인 방문완료 ${formatCases(cards.paidVisits)}`}
