@@ -381,3 +381,18 @@ it('방문완료 목록에 예약일과 같은 방문일이면 한국 시간까�
   expect(await table.findByText('2027-10-27 10:00')).toBeTruthy();
   expect(table.getByText('방문완료')).toBeTruthy();
 });
+
+it('매출 제목을 누르면 정렬 방향을 바꾸고 첫 페이지부터 조회한다', async () => {
+  send.mockResolvedValue({ ...EMPTY_LIST, rows: [ROW], total: 21, page: 1 });
+  render(<ReservationAdmin />);
+  const table = within(await screen.findByRole('table'));
+  fireEvent.click(screen.getByRole('button', { name: '다음' }));
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
+    expect.objectContaining({ page: 2 })));
+  for (const direction of ['asc', 'desc']) {
+    fireEvent.click(table.getByRole('button', { name: '매출' }));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith('POST', '/api/reservations/list',
+      expect.objectContaining({ page: 1, sort: { column: 'amount', direction } })));
+    expect(table.getByRole('columnheader', { name: '매출' }).getAttribute('aria-sort')).toBe(direction + 'ending');
+  }
+});

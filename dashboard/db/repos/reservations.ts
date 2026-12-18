@@ -139,7 +139,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
   const rows = await db.selectFrom('reservations')
     .select([
       'id', 'channel', 'status', 'name', 'name_ko', 'thread_customer_name', 'phone_digits', 'registered_at', 'registered_date',
-      'confirmed_at', 'visit_date', 'preferred1_date', 'amount', 'cancel_reason',
+      'confirmed_at', 'visit_date', 'preferred1_date', 'preferred1_at', 'amount', 'cancel_reason',
     ])
     .execute();
 
@@ -156,6 +156,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
     confirmedAt: row.confirmed_at?.toISOString() ?? null,
     visitDate: row.visit_date,
     preferred1Date: row.preferred1_date,
+    preferred1At: row.preferred1_at?.toISOString() ?? null,
     amount: row.amount,
     cancelReason: row.cancel_reason,
   }));

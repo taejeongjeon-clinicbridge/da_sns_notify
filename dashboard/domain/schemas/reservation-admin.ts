@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ADMIN_TABS } from '../reservation-admin';
+import { ADMIN_TABS, SORT_COLUMNS } from '../reservation-admin';
 import type { AdminListPage } from '../reservation-admin';
 import { dateSchema } from './date';
 import { channelSchema } from './inbound';
@@ -20,6 +20,7 @@ export const reservationAdminSummarySchema = z.strictObject(filterShape).refine(
 export const reservationAdminListSchema = z.strictObject({
   ...filterShape,
   tab: z.enum(ADMIN_TABS),
+  sort: z.strictObject({ column: z.enum(SORT_COLUMNS), direction: z.enum(['asc', 'desc']) }).optional(),
   q: z.string().trim().max(200).optional(),
   page: z.int().min(1).optional(),
   focusId: reservationIdSchema.shape.id.toLowerCase().optional(),

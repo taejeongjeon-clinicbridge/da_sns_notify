@@ -3,7 +3,7 @@ import styles from './reservation-list.module.css';
 import { Button } from '@/components/ui/button';
 import { bookingDateOf, isLate } from '@/domain/booking';
 import { kstDateOf } from '@/domain/kst';
-import type { AdminTab } from '@/domain/reservation-admin';
+import { SORT_COLUMNS, type AdminSort, type AdminTab } from '@/domain/reservation-admin';
 import type { Reservation } from '@/domain/schemas/reservation';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import type { DetailMode } from './reservation-detail';
@@ -90,21 +90,49 @@ export function ReservationListControls({ tab, tabCounts, search, onSearch, onTa
   );
 }
 
-export function ReservationList({ result, today, sortLabel, tab, selectedId, pending, onPage, onSelect }: {
+const HEADERS: Record<AdminSort['column'], string> = {
+  no: 'NO', nickname: '닉네임', name: '고객명', channel: '채널',
+  registered: '등록일시', booking: '예약일시 / 방문일시', status: '상태', amount: '매출',
+};
+
+export function ReservationList({ result, today, sortLabel, sort, onSort, tab, selectedId, pending, onPage, onSelect }: {
   result: ReservationAdminListResponse;
   today: string;
   sortLabel: string;
+  sort: AdminSort;
+  onSort: (column: AdminSort['column']) => void;
   tab: AdminTab;
   selectedId: string | null;
   pending: boolean;
   onPage: (page: number) => void;
   onSelect: (id: string, mode?: DetailMode) => void;
 }) {
+  const reverseNumbers = sort.column === 'no' && sort.direction === 'desc';
+  const defaultOrder = sort.column === 'no' && !reverseNumbers;
+  const offset = (result.page - 1) * result.pageSize;
+  const orderLabel = defaultOrder ? sortLabel : `${HEADERS[sort.column]} ${sort.direction === 'asc' ? '오름차순' : '내림차순'}`;
   return (
     <section aria-label="예약 목록" aria-busy={pending} className="min-w-0 overflow-hidden rounded-xl border bg-card">
       <div className={styles.container}>
         <table className={styles.table}>
-          <thead><tr><th className="text-center">NO</th><th>닉네임</th><th>고객명</th><th>채널</th><th>등록일시</th><th>예약일시 / 방문일시</th><th>상태</th><th className="text-right">매출</th><th className="text-center">처리</th></tr></thead>
+          <thead><tr>
+            {SORT_COLUMNS.map(column => {
+              const active = sort.column === column;
+              const ascending = active && sort.direction === 'asc';
+              return <th key={column} scope="col" aria-sort={active ? ascending ? 'ascending' : 'descending' : undefined}
+                className={column === 'amount' ? 'text-right' : column === 'no' ? 'text-center' : undefined}>
+                <button type="button" className={styles.sort} onClick={() => onSort(column)}
+                  title={HEADERS[column] + (ascending ? ' 내림차순 정렬' : ' 오름차순 정렬')}>
+                  {HEADERS[column]}
+                  <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true" fill="currentColor">
+                    {(!active || ascending) && <path d="M1 6 5 1 9 6Z" />}
+                    {(!active || !ascending) && <path d="M1 8 5 13 9 8Z" />}
+                  </svg>
+                </button>
+              </th>;
+            })}
+            <th scope="col" className="text-center">처리</th>
+          </tr></thead>
           <tbody>
             {!result.rows.length && <tr><td colSpan={9} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
             {result.rows.map((row, index) => {
@@ -116,7 +144,7 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
               const date = bookingLabel(row);
               return <tr key={row.id} className={styles.row} data-selected={selected}
                 onClick={() => onSelect(row.id)}>
-                <td className="text-center text-muted-foreground">{(result.page - 1) * result.pageSize + index + 1}</td>
+                <td className="text-center text-muted-foreground">{reverseNumbers ? result.total - offset - index : offset + index + 1}</td>
                 <td className="truncate" title={nickname}><bdi>{nickname || '—'}</bdi></td>
                 <td>
                   <button type="button" className={styles.name} aria-haspopup="dialog" aria-expanded={selected}
@@ -162,9 +190,11 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
           </tbody>
         </table>
       </div>
-      {tab === 'late' && <p className="px-3 py-2 text-xs text-muted-foreground">기간과 관계없이 오래 기다린 예약부터 표시합니다.</p>}
+      {tab === 'late' && <p className="px-3 py-2 text-xs text-muted-foreground">
+        {defaultOrder ? '기간과 관계없이 오래 기다린 예약부터 표시합니다.' : '기간과 관계없이 응대가 지연된 예약을 표시합니다.'}
+      </p>}
       <ListPagination label="예약 목록" page={result.page} pageSize={result.pageSize} rowCount={result.rows.length}
-        total={result.total} sortLabel={sortLabel} pending={pending} onPage={onPage} />
+        total={result.total} sortLabel={orderLabel} pending={pending} onPage={onPage} />
     </section>
   );
 }

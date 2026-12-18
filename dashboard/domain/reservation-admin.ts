@@ -1,4 +1,5 @@
 import { bookingDateOf, hasNoAmount, isLate } from './booking';
+import { kstDateOf, kstStartOf } from './kst';
 import type { Channel, ChannelFilter } from './inbound';
 import type { DateRange } from './period';
 import { STATUSES, type CancelReason, type Status } from './schemas/reservation';
@@ -16,12 +17,16 @@ export interface AdminRow {
   confirmedAt: string | null;
   visitDate: string | null;
   preferred1Date: string | null;
+  preferred1At?: string | null;
   amount: number | null;
   cancelReason: CancelReason | null;
 }
 
 export const ADMIN_TABS = ['all', ...STATUSES, 'no_amount', 'late'] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number];
+
+export const SORT_COLUMNS = ['no', 'nickname', 'name', 'channel', 'registered', 'booking', 'status', 'amount'] as const;
+export type AdminSort = { column: typeof SORT_COLUMNS[number]; direction: 'asc' | 'desc' };
 
 export interface AdminFilter extends DateRange {
   basis: 'booking' | 'registered';
@@ -30,6 +35,7 @@ export interface AdminFilter extends DateRange {
 
 export interface AdminListQuery extends AdminFilter {
   tab: AdminTab;
+  sort?: AdminSort;
   q?: string;
   page?: number;
   focusId?: string;
@@ -116,6 +122,35 @@ export function summarize(rows: AdminRow[], filter: AdminFilter, today: string):
   };
 }
 
+const korean = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+
+function sortValue(row: AdminRow, column: AdminSort['column']): string | number | null {
+  switch (column) {
+    case 'no': return null; // 기본 목록의 순번은 아래에서 정방향 또는 역방향으로 사용한다.
+    case 'nickname': return row.threadCustomerName?.trim() || null;
+    case 'name': return row.nameKo || row.name;
+    case 'channel': return row.channel === 'wec' ? '왓츠앱' : '인스타그램';
+    case 'registered': return Date.parse(row.registeredAt);
+    case 'booking': {
+      const date = bookingDateOf(row);
+      if (!date) return null;
+      const at = row.confirmedAt ?? (row.status === 'visited' && row.visitDate ? null : row.preferred1At);
+      return at && kstDateOf(new Date(at)) === date ? Date.parse(at) : kstStartOf(date).getTime();
+    }
+    case 'status':
+      if (row.status === 'reviewing') return row.confirmedAt && row.amount !== null ? 1 : 0;
+      return { confirmed: 2, visited: 3, cancelled: 4 }[row.status];
+    case 'amount': return row.amount;
+  }
+}
+
+function compareValues(a: string | number | null, b: string | number | null, direction: number) {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return direction * (typeof a === 'number' && typeof b === 'number' ? a - b : korean.compare(String(a), String(b)));
+}
+
 export function listPage(rows: AdminRow[], query: AdminListQuery, today: string, size = 20): AdminListPage {
   const q = (query.q ?? '').trim().toLowerCase();
   // 영문과 숫자가 섞인 닉네임은 숫자만 떼어 전화번호로 검색하지 않는다.
@@ -123,7 +158,9 @@ export function listPage(rows: AdminRow[], query: AdminListQuery, today: string,
   const tabCounts: AdminListPage['tabCounts'] = {
     all: 0, reviewing: 0, confirmed: 0, visited: 0, cancelled: 0, no_amount: 0, late: 0,
   };
-  const matches: { row: AdminRow; date: string; time: number }[] = [];
+  const { column, direction } = query.sort ?? { column: 'no', direction: 'asc' };
+  const sign = direction === 'asc' ? 1 : -1;
+  const matches: { row: AdminRow; date: string; time: number; value: string | number | null }[] = [];
 
   for (const row of rows) {
     if (query.channel !== 'all' && row.channel !== query.channel) continue;
@@ -151,12 +188,17 @@ export function listPage(rows: AdminRow[], query: AdminListQuery, today: string,
       case 'all': matchesTab = inBase; break;
       default: matchesTab = inBase && row.status === query.tab;
     }
-    if (matchesTab) matches.push({ row, date: date ?? '', time: Date.parse(row.registeredAt) });
+    if (matchesTab) matches.push({ row, date: date ?? '', time: Date.parse(row.registeredAt), value: sortValue(row, column) });
   }
 
-  matches.sort(query.tab === 'late'
-    ? (a, b) => a.time - b.time || a.row.id.localeCompare(b.row.id)
-    : (a, b) => b.date.localeCompare(a.date) || b.time - a.time || b.row.id.localeCompare(a.row.id));
+  matches.sort((a, b) => {
+    const order = compareValues(a.value, b.value, sign);
+    if (order) return order;
+    const original = query.tab === 'late'
+      ? a.time - b.time || a.row.id.localeCompare(b.row.id)
+      : b.date.localeCompare(a.date) || b.time - a.time || b.row.id.localeCompare(a.row.id);
+    return column === 'no' ? sign * original : original;
+  });
 
   const total = matches.length;
   const lastPage = Math.max(1, Math.ceil(total / size));

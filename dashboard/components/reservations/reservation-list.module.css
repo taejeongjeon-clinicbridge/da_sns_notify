@@ -32,6 +32,10 @@
 }
 .table th { background: #f7f9fc; color: #52617a; font-size: 12px; font-weight: 550; height: 42px; padding-inline: 16px; }
 .table th:nth-child(1) { width: 64px; }
+.sort { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; cursor: pointer; border-radius: 4px; }
+.sort svg { opacity: .45; }
+.sort:hover, .sort:focus-visible, .table th[aria-sort] .sort { color: #205ec9; }
+.sort:hover svg, .table th[aria-sort] svg { opacity: 1; }
 .table th:nth-child(2) { width: 16%; }
 .table th:nth-child(4) { width: max(130px, 10%); }
 .table th:nth-child(5) { width: max(175px, 14%); }

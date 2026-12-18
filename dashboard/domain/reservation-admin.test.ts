@@ -160,3 +160,33 @@ describe('listPage', () => {
     expect(listPage([], query, TODAY)).toMatchObject({ page: 1, ids: [], focus: null });
   });
 });
+
+describe('예약 목록 열 정렬', () => {
+  const query = { ...ALL_DATES, basis: 'booking', channel: 'all', tab: 'all' } as const;
+  const rows = [
+    row('a', { nameKo: '가영', threadCustomerName: 'user2', preferred1At: '2026-12-17T02:00:00Z', amount: 0 }),
+    row('b', { nameKo: '나영', threadCustomerName: 'user10', channel: 'instagram_direct', amount: 3000,
+      status: 'confirmed', registeredAt: '2026-12-16T02:00:00Z', confirmedAt: '2026-12-17T01:00:00Z' }),
+  ];
+
+  it.each([
+    ['no', 'b'], ['nickname', 'a'], ['name', 'a'], ['channel', 'a'],
+    ['registered', 'a'], ['booking', 'b'], ['status', 'a'], ['amount', 'a'],
+  ] as const)('%s 열에서 양방향으로 정렬한다', (column, first) => {
+    const ascending = listPage(rows, { ...query, sort: { column, direction: 'asc' } }, TODAY);
+    const descending = listPage(rows, { ...query, sort: { column, direction: 'desc' } }, TODAY);
+    expect(ascending.ids[0]).toBe(first);
+    expect(descending.ids).toEqual([...ascending.ids].reverse());
+  });
+
+  it('검색 결과를 먼저 정렬한 뒤 페이지를 나누고 빈 값은 양방향 모두 끝에 둔다', () => {
+    const data = [...rows, row('missing', { preferred1Date: null }), row('other', { name: 'Other', amount: 100 })];
+    for (const column of ['amount', 'nickname', 'booking'] as const) {
+      for (const direction of ['asc', 'desc'] as const) {
+        const filter = { ...query, q: 'Sara', sort: { column, direction } };
+        expect(listPage(data, { ...filter, page: 2 }, TODAY, 2)).toMatchObject({ total: 3, ids: ['missing'] });
+        expect(listPage(data, { ...filter, focusId: 'missing' }, TODAY, 2).page).toBe(2);
+      }
+    }
+  });
+});

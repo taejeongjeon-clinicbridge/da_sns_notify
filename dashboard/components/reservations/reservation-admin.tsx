@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { kstDateOf } from '@/domain/kst';
 import { periodEndLimit, resolvePeriod } from '@/domain/period';
 import type { DateRange, PeriodOptions } from '@/domain/period';
-import { ALL_DATES, type AdminTab, type ReservationAdminSummary } from '@/domain/reservation-admin';
+import { ALL_DATES, type AdminSort, type AdminTab, type ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import type { Role } from '@/lib/auth/identity';
 import { api, ApiError } from '@/lib/client/api';
@@ -105,6 +105,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
   const [selection, setSelection] = useState<FilterSelection>(DEFAULT_FILTER);
   const [maxBookingDate, setMaxBookingDate] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>('all');
+  const [sort, setSort] = useState<AdminSort>({ column: 'no', direction: 'asc' });
   const [search, setSearch] = useState('');
   const [q, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -154,7 +155,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
     let current = true;
     setList({ state: 'pending' });
     api.send<ReservationAdminListResponse>('POST', '/api/reservations/list', {
-      from, to, basis, channel, tab, q: q || undefined, page, focusId: focus?.id,
+      from, to, basis, channel, tab, q: q || undefined, page, focusId: focus?.id, sort,
     }).then(
       (data) => {
         if (!current) return;
@@ -184,7 +185,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
       (error: unknown) => { if (current) setList({ state: 'error', error }); },
     );
     return () => { current = false; };
-  }, [from, to, basis, channel, tab, q, page, focus, reloadList, searchPending, today]);
+  }, [from, to, basis, channel, tab, q, page, focus, reloadList, searchPending, today, sort]);
 
   function changeFilter(next: FilterSelection) {
     // 등록일 기준으로 바꿀 때 미래 주 선택을 이번 주로 되돌린다.
@@ -213,6 +214,14 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
     setFocus(null);
     setSelectedId(null);
     setPage(next);
+  }
+
+  function chooseSort(column: AdminSort['column']) {
+    choosePage(1);
+    setSort(current => ({
+      column,
+      direction: current.column === column && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
   }
 
   function selectRow(id: string, next: DetailMode = 'overview') {
@@ -274,7 +283,7 @@ function ReservationWorkspace({ initialFocusId, me }: { initialFocusId: string |
           {(list.state === 'pending' || searchPending) && <p role="status" className="text-sm text-muted-foreground">예약 목록을 불러오는 중입니다.</p>}
           {list.state === 'error' && !searchPending && <LoadError error={list.error} label="예약 목록" retry={() => setReloadList((count) => count + 1)} />}
           {lastList && (
-            <ReservationList result={lastList} today={today}
+            <ReservationList result={lastList} today={today} sort={sort} onSort={chooseSort}
               sortLabel={tab === 'late' ? '오래 기다린 순' : `${BASIS_LABELS[basis]}이 늦은 순`}
               tab={tab} selectedId={selectedId} pending={list.state !== 'done' || searchPending} onPage={choosePage} onSelect={selectRow} />
           )}
