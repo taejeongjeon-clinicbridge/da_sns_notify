@@ -81,8 +81,8 @@ export function ReservationListControls({ tab, tabCounts, search, onSearch, onTa
           </Button>
         ))}
       </div>
-      <input type="search" aria-label="이름 또는 전화번호 검색"
-        placeholder="이름 또는 전화번호 검색 (기간과 상관없이 찾음)" maxLength={200}
+      <input type="search" aria-label="닉네임, 이름 또는 전화번호 검색"
+        placeholder="닉네임, 이름 또는 전화번호 검색 (기간과 상관없이 찾음)" maxLength={200}
         className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm"
         value={search} onChange={(event) => onSearch(event.target.value)} />
       <Button size="sm" type="button" aria-haspopup="dialog" onClick={onCreate}>예약 등록 (폼 붙여넣기)</Button>

@@ -9,6 +9,7 @@ export interface AdminRow {
   status: Status;
   name: string;
   nameKo?: string;
+  threadCustomerName: string | null;
   phoneDigits: string;
   registeredAt: string;
   registeredDate: string;
@@ -117,7 +118,8 @@ export function summarize(rows: AdminRow[], filter: AdminFilter, today: string):
 
 export function listPage(rows: AdminRow[], query: AdminListQuery, today: string, size = 20): AdminListPage {
   const q = (query.q ?? '').trim().toLowerCase();
-  const digits = q.replace(/\D/g, '');
+  // 영문과 숫자가 섞인 닉네임은 숫자만 떼어 전화번호로 검색하지 않는다.
+  const digits = /^[+0-9().\s-]+$/.test(q) ? q.replace(/\D/g, '') : '';
   const tabCounts: AdminListPage['tabCounts'] = {
     all: 0, reviewing: 0, confirmed: 0, visited: 0, cancelled: 0, no_amount: 0, late: 0,
   };
@@ -125,7 +127,10 @@ export function listPage(rows: AdminRow[], query: AdminListQuery, today: string,
 
   for (const row of rows) {
     if (query.channel !== 'all' && row.channel !== query.channel) continue;
-    if (q && !row.name.toLowerCase().includes(q) && !row.nameKo?.toLowerCase().includes(q) && !(digits && row.phoneDigits.includes(digits))) continue;
+    if (q && !row.name.toLowerCase().includes(q)
+      && !row.nameKo?.toLowerCase().includes(q)
+      && !row.threadCustomerName?.toLowerCase().includes(q)
+      && !(digits && row.phoneDigits.includes(digits))) continue;
 
     const date = query.basis === 'booking' ? bookingDateOf(row) : row.registeredDate;
     const late = isLate(row, today);

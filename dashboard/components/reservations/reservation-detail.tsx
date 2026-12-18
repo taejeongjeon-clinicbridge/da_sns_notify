@@ -23,7 +23,7 @@ const ACTION_LABELS = {
 };
 const ORIGIN_LABELS = { web: '웹', inbox: '수신함', system: '자동' };
 const AUDIT_FIELDS: Record<string, string> = {
-  ...FIELD_LABELS, channel: '채널', status: '상태', registeredAt: '등록일시', confirmedAt: '확정 일시',
+  ...FIELD_LABELS, channel: '채널', threadCustomerName: '메신저 닉네임', status: '상태', registeredAt: '등록일시', confirmedAt: '확정 일시',
   visitDate: '방문일', cancelReason: '취소 사유', memo: '메모', amount: '금액', itemCount: '시술 줄 수',
 };
 
@@ -238,6 +238,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const [errors, setErrors] = useState<FieldErrors>({});
   const locked = useRef(false);
   const [fields, setFields] = useState(() => fieldsOf(reservation));
+  const [nickname, setNickname] = useState(reservation.threadCustomerName ?? '');
   const [registered, setRegistered] = useState(() => kstWall(reservation.registeredAt));
   const [channel, setChannel] = useState(reservation.channel);
   const [memo, setMemo] = useState(reservation.memo);
@@ -261,6 +262,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     setError('');
     setErrors({});
     setFields(fieldsOf(r));
+    setNickname(r.threadCustomerName ?? '');
     setMemo(r.memo);
     setChannel(r.channel);
     setRegistered(kstWall(r.registeredAt));
@@ -319,6 +321,9 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         case 'edit':
         case 'guest': {
           const patch = changedFields(fields, r);
+          if (mode === 'edit' && nickname.trim() !== (r.threadCustomerName ?? '')) {
+            patch.threadCustomerName = nickname.trim() || null;
+          }
           if (registered !== kstWall(r.registeredAt)) {
             try { patch.registeredAt = kstWallToInstant(registered).toISOString(); }
             catch { throw new ApiError('VALIDATION', 400, '등록 날짜와 시간을 확인하세요.'); }
@@ -391,6 +396,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           <details>
             <summary className="cursor-pointer text-xs text-muted-foreground">고객 정보</summary>
             <dl className="mt-2 grid grid-cols-[68px_1fr] gap-2 text-[13px]">
+              <dt>닉네임</dt><dd className="break-all"><bdi>{r.threadCustomerName || '미입력'}</bdi></dd>
               <dt>생년월일</dt><dd>{r.birthDate || '미입력'} · {GENDER_LABELS[r.gender]}</dd>
               <dt>전화번호</dt><dd>{r.phone || '미입력'}</dd>
               <dt>상담 / 통역</dt><dd>{ANSWER_LABELS[r.consultRequired]} / {ANSWER_LABELS[r.interpreterRequired]}</dd>
@@ -472,6 +478,10 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           </p>}
           {mode === 'edit' && <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="min-w-0 space-y-3">
+              <ReservationField label="메신저 닉네임 (선택)" error={errors.threadCustomerName}>
+                {input => <input {...input} className={INPUT_CLASS} maxLength={200}
+                  value={nickname} onChange={e => setNickname(e.target.value)} />}
+              </ReservationField>
               <ReservationField label="등록일시 (한국 시간)" error={errors.registeredAt}>
                 {input => <input {...input} type="datetime-local" className={INPUT_CLASS} required
                   value={registered} onChange={e => setRegistered(e.target.value)} />}

@@ -138,7 +138,7 @@ function reservationQuery(db: Db) {
 export async function adminRows(db: Db): Promise<AdminRow[]> {
   const rows = await db.selectFrom('reservations')
     .select([
-      'id', 'channel', 'status', 'name', 'name_ko', 'phone_digits', 'registered_at', 'registered_date',
+      'id', 'channel', 'status', 'name', 'name_ko', 'thread_customer_name', 'phone_digits', 'registered_at', 'registered_date',
       'confirmed_at', 'visit_date', 'preferred1_date', 'amount', 'cancel_reason',
     ])
     .execute();
@@ -149,6 +149,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
     status: row.status,
     name: row.name,
     nameKo: row.name_ko,
+    threadCustomerName: row.thread_customer_name,
     phoneDigits: row.phone_digits,
     registeredAt: row.registered_at.toISOString(),
     registeredDate: row.registered_date,

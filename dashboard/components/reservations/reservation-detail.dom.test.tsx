@@ -98,6 +98,18 @@ it('삭제된 행의 404는 안내하고 닫을 수 있다', async () => {
   expect(handlers.onClose).toHaveBeenCalledOnce();
 });
 
+it('기존 예약에서 메신저 닉네임만 수정한다', async () => {
+  await open(false, { ...base, threadCustomerName: 'previous' });
+  const saved = { ...base, threadCustomerName: 'updated' };
+  vi.mocked(api.send).mockResolvedValueOnce({ reservation: saved });
+  continueWith(saved);
+  click('수정');
+  edit('메신저 닉네임 (선택)', ' updated ');
+  submit('수정 저장');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { threadCustomerName: 'updated' });
+  expect(await screen.findByText('updated')).toBeTruthy();
+});
+
 it('2순위 희망일만 수정하고 정산 후 별도로 한국 시각을 확정한다', async () => {
   const handlers = await open(false, paid);
   const preferred: Reservation['preferred'] = [base.preferred[0], { ...base.preferred[1], date: '2026-12-22' }, base.preferred[2]];

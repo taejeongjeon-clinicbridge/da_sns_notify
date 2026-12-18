@@ -10,6 +10,7 @@ function row(id: string, fields: Partial<AdminRow> = {}): AdminRow {
     channel: 'wec',
     status: 'reviewing',
     name: 'Sara Kim',
+    threadCustomerName: null,
     phoneDigits: '82105550123',
     registeredAt: '2026-12-16T01:00:00Z',
     registeredDate: '2026-12-16',
@@ -104,6 +105,18 @@ describe('listPage', () => {
     });
     expect(search('33-33 22')).toMatchObject({ ids: ['late-b'], tabCounts: { all: 1, late: 1 } });
     expect(search('nosuchname')).toMatchObject({ ids: [], total: 0, page: 1 });
+  });
+
+  it('같은 닉네임을 쓰는 동반 예약을 기간과 무관하게 찾고 채널과 상태를 유지한다', () => {
+    const party = [
+      row('a', { threadCustomerName: 'MyGuest55', preferred1Date: null }),
+      row('b', { threadCustomerName: 'myguest55', status: 'confirmed' }),
+      row('c', { threadCustomerName: 'myguest55', channel: 'instagram_direct' }),
+      row('d'),
+    ];
+    const query = { ...FILTER, q: ' GUEST55 ' };
+    expect(listPage(party, { ...query, tab: 'all' }, TODAY).ids).toEqual(['b', 'a']);
+    expect(listPage(party, { ...query, tab: 'confirmed' }, TODAY).ids).toEqual(['b']);
   });
 
   it('검색 중에도 정렬은 선택한 기준을 따르고 예약일이 없는 행은 뒤로 간다', () => {

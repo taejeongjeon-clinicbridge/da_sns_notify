@@ -1,8 +1,9 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  addAudit, auditOf, findReservation, insertReservation, lockReservation, updateReservation,
+  addAudit, adminRows, auditOf, findReservation, insertReservation, lockReservation, updateReservation,
   type NewReservation,
 } from '@/db/repos/reservations';
+import { listPage } from '@/domain/reservation-admin';
 import { dateOfInstant } from '@/domain/reservation-status';
 import { patchReservationSchema, type Reservation } from '@/domain/schemas/reservation';
 import { ID_COOKIE } from '@/lib/auth/cookies';
@@ -62,6 +63,18 @@ function request(
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   }), { params: Promise.resolve({ id: reservationId }) });
 }
+
+it('웹에서 숫자 닉네임을 저장하면 목록 검색에 반영되고 지우면 검색에서 빠진다', async () => {
+  await seed({ phone: '' });
+  const query = { from: '2026-01-01', to: '2026-01-31', basis: 'booking', channel: 'all', tab: 'all', q: '5550199876' } as const;
+  for (const threadCustomerName of [query.q, null]) {
+    const response = await request(PATCH, 'PATCH', '', { threadCustomerName }, { cookie: true });
+    expect(response.status).toBe(200);
+    expect((await read())?.threadCustomerName).toBe(threadCustomerName);
+    const rows = await adminRows(getTestDb());
+    expect(listPage(rows, query, '2026-12-18').ids).toEqual(threadCustomerName ? [id] : []);
+  }
+});
 
 it('1. 확정을 다시 보내도 기록은 한 줄이고 재확정하면 노쇼 사유가 지워진다', async () => {
   await seed();
