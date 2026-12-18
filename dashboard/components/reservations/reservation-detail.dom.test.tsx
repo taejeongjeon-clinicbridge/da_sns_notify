@@ -244,3 +244,16 @@ it('편집 중 취소되면 저장을 거절했다는 안내와 저장된 합계
   expect(screen.getByText('300,000원', { selector: 'dd' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '정산' })).toBeNull();
 });
+
+it('등록일시를 한국 시간으로 수정하면 해당 시각만 전송한다', async () => {
+  await open();
+  const registeredAt = '2026-12-14T15:05:00.000Z';
+  const edited = { ...base, registeredAt, registeredDate: '2026-12-15' };
+  vi.mocked(api.send).mockResolvedValueOnce({ reservation: edited });
+  continueWith(edited);
+  click('수정');
+  edit('등록일시 (한국 시간)', '2026-12-15T00:05');
+  submit('수정 저장');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { registeredAt });
+  expect(await screen.findByText('예약 정보를 저장했습니다.')).toBeTruthy();
+});

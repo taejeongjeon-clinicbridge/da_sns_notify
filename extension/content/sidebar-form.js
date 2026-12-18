@@ -222,6 +222,9 @@
         flag: form.channel ? '' : 'All messages 탭에서는 주소로 채널을 알 수 없습니다. 골라 주세요.'
       });
     }
+    if (!existing) {
+      input('threadCustomerName', '메신저 닉네임 (선택)', { full: true, model: form }).maxLength = 200;
+    }
     input('name', '여권 영문 이름');
     input('nationality', '국적');
     input('birthDate', '생년월일', { type: 'date' });

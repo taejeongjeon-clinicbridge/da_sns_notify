@@ -337,10 +337,15 @@
     return prefix ? prefix + '\n' + text : text;
   }
 
+  function newInboxForm(source, text) {
+    const { assetId, threadId, channel } = context;
+    const form = root.newForm({ id: crypto.randomUUID(), source, text, channel });
+    form.threadCustomerName = sel.threadCustomerName?.(assetId, threadId, channel) ?? '';
+    return form;
+  }
+
   function readBubble(thread, text) {
-    thread.form = root.newForm({
-      id: crypto.randomUUID(), source: 'inbox_bubble', text, channel: context.channel
-    });
+    thread.form = newInboxForm('inbox_bubble', text);
     thread.view = 'form';
     startRead(thread, thread.form, text, 'bubble');
   }
@@ -405,9 +410,7 @@
             render(true);
             return;
           }
-          thread.form = root.newForm({
-            id: crypto.randomUUID(), source: 'inbox_paste', text: paste.text, channel: context.channel
-          });
+          thread.form = newInboxForm('inbox_paste', paste.text);
           thread.paste = null;
           thread.view = 'form';
           startRead(thread, thread.form, paste.text, 'paste');

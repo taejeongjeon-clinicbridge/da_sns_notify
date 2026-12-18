@@ -43,6 +43,26 @@ function bookingLabel(row: Reservation) {
   return `${date}${preferred.at ? ` ${TIME.format(new Date(preferred.at))}` : ''}`;
 }
 
+function ChannelLabel({ channel }: { channel: Reservation['channel'] }) {
+  const whatsapp = channel === 'wec';
+  return (
+    <span className="inline-flex items-center gap-1.5 align-middle">
+      <svg width="18" height="18" viewBox="0 0 24 24" className={whatsapp ? undefined : styles.instagram} aria-hidden="true">
+        {whatsapp ? <>
+          <rect width="24" height="24" rx="6" fill="#20bf60" />
+          <path d="M4 20l1.2-4A8.2 8.2 0 1 1 8 19Z" fill="none" stroke="white" strokeWidth="1.65" />
+          <path fill="white" d="M8 7.6q.6-.5 1.5-.3l1.3 3-1 1.3q1.3 2.2 3.5 3l1.2-1.5 3 1.4q.2 2.4-2.8 2.6C11 16.8 7 12.7 7 9.8q0-1.3 1-2.2Z" />
+        </> : <>
+          <rect x="4.5" y="4.5" width="15" height="15" rx="4.5" fill="none" stroke="white" strokeWidth="2" />
+          <circle cx="12" cy="12" r="3.6" fill="none" stroke="white" strokeWidth="2" />
+          <circle cx="16.6" cy="7.5" r="1.1" fill="white" />
+        </>}
+      </svg>
+      {whatsapp ? '왓츠앱' : '인스타그램'}
+    </span>
+  );
+}
+
 export function ReservationListControls({ tab, tabCounts, search, onSearch, onTab, onCreate }: {
   tab: AdminTab;
   tabCounts?: ReservationAdminListResponse['tabCounts'];
@@ -84,10 +104,11 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
     <section aria-label="예약 목록" aria-busy={pending} className="min-w-0 overflow-hidden rounded-xl border bg-card">
       <div className={styles.container}>
         <table className={styles.table}>
-          <thead><tr><th>고객</th><th>채널</th><th>등록일</th><th>예약 일시</th><th>상태</th><th className="text-right">매출</th><th className="text-center">처리</th></tr></thead>
+          <thead><tr><th className="text-center">NO</th><th>닉네임</th><th>고객명</th><th>채널</th><th>등록일시</th><th>예약일시 / 방문일시</th><th>상태</th><th className="text-right">매출</th><th className="text-center">처리</th></tr></thead>
           <tbody>
-            {!result.rows.length && <tr><td colSpan={7} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
-            {result.rows.map(row => {
+            {!result.rows.length && <tr><td colSpan={9} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
+            {result.rows.map((row, index) => {
+              const nickname = row.threadCustomerName?.trim();
               const selected = selectedId === row.id;
               const next = nextStep(row);
               const locked = row.status === 'reviewing' && row.amount === null;
@@ -95,6 +116,8 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
               const date = bookingLabel(row);
               return <tr key={row.id} className={styles.row} data-selected={selected}
                 onClick={() => onSelect(row.id)}>
+                <td className="text-center text-muted-foreground">{(result.page - 1) * result.pageSize + index + 1}</td>
+                <td className="truncate" title={nickname}><bdi>{nickname || '—'}</bdi></td>
                 <td>
                   <button type="button" className={styles.name} aria-haspopup="dialog" aria-expanded={selected}
                     title={[row.name, row.nameKo, row.nationality, row.registeredDate].filter(Boolean).join(' · ')}>
@@ -103,8 +126,11 @@ export function ReservationList({ result, today, sortLabel, tab, selectedId, pen
                     {row.nameKo && row.name !== row.name && <small>{row.name}</small>}
                   </button>
                 </td>
-                <td>{row.channel === 'wec' ? '왓츠앱' : '인스타'}</td>
-                <td className="text-muted-foreground"><time dateTime={row.registeredDate}>{row.registeredDate}</time></td>
+                <td><ChannelLabel channel={row.channel} /></td>
+                <td className="text-muted-foreground"><button type="button" className="hover:text-primary hover:underline" title="등록일시 수정"
+                  aria-haspopup="dialog" onClick={event => { event.stopPropagation(); onSelect(row.id, 'edit'); }}>
+                  <time dateTime={row.registeredAt}>{row.registeredDate} {TIME.format(new Date(row.registeredAt))}</time>
+                </button></td>
                 <td title={row.confirmedAt ? date : '희망 일시 '+date}>
                   <span className={styles.fullDate}>{date}</span><span className={styles.shortDate}>{date.replace(/^\d{4}-/, '')}</span>
                 </td>

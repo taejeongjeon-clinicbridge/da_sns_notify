@@ -304,6 +304,21 @@
   }
 
   // 목록 항목의 요약 줄. 호출한 쪽은 로그에 남기지 않는다.
+  // 대화 링크의 번호가 현재 대화와 일치할 때만 이름을 가져온다.
+  function threadCustomerName(assetId, threadId, channel) {
+    if (!assetId || !threadId) return '';
+    for (const item of listItems()) {
+      if (channel !== 'all' && itemChannel(item) !== channel) continue;
+      const link = item.closest('a[href*="selected_item_id="]') || item.querySelector('a[href*="selected_item_id="]');
+      if (!link || threadIdFrom(link.href) !== threadId) continue;
+      const account = assetIdFrom(link.href);
+      if (account && account !== assetId) continue;
+      const name = root.parseItemLines(itemLines(item))?.name;
+      if (name && name.length <= 200) return name;
+    }
+    return '';
+  }
+
   function itemLines(itemEl) {
     if (!itemEl) return [];
     const t = itemEl.innerText || itemEl.textContent || '';
@@ -355,7 +370,7 @@
     assetIdFrom, threadIdFrom, channelFromPath, parseBadgeText, labelMatches,
     channelTabs, badgeOf, listContainer, listItems, listScrollTop, filterState, joinFilterState, isListOrThreadMenu, messageRegion,
     bubbleFrom, bubbleHasText, bubbleTextEl, composer, submitButton, isSubmitButton, searchValue, dialogOpen,
-    channelOfIconAlt, channelOfHref, channelTabArea, channelBadges, itemLines, itemChannel, isBlockedPath, blockedScreen,
+    channelOfIconAlt, channelOfHref, channelTabArea, channelBadges, itemLines, itemChannel, threadCustomerName, isBlockedPath, blockedScreen,
     isCaptchaFrame, blockedByElements, isListHeaderControl
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

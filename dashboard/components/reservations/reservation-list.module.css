@@ -24,19 +24,22 @@
 .table {
   table-layout: fixed;
   width: 100%;
-  min-width: 755px;
+  min-width: 1014px;
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .table th { background: #f7f9fc; color: #52617a; font-size: 12px; font-weight: 550; height: 42px; padding-inline: 16px; }
-.table th:nth-child(2) { width: 9%; }
-.table th:nth-child(3) { width: 13%; }
-.table th:nth-child(4) { width: 20%; }
-.table th:nth-child(5) { width: 12%; }
-.table th:nth-child(6) { width: 14%; }
-.table th:nth-child(7) { width: 144px; }
+.table th:nth-child(1) { width: 64px; }
+.table th:nth-child(2) { width: 16%; }
+.table th:nth-child(4) { width: max(130px, 10%); }
+.table th:nth-child(5) { width: max(175px, 14%); }
+.table th:nth-child(6) { width: max(175px, 15%); }
+.table th:nth-child(7) { width: max(104px, 10%); }
+.table th:nth-child(8) { width: max(130px, 12%); }
+.table th:nth-child(9) { width: 144px; }
+.instagram { border-radius: 26%; background: linear-gradient(35deg, #ffcf55, #f83658 42%, #b528ae 70%, #515bd4); }
 .row { cursor: pointer; border-top: 1px solid #e9edf3; }
 .row:hover { background: #f9fbff; }
 .row[data-selected=true] { background: #eff6ff; }
@@ -55,20 +58,18 @@
 .settle { font-size: 13px; padding: 5px 12px; color: #1654c6; background: #edf4ff; font-weight: 600; border-radius: 6px; }
 .settle:hover { background: #dceaff; }
 .shortDate { display: none; }
-@container (max-width: 1060px) {
-  .table th,.row td { padding-inline: 9px; }
-  .table th:nth-child(7) { width: 124px; }
-  .name small { display: none; }
-  .row td { height: 54px; }
-}
-@container (max-width: 940px) {
+@container (max-width: 1260px) {
   .table th,.row td { padding-inline: 7px; }
   .table,.status { font-size: 13px; }
-  .table th:nth-child(2) { width: 70px; }
-  .table th:nth-child(3) { width: 96px; }
-  .table th:nth-child(4) { width: 135px; }
-  .table th:nth-child(5) { width: 87px; }
-  .table th:nth-child(6) { width: 106px; }
-  .table th:nth-child(7) { width: 118px; }
+  .table th:nth-child(1) { width: 48px; }
+  .table th:nth-child(2) { width: 14%; }
+  .table th:nth-child(4) { width: 104px; }
+  .table th:nth-child(5) { width: 142px; }
+  .table th:nth-child(6) { width: 142px; }
+  .table th:nth-child(7) { width: 87px; }
+  .table th:nth-child(8) { width: 106px; }
+  .table th:nth-child(9) { width: 118px; }
   .name { gap: 4px; }
+  .name small { display: none; }
+  .row td { height: 54px; }
 }

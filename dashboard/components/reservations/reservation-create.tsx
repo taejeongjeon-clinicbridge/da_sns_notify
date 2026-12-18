@@ -31,6 +31,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
   const [parsed, setParsed] = useState<ParseResponse>();
   const [fields, setFields] = useState<ReservationFields>();
   const [channel, setChannel] = useState<Channel | ''>('');
+  const [nickname, setNickname] = useState('');
   const [memo, setMemo] = useState('');
   const [busy, setBusy] = useState<'reading' | 'saving'>();
   const [message, setMessage] = useState('');
@@ -107,7 +108,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
       }
       id.current ??= crypto.randomUUID();
       const draft = createReservationSchema.safeParse({
-        ...fields, id: id.current, channel, source: 'web', rawText: raw, items: [], confirmedAt: null, memo,
+        ...fields, id: id.current, channel, threadCustomerName: nickname.trim() || undefined, source: 'web', rawText: raw, items: [], confirmedAt: null, memo,
       });
       if (!draft.success) {
         setErrors(Object.fromEntries(draft.error.issues.map((issue) => [issue.path.join('.'), issue.message])));
@@ -158,7 +159,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
             )}
             <div className="grid items-start gap-5 lg:grid-cols-[1.2fr_1fr]">
             <ReservationFieldsEditor value={fields} onChange={setFields} today={today} flags={flags} errors={errors}
-              channelField={
+              channelField={<>
                 <ReservationField label="채널" error={errors.channel}>
                   {(input) => (
                     <select {...input} className={INPUT_CLASS} value={channel}
@@ -169,7 +170,11 @@ export function ReservationCreate({ today, onClose, onCreated }: {
                     </select>
                   )}
                 </ReservationField>
-              } />
+                <ReservationField label="메신저 닉네임 (선택)" error={errors.threadCustomerName}>
+                  {(input) => <input {...input} className={INPUT_CLASS} value={nickname} maxLength={200}
+                    onChange={(event) => setNickname(event.target.value)} />}
+                </ReservationField>
+              </>} />
             <ClinicMessage fields={fields} />
             </div>
             <ReservationField label="메모" error={errors.memo}>

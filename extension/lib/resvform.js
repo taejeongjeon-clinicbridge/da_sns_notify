@@ -135,7 +135,7 @@
     const fields = patchFields(form, errors);
     const assetId = textValue(context?.assetId, 100, 'assetId', errors);
     const threadId = textValue(context?.threadId, 200, 'threadId', errors);
-    const threadCustomerName = textValue(context?.threadCustomerName, 200, 'threadCustomerName', errors);
+    const threadCustomerName = textValue(form.threadCustomerName ?? context?.threadCustomerName, 200, 'threadCustomerName', errors);
     if (!assetId || !threadId) errors.threadId = '수신함에서 등록하려면 계정과 대화 번호가 필요합니다.';
     if (typeof form.id !== 'string' || !UUID.test(form.id)) errors.id = '예약 번호를 읽을 수 없습니다.';
     if (!SOURCES.includes(form.source)) errors.source = '예약을 등록한 위치를 확인하세요.';

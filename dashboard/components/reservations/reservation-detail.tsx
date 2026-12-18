@@ -23,7 +23,7 @@ const ACTION_LABELS = {
 };
 const ORIGIN_LABELS = { web: '웹', inbox: '수신함', system: '자동' };
 const AUDIT_FIELDS: Record<string, string> = {
-  ...FIELD_LABELS, channel: '채널', status: '상태', confirmedAt: '확정 일시',
+  ...FIELD_LABELS, channel: '채널', status: '상태', registeredAt: '등록일시', confirmedAt: '확정 일시',
   visitDate: '방문일', cancelReason: '취소 사유', memo: '메모', amount: '금액', itemCount: '시술 줄 수',
 };
 
@@ -50,7 +50,7 @@ function auditValue(key: string, value: unknown): string {
     gender: GENDER_LABELS, consultRequired: ANSWER_LABELS, interpreterRequired: ANSWER_LABELS,
   };
   if (typeof value === 'string') {
-    return key === 'confirmedAt' ? kstWall(value).replace('T', ' ') : labels[key]?.[value] ?? value;
+    return key === 'confirmedAt' || key === 'registeredAt' ? kstWall(value).replace('T', ' ') : labels[key]?.[value] ?? value;
   }
   return JSON.stringify(value) ?? '–';
 }
@@ -238,6 +238,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
   const [errors, setErrors] = useState<FieldErrors>({});
   const locked = useRef(false);
   const [fields, setFields] = useState(() => fieldsOf(reservation));
+  const [registered, setRegistered] = useState(() => kstWall(reservation.registeredAt));
   const [channel, setChannel] = useState(reservation.channel);
   const [memo, setMemo] = useState(reservation.memo);
   const [items, setItems] = useState(reservation.items);
@@ -260,6 +261,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     setFields(fieldsOf(r));
     setMemo(r.memo);
     setChannel(r.channel);
+    setRegistered(kstWall(r.registeredAt));
     setItems(r.items);
     setReason('');
     setVisit(r.visitDate && r.visitDate <= today ? r.visitDate : today);
@@ -315,6 +317,10 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         case 'edit':
         case 'guest': {
           const patch = changedFields(fields, r);
+          if (registered !== kstWall(r.registeredAt)) {
+            try { patch.registeredAt = kstWallToInstant(registered).toISOString(); }
+            catch { throw new ApiError('VALIDATION', 400, '등록 날짜와 시간을 확인하세요.'); }
+          }
           if (channel !== r.channel) patch.channel = channel;
           if (memo !== r.memo) patch.memo = memo;
           if (r.status === 'visited' && visit !== r.visitDate) patch.visitDate = visit || null;
@@ -388,7 +394,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
               <dt>상담 / 통역</dt><dd>{ANSWER_LABELS[r.consultRequired]} / {ANSWER_LABELS[r.interpreterRequired]}</dd>
               <dt>시술 이력</dt><dd>{r.treatmentHistory || '미입력'}</dd>
               <dt>유입 경로</dt><dd>{REFERRAL_LABELS[r.referral.category]}</dd>
-              <dt>등록일</dt><dd>{r.registeredDate}</dd>
+              <dt>등록일시</dt><dd>{kstWall(r.registeredAt).replace('T', ' ')}</dd>
             </dl>
           </details>
         </section>
@@ -464,6 +470,10 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           </p>}
           {mode === 'edit' && <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="min-w-0 space-y-3">
+              <ReservationField label="등록일시 (한국 시간)" error={errors.registeredAt}>
+                {input => <input {...input} type="datetime-local" className={INPUT_CLASS} required
+                  value={registered} onChange={e => setRegistered(e.target.value)} />}
+              </ReservationField>
               <ReservationFieldsEditor value={fields} onChange={setFields} today={today} errors={errors}
                 channelField={<ReservationField label="채널" error={errors.channel}>
                   {input => <select {...input} className={INPUT_CLASS} value={channel} onChange={e => setChannel(e.target.value as Reservation['channel'])}>

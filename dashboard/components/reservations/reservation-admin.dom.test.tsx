@@ -100,7 +100,7 @@ it('예약 관리 첫 화면에 기간 필터와 매출, 예약 현황이 표 �
   expect(controls.getByRole('button', { name: '금액 미입력 0' })).toBeTruthy();
   expect(controls.getByRole('button', { name: '응대 지연 0' })).toBeTruthy();
   expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent))
-    .toEqual(['고객', '채널', '등록일', '예약 일시', '상태', '매출', '처리']);
+    .toEqual(['NO', '닉네임', '고객명', '채널', '등록일시', '예약일시 / 방문일시', '상태', '매출', '처리']);
 });
 
 it('이번 달 예약일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {

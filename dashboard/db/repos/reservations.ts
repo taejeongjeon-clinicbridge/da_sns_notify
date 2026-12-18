@@ -1,4 +1,5 @@
 import type { Insertable, Selectable, Updateable } from 'kysely';
+import { kstDateOf } from '../../domain/kst';
 import { bookingDateOf } from '../../domain/booking';
 import type { AdminRow } from '../../domain/reservation-admin';
 import type { AuditEntry, AuditLine, StatusState } from '../../domain/reservation-status';
@@ -232,8 +233,15 @@ export async function findByThread(db: Db, assetId: string, threadId: string): P
 }
 
 export async function updateReservation(trx: Db, id: string, patch: Partial<Reservation>, by: ChangedBy): Promise<void> {
+  const registeredAt = patch.registeredAt === undefined ? undefined : new Date(patch.registeredAt);
   await trx.updateTable('reservations')
-    .set({ ...toColumns(patch), updated_at: by.at, updated_by: by.userId })
+    .set({
+      ...toColumns(patch),
+      registered_at: registeredAt,
+      registered_date: registeredAt && kstDateOf(registeredAt),
+      updated_at: by.at,
+      updated_by: by.userId,
+    })
     .where('id', '=', id)
     .execute();
 }

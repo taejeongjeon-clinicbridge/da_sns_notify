@@ -107,6 +107,7 @@ export type CreateReservation = z.infer<typeof createReservationSchema>;
 export const patchReservationSchema = z.strictObject({
   ...fieldShape,
   channel: channelSchema,
+  registeredAt: instantSchema,
   confirmedAt: instantSchema.nullable(),
   visitDate: dateSchema.nullable(),
   cancelReason: z.enum(CANCEL_REASONS).nullable(),

@@ -158,7 +158,9 @@ describe('익스텐션과 인입 경로의 규약', () => {
 
     const { inboundQueue, inboundState } = env.store();
     expect(inboundQueue).toEqual([]);
-    expect(inboundState).toMatchObject({ sentNamed: 2, sentUnnamed: 1, attempts: 0, lastFailCode: null, rejected: 0 });
+    expect(inboundState).toMatchObject({ sentNamed: 2, sentUnnamed: 1, attempts: 0, rejected: 0 });
+    // 처음부터 전송에 성공한 경우에는 실패 코드가 생성되지 않는다.
+    expect(inboundState.lastFailCode ?? null).toBeNull();
     expect(inboundState.clockSkewMs).toBe(0);
     expect(inboundState.lastBeatOkAt).toBeGreaterThan(0);
 

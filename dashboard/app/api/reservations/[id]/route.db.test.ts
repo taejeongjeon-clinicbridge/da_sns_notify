@@ -331,3 +331,12 @@ it('17. 관리자 삭제는 빈 응답과 삭제 기록만 남기고 먼저 시�
     await db.destroy();
   }
 });
+
+it('등록일시를 수정하면 한국 날짜와 변경 이력을 함께 저장한다', async () => {
+  await seed();
+  const registeredAt = '2026-12-14T15:05:00.000Z';
+  const response = await request(PATCH, 'PATCH', '', { registeredAt }, { cookie: true });
+  expect(response.status).toBe(200);
+  expect(await read()).toMatchObject({ registeredAt, registeredDate: '2026-12-15' });
+  expect(await audit()).toMatchObject([{ action: 'fields_changed', changes: { registeredAt: { new: registeredAt } } }]);
+});

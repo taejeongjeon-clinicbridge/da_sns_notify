@@ -90,8 +90,8 @@ export interface ReservationsTable {
   auto_visited: Generated<boolean>;
   ever_confirmed: Generated<boolean>;
   ever_visited: Generated<boolean>;
-  registered_at: ColumnType<Date, Date, never>;
-  registered_date: ColumnType<string, string, never>;
+  registered_at: Date;
+  registered_date: string;
   created_by: ColumnType<string, string, never>;
   updated_at: Generated<Date>;
   updated_by: string | null;
