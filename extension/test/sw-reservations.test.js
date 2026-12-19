@@ -46,7 +46,7 @@ async function setup(initial, options) {
 test('reservation messages are content-only and all reservation requests run outside the serial queue', async () => {
   const { env, send } = await setup({});
   const apiTypes = [
-    'RESV_LIST', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT',
+    'RESV_LIST', 'RESV_SEARCH_WEB', 'RESV_LINK_WEB', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT',
     'RESV_SET_FIELDS', 'RESV_SET_ITEMS'
   ];
   const unqueuedTypes = vm.runInContext('UNQUEUED_TYPES', env.ctx);
@@ -237,4 +237,73 @@ test('settings read old shapes as closed, save only the boolean, and recover aft
   assert.deepEqual(await send({ type: 'SET_UI_PREFS', sidebarOpen: false }), { ok: false, code: 'INTERNAL' });
   assert.deepEqual(await send(LIST_MSG), { ok: true, reservations: [] });
   assert.deepEqual(await send({ type: 'GET_UI_PREFS' }), { ok: true, sidebarOpen: true });
+});
+
+test('web reservations require explicit linking, follow dashboard changes and stay scoped to user and conversation', async () => {
+  let web = { ...RESERVATION, source: 'web', assetId: null, threadId: null, phone: '+81 12345678' };
+  let userId = 'one';
+  const { env, send } = await setup({auth: signedIn()}, {routes: {
+    [LIST]: () => ({status:200, json:{ reservations:[] }}),
+    [SERVER_BASE_URL + SERVER_PATHS.me]: () => ({ status:200, json:{ user:{ id:userId } }}),
+    [API + '/list']: () => ({status:200, json:{ rows:[web, RESERVATION], total:2 }}),
+    [API + '/' + ID]: () => ({status:200, json:{ reservation:web, audit:[] }})
+  }});
+  const search = {type:'RESV_SEARCH_WEB', q:'예약', channel:'wec'};
+  assert.deepEqual(await send({...search, q:'  '}), REJECTED);
+  const candidates = await send(search);
+  assert.equal(candidates.rows.length, 1);
+  assert.equal(candidates.rows[0].phoneEnd, '5678');
+  assert.equal(candidates.rows[0].phone, undefined);
+  assert.deepEqual((await send(LIST_MSG)).reservations, []);
+  const bind = {...LIST_MSG, type:'RESV_LINK_WEB', channel:'wec', id:ID, remove:false};
+  assert.deepEqual(await send({...bind, channel:'instagram_direct'}), REJECTED);
+  assert.deepEqual(await send(bind), {ok:true});
+  assert.deepEqual(await send(bind), {ok:true});
+  assert.deepEqual((await send(LIST_MSG)).reservations, [web]);
+  assert.deepEqual((await send({...LIST_MSG, threadId:'else'})).reservations, []);
+  assert.equal((await send({...bind, threadId:'else'})).code, 'ALREADY_LINKED');
+  userId = 'two';
+  assert.deepEqual((await send(LIST_MSG)).reservations, []);
+  userId = 'one';
+  web = {...web, status:'visited'};
+  assert.deepEqual((await send(LIST_MSG)).reservations, [web]);
+  assert.deepEqual(await send({...bind, remove:true}), {ok:true});
+  assert.deepEqual((await send(LIST_MSG)).reservations, []);
+  assert.equal(env.calls.some(c => c.method === 'DELETE' || c.method === 'PATCH'), false);
+});
+
+test('automatic matches require the full same-channel nickname and respect manual exclusions', async () => {
+  const web = { ...RESERVATION, source: 'web', assetId: null, threadId: null, threadCustomerName: ' @Momo.Ko ' };
+  const second = { ...web, status: 'visited', id: '1' + ID.slice(1) };
+  let rows = [web, second,
+    {...web, id: '2'+ID.slice(1), threadCustomerName: 'momo.ko2'},
+    {...web, id: '3'+ID.slice(1), threadCustomerName: null, name:'momo.ko'},
+    {...web, id: '4'+ID.slice(1), channel:'instagram_direct'}];
+  const {env, send} = await setup({auth:signedIn()}, {routes:{
+    [LIST]: () => ({status:200, json:{reservations:[]}}),
+    [SERVER_BASE_URL+SERVER_PATHS.me]: () => ({status:200,json:{user:{id:'one'}}}),
+    [API+'/list']: () => ({status:200,json:{rows,total:rows.length}}),
+    [API+'/'+ID]: () => ({status:200,json:{reservation:web}}),
+    [API+'/'+second.id]: () => ({status:200,json:{reservation:second}})
+  }});
+  const query = {...LIST_MSG,channel:'wec',nickname:'MoMo.Ko'};
+  assert.equal((await send({...query,nickname:''})).reservations.length,0);
+  const matched = await send(query);
+  assert.equal(env.calls.at(-1).body.q, 'momo.ko');
+  assert.deepEqual(matched.reservations.map(r=>r.id),[ID,second.id]);
+  assert.ok(matched.reservations.every(r=>r.nicknameMatched));
+  assert.deepEqual((await send(LIST_MSG)).reservations.map(r=>r.id),[ID,second.id]);
+  assert.equal((await send({...query, threadId:'another'})).reservations.length,0);
+  const unlink = {...LIST_MSG,type:'RESV_LINK_WEB',channel:'wec',remove:true};
+  await send({...unlink,id:ID});
+  assert.deepEqual((await send(query)).reservations.map(r=>r.id),[second.id]);
+  await send({...unlink,id:second.id});
+  assert.equal((await send(query)).reservations.length,0);
+  await send({...unlink,id:ID,remove:false});
+  assert.deepEqual((await send(query)).reservations,[web]);
+  rows = [web, {...second, name:'another person'}];
+  const conflict = await send(query);
+  assert.ok(conflict.matchWarning);
+  assert.deepEqual(conflict.reservations,[web]);
+  assert.equal((await send({...query,threadId:'another'})).reservations.length,0);
 });

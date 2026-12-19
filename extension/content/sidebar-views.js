@@ -6,39 +6,57 @@
     cancelled: '취소'
   };
   const reasons = { customer_request: '고객 요청', schedule_unavailable: '일정 조율 불가', other: '기타', no_show: '노쇼' };
-  const statusLabel = r => r.status === 'reviewing' && r.confirmedAt && r.amount != null ? '일정 확정' : statuses[r.status];
+  const statusLabel = r => r.status === 'reviewing' && r.amount != null ? '정산 완료' : statuses[r.status];
   const wall = instant => root.msToKstWall(Date.parse(instant)).replace('T', ' ');
   const channels = { instagram_direct: '인스타그램', wec: '왓츠앱' };
-  const css = [
-    '.mbx-resv-caption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;color:#65676b;font-size:12px}',
-    '.mbx-resv-caption b{color:#1c1e21}',
-    '.mbx-resv-card{border:1px solid #e4e6eb;border-radius:10px;margin-bottom:8px}',
-    '.mbx-resv-body .mbx-resv-card-open{display:flex;flex-direction:column;gap:3px;width:100%;margin:0;',
-    'border:0;border-radius:10px 10px 0 0;text-align:left;padding:10px 12px 8px;font-weight:400}',
-    '.mbx-resv-card-open:hover{background:#fafbfc}',
-    '.mbx-resv-card-name{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;overflow-wrap:anywhere}',
-    '.mbx-resv-card-more{white-space:nowrap}',
-    '.mbx-resv-card-more,.mbx-resv-card-meta{font-size:12px;color:#65676b}',
-    '.mbx-resv-card-when{font-size:13px;font-variant-numeric:tabular-nums}',
-    '.mbx-resv-statuses{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 10px}',
-    '.mbx-resv-statuses button{flex:1 1 auto;height:30px;margin:0;padding:0 5px;white-space:nowrap;display:inline-flex;',
-    'align-items:center;justify-content:center;gap:5px;border-radius:8px;color:#65676b}',
-    '.mbx-resv-statuses button:disabled,.mbx-resv-body button:disabled{opacity:.5;cursor:default}',
-    '.mbx-resv-panel .mbx-resv-statuses button.mbx-resv-primary{background:#1877f2;color:white}',
-    '.mbx-resv-card-meta,.mbx-resv-form-banner,.mbx-resv-form-hint{overflow-wrap:anywhere}',
-    '.mbx-resv-body summary{cursor:pointer;font-weight:600}',
-    '.mbx-resv-statuses button:hover{background:#f0f2f5}',
-    '.mbx-resv-statuses [aria-pressed="true"]{border-color:transparent;color:#1c1e21;background:#f0f2f5}',
-    '.mbx-resv-statuses [aria-pressed="true"]::before{content:"";background:#8a8d91;width:7px;height:7px;border-radius:50%}',
-    '.mbx-resv-statuses .reviewing[aria-pressed="true"]{background:#fff3da}',
-    '.mbx-resv-statuses .reviewing[aria-pressed="true"]::before{background:#e08a00}',
-    '.mbx-resv-statuses .confirmed[aria-pressed="true"]{background:#e7f3ff}',
-    '.mbx-resv-statuses .confirmed[aria-pressed="true"]::before{background:#1877f2}',
-    '.mbx-resv-statuses .visited[aria-pressed="true"]{background:#e7f6ec}',
-    '.mbx-resv-statuses .visited[aria-pressed="true"]::before{background:#23834a}',
-    '.mbx-resv-card button:disabled{cursor:default}',
-    '.mbx-resv-card[aria-busy="true"] button:disabled{opacity:.65}',
-    '.mbx-resv-card-note{border-top:1px solid #e4e6eb;padding:9px 12px 10px;font-size:12px;color:#65676b}',
+  const cardCss = `
+    .mbx-resv-panel{color:#20232c;letter-spacing:-.014em;font-variant-numeric:tabular-nums}
+    .mbx-resv-head .mbx-resv-heading{min-width:0;margin-right:auto;flex:1}
+    .mbx-resv-heading b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+    .mbx-resv-panel[data-view=list] .mbx-resv-head{padding:10px 10px 10px 14px}
+    .mbx-resv-stats{margin-top:2px;color:#667085;font-size:12px}
+    .mbx-resv-stats strong{color:#275bde}
+    .mbx-resv-head .mbx-resv-stats button{padding:0;font:inherit;color:inherit}
+    .mbx-resv-stats [aria-expanded=true]{text-decoration:underline}
+    .mbx-resv-panel[data-view=list] .mbx-resv-body{display:flex;flex-direction:column;padding:10px 12px;background:#f0f2f5}
+    .mbx-resv-panel[data-view=list] .mbx-resv-body>*{flex:none}
+    .mbx-resv-panel button:focus-visible{outline:2px solid #2764d7;outline-offset:1px}
+    .mbx-resv-panel button:enabled:hover{filter:brightness(.96)}
+    .mbx-resv-links{overflow-wrap:anywhere}
+    .mbx-resv-links select,.mbx-resv-links input{box-sizing:border-box;width:100%;margin-top:8px;padding:9px;border:1px solid #dfe5ee;border-radius:8px;font:inherit}
+    .mbx-resv-match{padding:12px 0;border-bottom:1px solid #dfe5ee}
+    .mbx-resv-body .mbx-resv-link-web{background:transparent;color:#2359a5;border:0;align-self:center;margin:0 0 8px}
+    .mbx-resv-body .mbx-resv-new{width:100%;color:#00795d;background:#ecfdf5;border:1px solid #86efc4;border-radius:12px;min-height:41px;margin:0 0 10px;font-size:13px}
+    .mbx-resv-past{margin-bottom:10px}
+    .mbx-resv-past button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+    .mbx-resv-card{background:white;padding:15px 14px;border-radius:14px;margin-bottom:10px;box-shadow:0 2px 5px #1621340a;overflow-wrap:anywhere}
+    .mbx-resv-tags,.mbx-resv-statuses,.mbx-resv-more,.mbx-resv-message{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .mbx-resv-tags span,.mbx-resv-body .mbx-resv-mini{border:0;border-radius:12px;padding:2px 7px;background:#f0f2f5;color:#494e5a;font:600 12px/18px system-ui,sans-serif;margin:0}
+    .mbx-resv-tags .booked{background:#d1fae5;color:#065f46}
+    .mbx-resv-tags .day{background:#fff1f2;color:#c11220}
+    .mbx-resv-tags .review{background:#fff3d9;color:#975808}
+    .mbx-resv-tags .paid{background:#edf3ff;color:#1c54be}
+    .mbx-resv-body .mbx-resv-card-open{display:block;border:0;text-align:left;padding:0;font-size:16px;font-weight:750;margin:9px 0 4px}
+    .mbx-resv-customer,.mbx-resv-message{font-weight:550;font-size:12px;color:#484e5b}
+    .mbx-resv-customer button{margin-left:6px}
+    .mbx-resv-facts{display:grid;grid-template-columns:67px minmax(0,1fr);gap:7px;margin:13px 0 10px;padding-bottom:15px;border-bottom:1px solid #dfe5ee}
+    .mbx-resv-facts dt{color:#667085}
+    .mbx-resv-facts dd{margin:0;font-weight:650}
+    .mbx-resv-message button{border-radius:6px}
+    .mbx-resv-message button:first-child{margin-left:auto}
+    .mbx-resv-preview,.mbx-resv-request{padding:10px;background:#f0f5ff;border-radius:9px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+    .mbx-resv-statuses,.mbx-resv-more{margin-top:10px}
+    .mbx-resv-statuses button,.mbx-resv-more button{margin:0;min-height:32px}
+    .mbx-resv-statuses button{flex:1 1 auto;background:#f0f2f5;border:0;border-radius:10px;min-height:38px;color:#484e5b;font-size:13px;padding:5px}
+    .mbx-resv-statuses .mbx-resv-options{flex:0 0 42px;border:1px solid #dfe5ee;background:white;font-size:18px}
+    .mbx-resv-panel .mbx-resv-primary{background:#047857;color:white;border-color:#047857}
+    .mbx-resv-body button:disabled{opacity:.55;cursor:default}
+    .mbx-resv-body .mbx-resv-dashboard{align-self:flex-end;margin-top:auto;color:#047857;border:0;background:transparent;padding:14px 2px}
+    .mbx-resv-card-note{margin-top:8px;color:#667085;font-size:12px}
+    .mbx-resv-body summary{cursor:pointer;font-weight:600}
+    .mbx-resv-form-banner,.mbx-resv-form-hint{overflow-wrap:anywhere}
+  `;
+  const css = cardCss + [
     '.mbx-resv-card-note label{display:block;font-weight:600;color:#1c1e21}',
     '.mbx-resv-card-note input,.mbx-resv-card-note select{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:6px 8px;',
     'font:inherit;border:1px solid #ccd0d5;border-radius:6px}',
@@ -120,9 +138,10 @@
     const note = element('div', 'mbx-resv-card-note');
     if (ui.confirmOpen) {
       const mode = ui.confirmOpen;
-      const labels = { schedule: '일정 확정', change: '일정 변경', confirmed: '예약 확정',
+      const labels = { confirm: '예약 확정', change: '일정 변경',
         visited: '방문완료', cancelled: '예약 취소', delete: '예약 삭제' };
-      if (mode === 'schedule' || mode === 'change') {
+      if (mode === 'confirm' || mode === 'change') {
+        if (mode === 'confirm') note.appendChild(element('div', '', '정산 금액 ' + amountLabel(reservation.amount) + '으로 예약을 확정할까요?'));
         const label = element('label', '', '예약 일시 (한국 시간)');
         const date = element('input');
         const time = element('input');
@@ -166,8 +185,7 @@
         note.appendChild(label);
       } else {
         const prompt = mode === 'delete' ? '예약과 정산 내역을 삭제할까요? 삭제하면 복구할 수 없습니다.'
-          : wall(reservation.confirmedAt) + ' (한국 시간) · ' + (mode === 'visited'
-            ? '이 예약 일시로 방문완료 처리할까요?' : '정산 금액 ' + amountLabel(reservation.amount) + '으로 예약을 확정할까요?');
+          : wall(reservation.confirmedAt) + ' (한국 시간) · 이 예약 일시로 방문완료 처리할까요?';
         note.appendChild(element('div', '', prompt));
       }
       const footer = element('div', 'mbx-resv-card-edit-actions');
@@ -196,54 +214,151 @@
     card.appendChild(note);
   }
 
-  function renderCard(reservation, ui, actions) {
-    const id = reservation.id;
-    const name = reservation.nameKo || reservation.name || '';
+  function ongoing(r) {
+    return r.status !== 'visited' && r.status !== 'cancelled';
+  }
+
+  function renderCard(r, ui, actions) {
     const card = element('article', 'mbx-resv-card');
     card.setAttribute('aria-busy', String(!!ui.busy));
-    const open = button('mbx-resv-card-open', undefined, function () { actions.openCard(id); }, !!ui.busy);
-    open.setAttribute('aria-label', name + ' 예약 카드 열기');
-    const heading = element('span', 'mbx-resv-card-name');
-    heading.appendChild(element('b', '', name));
-    heading.appendChild(element('span', 'mbx-resv-card-more', '예약 상세 ›'));
-    open.appendChild(heading);
-    open.appendChild(element('span', 'mbx-resv-card-when', whenLabel(reservation) + ' · ' + amountLabel(reservation.amount)));
-    const registered = shortDate(reservation.registeredDate);
-    open.appendChild(element('span', 'mbx-resv-card-meta', [
-      statusLabel(reservation), reservation.threadCustomerName, reservation.companion ? '동행자 ' + reservation.companion : '',
-      reservation.nationality, reservation.interpreterRequired === 'yes' ? '통역 필요' : '',
-      registered ? '등록 ' + registered : ''
-    ].filter(Boolean).join(' · ')));
+    const tags = element('div', 'mbx-resv-tags');
+    const confirmed = r.status === 'confirmed';
+    tags.appendChild(element('span', confirmed ? 'booked' : r.amount == null ? 'review' : 'paid',
+      confirmed ? '● 확정' : statusLabel(r)));
+    if (r.source === 'web') tags.appendChild(element('span', '', r.nicknameMatched ? '닉네임 연결' : '웹 연결'));
+    if (hasGuest(r)) tags.appendChild(element('span', '', '동반 있음'));
+    const at = confirmed ? wall(r.confirmedAt) : '';
+    if (at) {
+      const days = (Date.parse(at.slice(0, 10)) - Date.parse(root.kstDateOf(Date.now()))) / 86400000;
+      tags.appendChild(element('span', 'day', days === 0 ? 'D-Day' : 'D' + (days > 0 ? '-' : '+') + Math.abs(days)));
+    }
+    card.appendChild(tags);
+    const pref = r.preferred?.find(p => p.at || p.date || p.raw);
+    const date = at || wall(pref?.at) || [pref?.date, pref?.time].filter(Boolean).join(' ');
+    const label = date ? date.slice(0, 10) + ' (' + '일월화수목금토'[new Date(date.slice(0, 10)).getUTCDay()] +
+      ')' + date.slice(10) : pref?.raw || '일시 미정';
+    const open = button('mbx-resv-card-open', label + (confirmed || !date ? '' : ' 희망'),
+      () => actions.openCard(r.id), !!ui.busy);
+    open.setAttribute('aria-label', (r.nameKo || r.name || '') + ' 예약 카드 열기');
+    open.title = '예약 상세';
     card.appendChild(open);
-
-    renderActions(card, reservation, ui, actions, false);
+    const name = [r.nameKo, r.nameKo && r.name ? '(' + r.name + ')' : r.name].filter(Boolean).join(' ');
+    const customer = element('div', 'mbx-resv-customer', name);
+    customer.appendChild(copyButton(() => name));
+    card.appendChild(customer);
+    const fields = element('dl', 'mbx-resv-facts');
+    for (const [key, value] of [['시술', r.concernsKo || r.concerns], ['희망예산', r.budget],
+      ['매출 정산', r.amount == null ? '미정산' : amountLabel(r.amount)]]) {
+      fields.appendChild(element('dt', '', key));
+      fields.appendChild(element('dd', '', value || '미입력'));
+    }
+    card.appendChild(fields);
+    const message = element('div', 'mbx-resv-message', '클리닉 전달 메시지');
+    const preview = element('pre', 'mbx-resv-preview');
+    preview.hidden = true;
+    const text = () => root.sidebarForm.clinicText(r, at);
+    const show = button('mbx-resv-mini', '보기', () => {
+      preview.hidden = !preview.hidden;
+      preview.textContent = preview.hidden ? '' : text();
+      show.textContent = preview.hidden ? '보기' : '접기';
+      show.setAttribute('aria-expanded', String(!preview.hidden));
+    });
+    show.setAttribute('aria-expanded', 'false');
+    message.appendChild(show);
+    message.appendChild(copyButton(text));
+    card.appendChild(message);
+    card.appendChild(preview);
+    renderActions(card, r, ui, actions, false);
     return card;
+  }
+
+  function copyButton(value) {
+    const copy = button('mbx-resv-mini', '복사', async () => {
+      try {
+        await navigator.clipboard.writeText(value());
+        copy.textContent = '복사 완료';
+      } catch { copy.textContent = '직접 복사'; }
+      setTimeout(() => { copy.textContent = '복사'; }, 2000);
+    });
+    return copy;
+  }
+
+  function hasGuest(r) {
+    return !!r.companion?.trim() && !/^(없음|없다|무|0명?|none|no|n\/a|-)$/i.test(r.companion.trim());
   }
 
   function renderActions(card, r, ui, actions, detail) {
     const group = element('div', 'mbx-resv-statuses');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', r.name + ' 예약 관리');
-    const active = ['reviewing', 'confirmed'].includes(r.status);
-    function add(label, fn, disabled, primary) {
-      group.appendChild(button(primary ? 'mbx-resv-primary' : '', label, fn, !!ui.busy || !!disabled));
+    const active = ongoing(r);
+    const more = element('div', 'mbx-resv-more');
+    function add(label, fn, primary = false, secondary = false) {
+      const target = secondary && !detail ? more : group;
+      target.appendChild(button(primary ? 'mbx-resv-primary' : '', label, fn, !!ui.busy));
     }
     if (!ui.confirmOpen) {
-      if (detail) add('수정', () => actions.edit(false));
-      if (r.status !== 'cancelled') add('정산', () => actions.editItems(r.id), false, r.amount == null);
-      if (r.status === 'reviewing') {
-        if (r.confirmedAt && r.amount != null) add('예약 확정', () => actions.changeStatus(r.id, 'confirmed'), false, true);
-        else add('일정 확정', () => actions.editDate(r.id), r.amount == null, r.amount != null);
+      add('수정', () => actions.edit(false, r.id));
+      if (r.status !== 'cancelled') add('정산', () => actions.editItems(r.id), r.amount == null);
+      if (r.status === 'reviewing' && r.amount != null) add('예약 확정', () => actions.editDate(r.id), true);
+      if (r.status === 'confirmed' && r.confirmedAt) {
+        add('방문완료', () => actions.changeStatus(r.id, 'visited'), true, true);
+        if (r.amount != null) add('일정 변경', () => actions.editDate(r.id), false, true);
       }
-      if (r.status === 'confirmed') add('방문완료', () => actions.changeStatus(r.id, 'visited'), !r.confirmedAt, true);
-      if (active && r.confirmedAt && (r.status === 'confirmed' || r.amount != null)) add('일정 변경', () => actions.editDate(r.id), r.amount == null);
-      if (detail && active) add(r.companion ? '동반 수정' : '동반 추가', () => actions.edit(true));
-      if (active || r.autoVisited) add('예약 취소', () => actions.changeStatus(r.id, 'cancelled'));
-      if (detail && actions.canDelete) add('삭제', () => actions.changeStatus(r.id, 'delete'));
+      if (active) add(hasGuest(r) ? '동반 수정' : '동반 추가', () => actions.edit(true, r.id), false, true);
+      if (!detail) add('상세보기', () => actions.openCard(r.id), false, true);
+      if (active || r.autoVisited) add('예약 취소', () => actions.changeStatus(r.id, 'cancelled'), false, true);
+      if (actions.canDelete) add('삭제', () => actions.changeStatus(r.id, 'delete'), false, true);
+      if (!detail) {
+        more.hidden = true;
+        const toggle = button('mbx-resv-options', '⋯', () => {
+          more.hidden = !more.hidden;
+          toggle.setAttribute('aria-expanded', String(!more.hidden));
+        }, !!ui.busy);
+        toggle.setAttribute('aria-label', '예약 관리');
+        toggle.setAttribute('aria-expanded', 'false');
+        group.appendChild(toggle);
+      }
+      card.appendChild(group);
+      if (!detail) card.appendChild(more);
+      if (active && r.amount == null) card.appendChild(element('div', 'mbx-resv-card-note', '정산 후 예약을 확정할 수 있습니다.'));
     }
-    card.appendChild(group);
-    if (active && r.amount == null) card.appendChild(element('div', 'mbx-resv-card-note', '정산을 먼저 저장하세요.'));
     renderNote(card, r, ui, actions);
+  }
+
+  function renderSummary(container, items, actions) {
+    const visits = items.filter(r => r.status === 'visited');
+    const cancelled = items.filter(r => r.status === 'cancelled');
+    const stats = element('div', 'mbx-resv-stats');
+    stats.setAttribute('aria-live', 'polite');
+    stats.appendChild(element('strong', '', visits.length || items.some(r => r.visitKind === '재진') ? '재진' : '초진'));
+    const history = element('div', 'mbx-resv-past');
+    history.hidden = true;
+    for (const [label, rows] of [['방문', visits], ['취소', cancelled]]) {
+      stats.appendChild(element('span', '', ' · '));
+      const toggle = button('', label + ' ' + rows.length, () => {
+        const opened = history.getAttribute('data-group') === label && !history.hidden;
+        history.textContent = '';
+        history.hidden = opened;
+        history.setAttribute('data-group', label);
+        for (const control of stats.querySelectorAll('button')) {
+          control.setAttribute('aria-expanded', String(control === toggle && !opened));
+        }
+        if (opened) return;
+        for (const r of rows) {
+          const line = button('', [r.nameKo || r.name, whenLabel(r), reasons[r.cancelReason]].filter(Boolean).join(' · '),
+            () => actions.openCard(r.id));
+          history.appendChild(line);
+        }
+      }, !rows.length);
+      toggle.setAttribute('aria-expanded', 'false');
+      stats.appendChild(toggle);
+    }
+    const lost = element('span', '', ' · 이탈 —');
+    lost.title = '이탈 집계 정보가 없습니다';
+    stats.appendChild(lost);
+    (actions.header || container).appendChild(stats);
+    container.appendChild(history);
   }
 
   function renderList(container, context, actions) {
@@ -274,36 +389,26 @@
       if (list.status === 'loading') {
         container.appendChild(element('div', 'mbx-resv-empty', '예약을 불러오는 중입니다…'));
       }
-      renderListActions(container, actions);
+      if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
+      renderDashboard(container, actions);
       return;
     }
 
-    const caption = element('div', 'mbx-resv-caption');
-    const count = element('span', '', '이 대화의 예약 ');
-    count.appendChild(element('b', '', list.items.length + '건'));
-    caption.appendChild(count);
-    const channel = channels[context.channel];
-    caption.appendChild(element('span', '', channel ? '지금 열린 대화 · ' + channel : '지금 열린 대화'));
-    container.appendChild(caption);
-    for (const reservation of list.items) {
-      container.appendChild(renderCard(reservation, thread.cardUi[reservation.id] || {}, actions));
+    renderSummary(container, list.items, actions);
+    if (list.matchWarning) container.appendChild(element('div', 'mbx-resv-form-banner warn', list.matchWarning));
+    const current = list.items.filter(ongoing);
+    if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
+    if (actions.openLinks) container.appendChild(button('mbx-resv-link-web', '웹 예약 연결', actions.openLinks));
+    for (const r of current) container.appendChild(renderCard(r, thread.cardUi[r.id] || {}, actions));
+    if (!current.length) {
+      container.appendChild(element('div', 'mbx-resv-empty', list.items.length ?
+        '진행 중인 예약이 없습니다.' : '등록된 예약이 없습니다.'));
     }
-    if (!list.items.length) {
-      const empty = element('div', 'mbx-resv-empty mbx-resv-list-empty');
-      empty.appendChild(element('b', '', '등록된 예약이 없습니다'));
-      empty.appendChild(element('div', '', '말풍선 아래 [예약 등록]을 누르면 그 글만 읽어 여기에 채웁니다. 누르기 전에는 어떤 글도 읽지 않습니다.'));
-      container.appendChild(empty);
-    }
-    renderListActions(container, actions);
+    renderDashboard(container, actions);
   }
 
-  function renderListActions(container, actions) {
-    if (actions.openPaste) root.sidebarForm.renderPasteAction(container, actions.openPaste);
-    if (actions.openWebAll) {
-      const web = element('div', 'mbx-resv-web-all mbx-resv-web-hint', '예약 전체 목록과 분석은 웹에서 봅니다.');
-      web.appendChild(button('mbx-resv-card-link', '웹 예약 관리 열기', actions.openWebAll));
-      container.appendChild(web);
-    }
+  function renderDashboard(container, actions) {
+    if (actions.openWebAll) container.appendChild(button('mbx-resv-dashboard', '대시보드에서 열기 ↗', actions.openWebAll));
   }
 
   const auditFields = {
@@ -371,7 +476,7 @@
     renderActions(actionsPanel, reservation, actions.card || {}, actions, true);
     container.appendChild(actionsPanel);
     container.appendChild(summary);
-    if (reservation.status !== 'cancelled') root.sidebarForm.renderClinic(container, () => reservation, wall(reservation.confirmedAt));
+    if (reservation.status !== 'cancelled') root.sidebarForm.renderClinic(container, () => reservation, reservation.status === 'reviewing' ? '' : wall(reservation.confirmedAt));
 
     const section = element('section', 'mbx-resv-detail-items');
     section.appendChild(element('h3', '', '정산 내역'));
@@ -424,5 +529,5 @@
     container.appendChild(section);
   }
 
-  root.sidebarViews = { css, renderList, renderDetail, amountLabel, instantLabel, preferredLabel, shortDate, statuses };
+  root.sidebarViews = { css, ongoing, renderList, renderDetail, amountLabel, instantLabel, preferredLabel, shortDate, statuses };
 })(self.MBX = self.MBX || {});

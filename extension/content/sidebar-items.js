@@ -43,7 +43,7 @@
     const editor = model.priceEditor;
     const locked = options.locked;
     const section = el('section', undefined, 'mbx-resv-item-editor mbx-resv-form-section');
-    section.appendChild(el('h3', '정산 계산기'));
+    if (!options.standalone) section.appendChild(el('h3', '정산 계산기'));
     const monthHint = section.appendChild(el('div', '', 'mbx-resv-form-hint'));
     const lines = section.appendChild(el('div'));
     const total = section.appendChild(el('div', undefined, 'mbx-resv-item-total'));
@@ -134,6 +134,9 @@
           field(title, 'itemName' + index, '항목 이름', item.name, edit('name'), locked);
         } else {
           title.textContent = item.name + (item.eventMonth ? ' · ' + Number(item.eventMonth.slice(5, 7)) + '월 이벤트' : '');
+        }
+        for (const heading of ['단가 (원)', '수량', '금액', '']) {
+          row.appendChild(el('small', heading, 'mbx-resv-form-hint'));
         }
         field(row, 'itemUnit' + index, '단가 (원)', item.unitPrice, edit('unitPrice'), locked).inputMode = 'numeric';
         field(row, 'itemQty' + index, '수량', item.qty, edit('qty'), locked).inputMode = 'numeric';

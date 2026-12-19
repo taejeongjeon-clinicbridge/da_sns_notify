@@ -6,7 +6,7 @@ const runSerial = MBX.createSerialQueue();
 // 직렬 큐를 거치지 않는 핸들러. 오래 걸리는 외부 호출을 하는 것에 한해 쓴다. 저장소에 쓸 때는 runSerial 안에서만 짧게 쓴다.
 // sender 검사와 isAllowed 검사는 큐를 쓰는 핸들러와 똑같이 거친다.
 const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK', 'AUTH_LOGIN', 'AUTH_LOGOUT',
-  'RESV_LIST', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS', 'OPEN_WEB', 'PRICE_LIST', 'PRICE_MATCH'];
+  'RESV_LIST', 'RESV_SEARCH_WEB', 'RESV_LINK_WEB', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS', 'OPEN_WEB', 'PRICE_LIST', 'PRICE_MATCH'];
 
 // handlers[type] = async (msg, sender) => response. 이후 Task는 여기에 핸들러만 추가한다.
 const handlers = {};

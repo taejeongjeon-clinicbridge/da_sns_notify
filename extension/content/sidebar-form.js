@@ -12,7 +12,6 @@
     '.mbx-resv-form-footer button{margin:0}',
     '.mbx-resv-form-footer button:disabled{opacity:.55;cursor:default}',
     '.mbx-resv-form-footer .mbx-resv-error{flex-basis:100%}',
-    '.mbx-resv-paste-action{margin-top:12px}',
     '.mbx-resv-form-hint{margin-top:5px;color:#65676b;font-size:12px}',
     '.mbx-resv-form-banner{padding:9px 10px;margin-bottom:10px;background:#e7f3ff;border-radius:8px}',
     '.mbx-resv-form-banner.plain{background:#f0f2f5}',
@@ -51,7 +50,7 @@
     el.type = 'button';
     el.disabled = disabled;
     if (action) el.addEventListener('click', action);
-    container.appendChild(el);
+    return container.appendChild(el);
   }
 
   function note(container, className, text, role) {
@@ -126,6 +125,23 @@
     form.hasRead = true;
   }
 
+  function clinicText(f, confirmed) {
+    const dates = (f.preferred || []).map((p, index) => ({
+      rank: index + 1,
+      text: root.msToKstWall(Date.parse(p.at)).replace('T', ' ') || [p.date, p.time].filter(Boolean).join(' ') || p.raw?.trim()
+    })).filter(p => p.text);
+    const date = dates.length < 2 ? dates[0]?.text : '\n' + dates.map(p => '   ' + p.rank + '순위 ' + p.text).join('\n');
+    const body = [
+      ['성명 (로마자)', f.nameKo ? f.nameKo + ' (' + f.name + ')' : f.name],
+      ['초진/재진 여부', f.visitKind], ['성별', genders[f.gender]], ['생년월일', f.birthDate],
+      [confirmed ? '예약 일시' : '예약 희망 일시', confirmed || date],
+      ['시술 내용', f.concernsKo || f.concerns], ['희망 예산', f.budget],
+      ['성형·시술 이력', f.treatmentHistory], ['동행자', f.companion]
+    ].map(([label, value], i) => (i + 1) + '. ' + label + ': ' + (value || '미입력'));
+    return (confirmed ? '아래 일정으로 예약 부탁드립니다.' : '해당 고객님 예약 가능한지 확인 부탁드립니다.') +
+      '\n\n' + body.join('\n');
+  }
+
   function renderClinic(container, getFields, confirmed) {
     const section = element('details', 'mbx-resv-form-section');
     section.appendChild(element('summary', '', '클리닉 전달 양식'));
@@ -133,19 +149,7 @@
     preview.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:8px 0';
     section.appendChild(preview);
     function update() {
-      const f = getFields();
-      const first = f.preferred[0];
-      const date = first.at ? root.msToKstWall(Date.parse(first.at)).replace('T', ' ')
-        : [first.date, first.time].filter(Boolean).join(' ') || first.raw || '미정';
-      const body = [
-        ['성명 (로마자)', f.nameKo ? f.nameKo + ' (' + f.name + ')' : f.name],
-        ['초진/재진 여부', f.visitKind], ['성별', genders[f.gender]], ['생년월일', f.birthDate],
-        [confirmed ? '예약 일시' : '예약 희망 일시', confirmed || date],
-        ['시술 내용', f.concernsKo || f.concerns], ['희망 예산', f.budget],
-        ['성형·시술 이력', f.treatmentHistory], ['동행자', f.companion]
-      ].map(([label, value], i) => (i + 1) + '. ' + label + ': ' + (value || '미입력'));
-      preview.textContent = (confirmed ? '아래 일정으로 예약 부탁드립니다.' : '해당 고객님 예약 가능한지 확인 부탁드립니다.') +
-        '\n\n' + body.join('\n');
+      preview.textContent = clinicText(getFields(), confirmed);
     }
     section.addEventListener('toggle', update);
     button(section, '복사', async event => {
@@ -162,10 +166,10 @@
   }
 
   function renderPasteAction(container, action) {
-    const section = element('div', 'mbx-resv-paste-action');
-    button(section, '예약 등록 (폼 붙여넣기)', action);
-    hint(section, '고객이 양식을 지키지 않았거나 여러 메시지로 나눠 보냈으면, 복사한 글을 붙여 넣어 AI가 읽게 합니다.');
-    container.appendChild(section);
+    const add = button(container, '+ 새 예약 자동 채우기', action);
+    add.className = 'mbx-resv-new';
+    add.title = '대화에서 선택한 글을 가져오거나 예약폼을 붙여 넣습니다.';
+    add.addEventListener('mousedown', event => event.preventDefault());
   }
 
   function renderPaste(body, footer, context, actions) {
@@ -347,7 +351,7 @@
     body.appendChild(grid);
 
     const refreshMessage = renderClinic(body, () => form.fields,
-      root.msToKstWall(Date.parse(form.editing?.confirmedAt)).replace('T', ' '));
+      form.editing?.status === 'reviewing' ? '' : root.msToKstWall(Date.parse(form.editing?.confirmedAt)).replace('T', ' '));
     grid.addEventListener('input', refreshMessage);
     grid.addEventListener('change', refreshMessage);
     if (form.editing) {
@@ -398,5 +402,5 @@
     button(footer, saveLabel, actions.save, true, form.busy || !actions.save);
   }
 
-  root.sidebarForm = { css, textError, applyRead, renderClinic, renderPasteAction, renderPaste, renderForm };
+  root.sidebarForm = { css, textError, applyRead, clinicText, renderClinic, renderPasteAction, renderPaste, renderForm };
 })(self.MBX = self.MBX || {});

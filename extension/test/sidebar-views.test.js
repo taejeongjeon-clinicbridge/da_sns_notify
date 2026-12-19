@@ -35,33 +35,48 @@ test('card labels display literal customer values, zero, unset amount and the ne
   const [first, second] = container.querySelectorAll('.mbx-resv-card');
   assert.equal(first.querySelector('img'), null);
   assert.match(first.textContent, /<img src=x>/);
-  assert.match(first.textContent, /12\/20 희망 · 0원/);
-  assert.match(first.textContent, /검토중 · 호주 · 통역 필요 · 등록 12\/17/);
-  assert.match(second.textContent, /금액 미입력/);
-  const buttons = card => card.querySelectorAll('.mbx-resv-statuses button')
-    .map(control => [control.textContent, control.disabled, control.classList.contains('mbx-resv-primary')]);
-  assert.deepEqual(buttons(first), [['정산', false, false], ['일정 확정', false, true], ['예약 취소', false, false]]);
-  // 정산 전에는 일정을 확정할 수 없고 정산이 주 동작이 된다.
-  assert.deepEqual(buttons(second), [['정산', false, true], ['일정 확정', true, false], ['예약 취소', false, false]]);
-  assert.match(second.textContent, /정산을 먼저 저장하세요/);
-  assert.doesNotMatch(first.textContent, /정산을 먼저 저장하세요/);
-  assert.match(container.textContent, /지금 열린 대화 · 인스타그램/);
+  assert.match(first.textContent, /2026-12-20 .* 희망/);
+  assert.match(first.textContent, /정산 완료/);
+  assert.match(first.textContent, /0원/);
+  assert.match(second.textContent, /미정산/);
+  const buttons = card => card.querySelectorAll('.mbx-resv-statuses button').map(control => control.textContent);
+  assert.deepEqual(buttons(first), ['수정', '정산', '예약 확정', '⋯']);
+  assert.deepEqual(buttons(second), ['수정', '정산', '⋯']);
+  assert.match(second.textContent, /정산 후 예약을 확정/);
+  assert.equal(first.querySelector('.mbx-resv-more').hidden, true);
+  first.querySelector('.mbx-resv-options').click();
+  assert.equal(first.querySelector('.mbx-resv-more').hidden, false);
 });
 
-test('confirmed and automatically visited cards explain automatic processing and no-show correction', () => {
+test('past records are counted and accessed separately, without adding active cards', () => {
   const { container, renderList } = setup();
-  const base = { name: 'Sample Customer', confirmedAt: '2026-12-19T16:10:00Z', visitDate: '2026-12-20', amount: 100 };
+  const base = { name: 'Customer', confirmedAt: '2026-12-19T16:10:00Z', visitDate: '2026-12-20', amount: 100 };
+  const opened = [];
   renderList(container, context([
     { ...base, id: '1', status: 'confirmed' },
-    { ...base, id: '2', status: 'visited', autoVisited: true }
-  ]), {});
-  const [confirmed, visited] = container.querySelectorAll('.mbx-resv-card');
-  assert.match(confirmed.textContent, /방문일이 지나면 자동 방문완료 처리 대상이 됩니다/);
-  const labels = card => card.querySelectorAll('.mbx-resv-statuses button').map(control => control.textContent);
-  assert.deepEqual(labels(confirmed), ['정산', '방문완료', '일정 변경', '예약 취소']);
-  assert.equal(visited.querySelector('.mbx-resv-card-auto').textContent, '자동');
-  assert.match(visited.textContent, /방문일\(12\/20\).*예약 취소에서 노쇼를 선택하세요/);
-  assert.deepEqual(labels(visited), ['정산', '예약 취소']);
+    { ...base, id: '2', status: 'visited', autoVisited: true },
+    { ...base, id: '3', status: 'cancelled' }
+  ]), {openCard: id => opened.push(id)});
+  assert.equal(container.querySelectorAll('.mbx-resv-card').length, 1);
+  assert.match(container.textContent, /방문일이 지나면 자동 방문완료 처리 대상이 됩니다/);
+  assert.match(container.textContent, /재진 · 방문 1 · 취소 1/);
+  for (const toggle of container.querySelectorAll('.mbx-resv-stats button')) {
+    toggle.click();
+    container.querySelector('.mbx-resv-past button').click();
+  }
+  assert.deepEqual(opened, ['2','3']);
+});
+
+test('clinic preview shows only supplied preferences, or just the confirmed time', () => {
+  setup();
+  const fields = {preferred: [{date:'2026-12-21'}, {}, {date:'2026-12-23'}]};
+  const text = confirmed => global.MBX.sidebarForm.clinicText(fields, confirmed);
+  assert.match(text(), /1순위 2026-12-21[^]*3순위 2026-12-23/);
+  assert.doesNotMatch(text(), /2순위/);
+  fields.preferred.pop();
+  assert.match(text(), /예약 희망 일시: 2026-12-21/);
+  assert.doesNotMatch(text(), /순위/);
+  assert.doesNotMatch(text('2026-12-22 10:30'), /희망 일시|2026-12-21/);
 });
 
 test('empty, login and query-failure notices differ and delegate their actions', () => {
@@ -69,7 +84,7 @@ test('empty, login and query-failure notices differ and delegate their actions',
   const calls = [];
   const actions = { openOptions: () => calls.push('options'), retry: () => calls.push('retry') };
   renderList(container, context([]), actions);
-  assert.match(container.textContent, /이 대화의 예약 0건/);
+  assert.match(container.textContent, /방문 0 · 취소 0/);
   assert.match(container.textContent, /등록된 예약이 없습니다/);
 
   container.textContent = '';

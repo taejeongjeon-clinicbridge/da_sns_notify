@@ -8,7 +8,7 @@
   const CSS = [
     '.mbx-resv-panel,.mbx-resv-edge{position:fixed;right:0;z-index:2147483645;background:#fff;',
     'color:#1c1e21;font:13px/1.5 system-ui,sans-serif;box-sizing:border-box;border:1px solid #e4e6eb;border-right:0}',
-    '.mbx-resv-panel{top:0;bottom:0;width:340px;max-width:100vw;border-radius:12px 0 0 12px;',
+    '.mbx-resv-panel{top:0;bottom:0;width:360px;max-width:100vw;border-radius:12px 0 0 12px;',
     'box-shadow:-4px 0 16px #0002;display:flex;flex-direction:column}',
     '.mbx-resv-edge{top:50%;transform:translateY(-50%);border-radius:10px 0 0 10px;box-shadow:-2px 0 8px #0002;',
     'padding:10px 7px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;font-weight:600;cursor:pointer}',
@@ -21,7 +21,7 @@
     '.mbx-resv-head small{flex:none;border-radius:6px;background:#edf3ff;color:#2856ac;',
     'font:600 11px/18px system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:1px 6px}',
     '.mbx-resv-head button{flex:none}',
-    '.mbx-resv-collapse{display:inline-flex;align-items:center;gap:5px}',
+    '.mbx-resv-head .mbx-resv-collapse{width:32px;height:32px;padding:0;border:1px solid #dfe5ee;border-radius:9px;font-size:20px}',
     '.mbx-resv-body{flex:1;overflow-y:auto;padding:12px 14px;min-height:0;scrollbar-width:thin}',
     '.mbx-resv-body button,.mbx-resv-form-footer button{font:600 12px system-ui,sans-serif;border:1px solid #e4e6eb;border-radius:6px;',
     'background:#fff;color:#1c1e21;padding:6px 10px;margin-top:8px;cursor:pointer}',
@@ -87,13 +87,14 @@
     const head = element('div', 'mbx-resv-head');
     const back = button('', '‹ 목록', backToList);
     back.setAttribute('aria-label', '예약 목록으로 돌아가기');
+    const heading = element('div', 'mbx-resv-heading');
     const title = element('b', '', '예약');
-    const collapse = button('mbx-resv-collapse', '접기', function () { setOpen(false); });
-    addPanelIcon(collapse);
+    heading.appendChild(title);
+    const collapse = button('mbx-resv-collapse', '›', function () { setOpen(false); });
     collapse.setAttribute('aria-label', '사이드바 접기');
     collapse.setAttribute('title', '사이드바 접기 (입력창 아래 [예약] 버튼으로 다시 엽니다)');
     head.appendChild(back);
-    head.appendChild(title);
+    head.appendChild(heading);
     const version = globalThis.chrome?.runtime?.getManifest?.().version;
     if (version) {
       const badge = element('small', '', 'v' + version);
@@ -120,7 +121,7 @@
     host.appendChild(style);
     host.appendChild(panel);
     host.appendChild(edge);
-    ui = { style, panel, back, title, body, footer, edge, count };
+    ui = { style, panel, back, title, heading, body, footer, edge, count };
   }
 
   function backToList() {
@@ -139,7 +140,7 @@
     return {
       visible: !!context.available,
       open: state.open,
-      count: list && list.fetchedAt !== null ? list.items.length : null
+      count: list && list.fetchedAt !== null ? list.items.filter(views.ongoing).length : null
     };
   }
 
@@ -170,15 +171,18 @@
     const thread = context.thread;
     const list = thread && thread.list;
     const view = auth === 'in' && thread ? thread.view : 'list';
+    ui.panel.setAttribute('data-view', view);
+    ui.heading.querySelector('.mbx-resv-stats')?.remove();
     ui.title.textContent = {
-      detail: '예약 상세', paste: '예약 등록 (폼 붙여넣기)',
+      links: '웹 예약 연결', detail: '예약 상세', paste: '예약 등록 (폼 붙여넣기)',
       form: thread?.form?.editing ? (thread.form.guestOnly ? '동행자' : '예약 수정')
         : thread?.form?.hasRead ? '예약 파싱 결과' : '예약 등록', itemsEdit: '정산 계산기'
     }[view] || '예약';
-    ui.back.hidden = view !== 'detail' && view !== 'paste';
+    ui.back.hidden = !['links', 'detail', 'paste'].includes(view);
     ui.body.textContent = '';
     ui.footer.textContent = '';
     ui.footer.hidden = true;
+    if (view === 'links') return renderLinks(context);
     if (view === 'paste' && thread.paste) {
       ui.footer.hidden = false;
       fillNickname(thread.paste);
@@ -211,7 +215,111 @@
       notice.setAttribute('role', 'status');
       ui.body.appendChild(notice);
     }
+    if (auth === 'in' && thread) {
+      ui.title.textContent = sel.threadCustomerName?.(context.assetId, context.threadId, context.channel) ||
+        list.items.find(r => r.threadCustomerName)?.threadCustomerName || '예약';
+    }
     views.renderList(ui.body, context, listActions(context));
+  }
+
+  function renderLinks(previous) {
+    const { thread, assetId, threadId } = previous;
+    const panel = element('section', 'mbx-resv-links');
+    ui.body.appendChild(panel);
+    const active = () => canUseDraft(previous, 'links') && panel.parentNode === ui.body;
+    const nickname = sel.threadCustomerName?.(assetId, threadId, previous.channel);
+    panel.appendChild(element('b', '', nickname || '현재 열린 대화'));
+    panel.appendChild(element('p', '', '같은 채널에서 메신저 닉네임이 일치하는 웹 예약은 자동으로 표시됩니다. 수동 연결과 해제는 이 브라우저에만 적용됩니다.'));
+    const channel = element('select');
+    channel.setAttribute('aria-label', '예약 채널');
+    for (const [value, label] of [['instagram_direct', '인스타그램'], ['wec', '왓츠앱']]) {
+      const option = element('option', '', label);
+      option.value = value;
+      channel.appendChild(option);
+    }
+    if (['instagram_direct', 'wec'].includes(previous.channel)) {
+      channel.value = previous.channel;
+      channel.disabled = true;
+    }
+    panel.appendChild(channel);
+    const query = element('input');
+    query.placeholder = '메신저 닉네임, 이름 또는 전화번호';
+    query.setAttribute('aria-label', '웹 예약 검색어');
+    query.value = nickname || '';
+    query.maxLength = 200;
+    panel.appendChild(query);
+    const search = button('mbx-resv-primary', '웹 예약 검색', () => find(1));
+    panel.appendChild(search);
+    const notice = element('div', 'mbx-resv-form-hint');
+    notice.setAttribute('role', 'status');
+    const results = element('div');
+    panel.appendChild(notice);
+    panel.appendChild(results);
+    const linked = thread.list.items.filter(r => r.source === 'web');
+    let revision = 0;
+    let saving = false;
+    function clear() {
+      revision++;
+      results.textContent = notice.textContent = '';
+    }
+    query.addEventListener('input', clear);
+    channel.addEventListener('change', clear);
+    query.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(1); }
+    });
+    function entry(target, row, remove, sourceChannel) {
+      const line = element('div', 'mbx-resv-match');
+      line.appendChild(element('b', '', [row.name, row.nickname, row.phoneEnd && '끝자리 ' + row.phoneEnd].filter(Boolean).join(' · ')));
+      line.appendChild(element('div', '', [row.date, views.statuses[row.status]].filter(Boolean).join(' · ')));
+      const pick = button('', remove ? '연결 해제' : '이 대화에 연결', async () => {
+        if (!active() || saving) return;
+        saving = true;
+        pick.disabled = true;
+        const response = await util.send('RESV_LINK_WEB', { assetId, threadId, channel: sourceChannel, id: row.id, remove });
+        saving = false;
+        pick.disabled = false;
+        if (response?.ok) {
+          if (!isCurrentSession(previous)) return;
+          if (active()) {
+            thread.view = 'list';
+            thread.saveNotice = remove ? '웹 예약 연결을 해제했습니다.' : '웹 예약을 이 대화에 연결했습니다.';
+            ui.body.scrollTop = 0;
+          }
+          if (context.thread === thread && state.open) {
+            invalidateLookup();
+            lookup(assetId, threadId);
+          }
+        } else if (active()) {
+          notice.textContent = response?.code === 'ALREADY_LINKED' ? '이미 다른 대화에 연결된 예약입니다.' : '연결을 변경하지 못했습니다. 다시 시도하세요.';
+        }
+      });
+      line.appendChild(pick);
+      target.appendChild(line);
+    }
+    async function find(page) {
+      if (!active() || saving) return;
+      clear();
+      const q = query.value.trim();
+      if (!q) { notice.textContent = '이름, 닉네임 또는 전화번호를 입력하세요.'; return; }
+      const request = revision;
+      notice.textContent = '예약을 찾는 중입니다…';
+      const response = await util.send('RESV_SEARCH_WEB', { q, channel: channel.value, page });
+      if (!active() || request !== revision) return;
+      if (!response?.ok) { notice.textContent = '웹 예약을 검색하지 못했습니다. 다시 시도하세요.'; return; }
+      const rows = response.rows.filter(row => !linked.some(r => r.id === row.id));
+      notice.textContent = rows.length ? '고객명과 예약일을 확인 후 연결하세요.' : '이 페이지에 연결할 웹 예약이 없습니다.';
+      for (const row of rows) entry(results, row, false, channel.value);
+      if (page > 1) results.appendChild(button('', '이전', () => find(page - 1)));
+      if (response.more) results.appendChild(button('', '다음', () => find(page + 1)));
+    }
+    if (linked.length) panel.appendChild(element('h3', '', '이 대화에 연결한 웹 예약'));
+    for (const r of linked) entry(panel, { ...r, name: r.nameKo || r.name, date: r.bookingDate || r.registeredDate }, true, r.channel);
+  }
+
+  function matchesConversation(previous, saved) {
+    if (saved.assetId === previous.assetId && saved.threadId === previous.threadId) return true;
+    return saved.source === 'web' && saved.assetId === null && saved.threadId === null &&
+      previous.thread.list.items.some(r => r.source === 'web' && r.id === saved.id);
   }
 
   function canUseDraft(previous, view) {
@@ -273,7 +381,7 @@
         const original = price.copyItems(latest.items || []);
         thread.itemsEdit = {
           id, original, items: price.copyItems(original), priceEditor: price.createEditor(),
-          bookingDate: latest.bookingDate, concerns: latest.concerns || latest.concernsKo || '', budget: latest.budget, name: latest.name,
+          bookingDate: latest.bookingDate, concerns: latest.concerns || latest.concernsKo || '', budget: latest.budget, name: latest.nameKo || latest.name,
           saving: null, busy: false, cancelled: false, error: null
         };
         thread.view = 'itemsEdit';
@@ -284,8 +392,9 @@
   }
 
   function closeItemsEdit(thread) {
+    thread.view = thread.itemsEdit?.fromList ? 'list' : 'detail';
+    if (thread.view === 'list') thread.detailId = null;
     thread.itemsEdit = null;
-    thread.view = 'detail';
   }
 
   function isItemsEditCurrent(previous, edit) {
@@ -302,10 +411,10 @@
     const actions = editorActions(previous, edit, 'itemsEdit', editable, month, () => edit.concerns);
     if (!edit.cancelled && !edit.busy) actions.load();
     ui.body.appendChild(element('b', '', edit.name));
-    if (edit.concerns) ui.body.appendChild(element('div', 'mbx-resv-form-hint', '희망 시술 ' + edit.concerns));
-    if (edit.budget) ui.body.appendChild(element('div', 'mbx-resv-form-hint', '희망 예산 ' + edit.budget));
+    ui.body.appendChild(element('div', 'mbx-resv-request', '희망 시술  ' + (edit.concerns || '미입력')));
+    ui.body.appendChild(element('div', 'mbx-resv-form-hint', '희망 예산 ' + (edit.budget || '미입력')));
     itemViews.render(ui.body, edit, actions, {
-      month, locked: edit.busy || edit.cancelled, error: edit.error?.fields?.items
+      month, standalone: true, locked: edit.busy || edit.cancelled, error: edit.error?.fields?.items
     });
 
     ui.footer.hidden = false;
@@ -375,8 +484,7 @@
       return;
     }
     const saved = result?.reservation;
-    if (result?.ok && saved?.id === edit.id && saved.assetId === previous.assetId &&
-        saved.threadId === previous.threadId) {
+    if (result?.ok && saved?.id === edit.id && matchesConversation(previous, saved)) {
       closeItemsEdit(thread);
       applyReservation(previous, saved);
       return;
@@ -509,7 +617,8 @@
         if (view === 'paste') thread.paste = null;
         else thread.form = null;
         thread.pendingBubble = null;
-        thread.view = form?.editing ? 'detail' : 'list';
+        thread.view = form?.editing && !form.fromList ? 'detail' : 'list';
+        if (thread.view === 'list') thread.detailId = null;
         render(true);
       },
       read: function () {
@@ -732,7 +841,8 @@
     }
     if (!Object.keys(patch).length) {
       thread.form = null;
-      thread.view = 'detail';
+      thread.view = form.fromList ? 'list' : 'detail';
+      if (form.fromList) thread.detailId = null;
       render(true);
       return;
     }
@@ -747,13 +857,14 @@
     form.saving = null;
     if (loginRequired(response)) return updateAuth('expired', false);
     if (!response?.ok || response.reservation?.id !== form.id ||
-        response.reservation.threadId !== previous.threadId || response.reservation.assetId !== previous.assetId) {
+        !matchesConversation(previous, response.reservation)) {
       form.error = saveError(response, '예약 정보를 저장하지 못했습니다.');
       if (context.thread === thread) render(true);
       return;
     }
     thread.form = null;
-    thread.view = 'detail';
+    thread.view = form.fromList ? 'list' : 'detail';
+    if (form.fromList) thread.detailId = null;
     thread.cardUi[form.id] = { notice: '예약 정보를 저장했습니다.' };
     applyReservation(previous, response.reservation);
   }
@@ -931,6 +1042,19 @@
     }
 
     return {
+      header: ui.heading, canDelete,
+      openLinks() {
+        if (!canUseDraft(previous, 'list')) return;
+        previous.thread.view = 'links';
+        render(true);
+        ui.body.scrollTop = 0;
+      },
+      edit: (guestOnly, id) => onCard(function (reservation) {
+        previous.thread.view = 'detail';
+        previous.thread.detailId = reservation.id;
+        detailActions(previous, reservation).edit(guestOnly);
+        if (previous.thread.form) previous.thread.form.fromList = true;
+      })(id),
       openOptions: function () { util.send('OPEN_OPTIONS', { section: 'server' }); },
       openWebAll: function () {
         if (canUseDraft(previous, 'list')) util.send('OPEN_WEB', { path: '/reservations' });
@@ -939,7 +1063,11 @@
       openPaste: function () {
         if (!canUseDraft(previous, 'list')) return;
         previous.thread.saveNotice = '';
-        previous.thread.paste ||= { text: '', error: null };
+        const selection = document.getSelection?.();
+        const region = selection && !selection.isCollapsed && sel.messageRegion?.();
+        const selected = region && region.contains(selection.anchorNode) && region.contains(selection.focusNode)
+          ? selection.toString().trim() : '';
+        previous.thread.paste ||= { text: selected, error: null };
         previous.thread.view = 'paste';
         render(true);
       },
@@ -947,6 +1075,7 @@
         previous.thread.view = 'detail';
         previous.thread.detailId = reservation.id;
         detailActions(previous, reservation).editItems?.();
+        if (previous.thread.itemsEdit) previous.thread.itemsEdit.fromList = true;
       }),
       openCard: onCard(function (reservation) {
         previous.thread.view = 'detail';
@@ -955,9 +1084,9 @@
         ui.body.scrollTop = 0;
       }),
       changeStatus: onCard(function (reservation, card, to) {
-        if (to === 'delete' && (!canDelete || view !== 'detail')) return;
+        if (to === 'delete' && !canDelete) return;
         if (to === 'visited' && (reservation.status !== 'confirmed' || !reservation.confirmedAt)) return;
-        if (to === 'confirmed' && (reservation.status !== 'reviewing' || !reservation.confirmedAt || reservation.amount == null)) return;
+        if (!['delete', 'visited', 'cancelled'].includes(to)) return;
         clearCardEdit(card);
         card.confirmOpen = to;
         card.snapshot = reservation.updatedAt;
@@ -968,8 +1097,8 @@
       editDate: onCard(function (reservation, card) {
         if (reservation.amount == null || !['reviewing', 'confirmed'].includes(reservation.status)) return;
         clearCardEdit(card);
-        const first = reservation.preferred?.[0];
-        card.confirmOpen = reservation.confirmedAt ? 'change' : 'schedule';
+        const first = reservation.preferred?.find(p => p.at || p.date);
+        card.confirmOpen = reservation.status === 'confirmed' ? 'change' : 'confirm';
         card.snapshot = reservation.updatedAt;
         card.confirmedAtInput = root.msToKstWall(Date.parse(reservation.confirmedAt || first?.at)) || first?.date || '';
         card.error = card.notice = '';
@@ -994,21 +1123,22 @@
         }
         const id = reservation.id;
         if (mode === 'delete') {
-          if (canDelete && view === 'detail') changeCard(previous, reservation, card, 'RESV_DELETE', { id });
+          if (canDelete) changeCard(previous, reservation, card, 'RESV_DELETE', { id });
           return;
         }
-        if (mode === 'schedule' || mode === 'change') {
+        if (mode === 'confirm' || mode === 'change') {
           const ms = root.kstWallToMs(card.confirmedAtInput);
           if (ms === null || reservation.amount == null) {
             card.error = reservation.amount == null ? '정산을 먼저 저장하세요.' : '예약 날짜와 시간을 확인하세요.';
             render(true);
             return;
           }
-          changeCard(previous, reservation, card, 'RESV_SET_CONFIRMED_AT', { id, confirmedAt: new Date(ms).toISOString() });
+          const confirmedAt = new Date(ms).toISOString();
+          if (mode === 'confirm') changeCard(previous, reservation, card, 'RESV_STATUS', { id, to: 'confirmed', confirmedAt });
+          else changeCard(previous, reservation, card, 'RESV_SET_CONFIRMED_AT', { id, confirmedAt });
           return;
         }
         const payload = { id, to: mode };
-        if (mode === 'confirmed') payload.confirmedAt = reservation.confirmedAt;
         if (mode === 'visited') payload.visitDate = root.kstDateOf(Date.parse(reservation.confirmedAt));
         if (mode === 'cancelled') payload.cancelReason = card.reason || null;
         changeCard(previous, reservation, card, 'RESV_STATUS', payload);
@@ -1023,11 +1153,10 @@
     card.snapshot = null;
   }
 
-  function cardResultNotice(reservation, result, type) {
+  function cardResultNotice(result, type) {
     if (result.autoVisited) return '지난 예약이라 방문완료 처리했습니다.';
-    if (type === 'RESV_SET_CONFIRMED_AT') return result.status === 'confirmed'
-      ? '예약 일시를 변경했습니다.' : '일정을 저장했습니다. 예약을 최종 확정하세요.';
-    return '상태를 ' + views.statuses[result.status] + '(으)로 바꿨습니다.';
+    if (type === 'RESV_SET_CONFIRMED_AT') return '예약 일시를 변경했습니다.';
+    return { confirmed: '예약을 확정했습니다.', visited: '방문완료로 처리했습니다.', cancelled: '예약을 취소했습니다.' }[result.status] || '예약을 저장했습니다.';
   }
 
   async function changeCard(previous, reservation, card, type, payload) {
@@ -1056,7 +1185,16 @@
     }
     if (result && result.ok && result.reservation?.id === reservation.id) {
       clearCardEdit(card);
-      card.notice = cardResultNotice(reservation, result.reservation, type);
+      card.notice = cardResultNotice(result.reservation, type);
+      const thread = previous.thread;
+      if (!views.ongoing(result.reservation)) {
+        if (thread.view === 'detail' && thread.detailId === reservation.id) {
+          thread.view = 'list';
+          thread.detailId = null;
+        }
+        thread.saveNotice = card.notice;
+        card.notice = '';
+      } else thread.saveNotice = '';
       applyReservation(previous, result.reservation);
       return;
     }
@@ -1096,22 +1234,67 @@
       context.assetId === assetId && context.threadId === threadId;
   }
 
-  async function lookup(assetId, threadId) {
+  // 대시보드나 다른 상담사가 처리한 예약도 목록에 반영한다.
+  // 날짜·취소 사유 입력 중이거나 다른 화면으로 넘어갔으면 현재 화면을 유지한다.
+  function canSyncList(thread) {
+    return ['list', 'detail'].includes(thread?.view) && !document.hidden && !state.hiddenByDialog &&
+      !Object.values(thread.cardUi).some(card => card.busy || card.confirmOpen);
+  }
+
+  function syncList() {
+    if (!state.open || auth !== 'in' || activeLookup || !canSyncList(context.thread)) return;
+    lookup(context.assetId, context.threadId, true);
+  }
+
+  document.addEventListener('visibilitychange', syncList);
+  window.addEventListener('focus', syncList);
+  const syncTimer = setInterval(syncList, 60000);
+  syncTimer?.unref?.();
+
+  function currentNickname() {
+    const { assetId, threadId, channel } = context;
+    const channels = channel === 'all' ? ['instagram_direct', 'wec'] : [channel];
+    const matches = channels.map(c => ({
+      channel: c, nickname: sel.threadCustomerName?.(assetId, threadId, c, channel === 'all')
+    })).filter(m => m.nickname);
+    return matches.length === 1 ? matches[0] : {};
+  }
+
+  async function lookup(assetId, threadId, silent = false) {
     refreshContext();
     if (!canLookup(assetId, threadId) || activeLookup) return;
     invalidateLookup();
     const thread = context.thread;
     const number = requestNumber;
     activeLookup = { thread };
-    thread.list.status = 'loading';
-    render(false);
+    if (!silent) {
+      thread.list.status = 'loading';
+      render(false);
+    }
 
-    const result = await util.send('RESV_LIST', { assetId, threadId });
+    const identity = currentNickname();
+    const result = await util.send('RESV_LIST', { assetId, threadId, ...identity });
     refreshContext();
     if (number !== requestNumber || context.thread !== thread || !canLookup(assetId, threadId)) return;
     activeLookup = null;
+    if (silent && !canSyncList(thread)) return;
     if (result && result.ok && Array.isArray(result.reservations)) {
-      thread.list = { status: 'ok', items: result.reservations, fetchedAt: Date.now() };
+      thread.nextNicknameCheck = Date.now() + 1500;
+      if (silent && thread.list.status === 'ok' && thread.list.matchWarning === result.matchWarning &&
+          thread.list.nickname === identity.nickname && thread.list.channel === identity.channel && thread.list.items.length === result.reservations.length &&
+          result.reservations.every((item, index) => {
+            const old = thread.list.items[index];
+            return old.id === item.id && old.updatedAt === item.updatedAt && old.status === item.status;
+          })) {
+        thread.list.fetchedAt = Date.now();
+        return;
+      }
+      const before = thread.view === 'detail' && thread.list.items.find(r => r.id === thread.detailId);
+      if (before && views.ongoing(before) && result.reservations.some(r => r.id === before.id && !views.ongoing(r))) {
+        thread.view = 'list';
+        thread.detailId = null;
+      }
+      thread.list = { status: 'ok', items: result.reservations, fetchedAt: Date.now(), ...identity, matchWarning: result.matchWarning };
       for (const item of result.reservations) {
         const card = thread.cardUi[item.id];
         if (card?.confirmOpen && !card.busy && card.snapshot !== item.updatedAt) {
@@ -1251,6 +1434,15 @@
     }
     state.hiddenByDialog = dialog;
     context = { channel, assetId, threadId, thread, auth, available, blocked, session, navigation };
+    // 대화 URL보다 목록 이름이 늦게 나타나도 최초 조회를 보완한다.
+    if (!changed && !activeLookup && canLookup(assetId, threadId) && canSyncList(thread) &&
+        thread.list.status === 'ok' && Date.now() >= (thread.nextNicknameCheck || 0)) {
+      thread.nextNicknameCheck = Date.now() + 3000;
+      const identity = currentNickname();
+      if (identity.nickname && (identity.nickname !== thread.list.nickname || identity.channel !== thread.list.channel)) {
+        lookup(assetId, threadId, true);
+      }
+    }
     // Meta가 목록을 늦게 그리는 경우 입력창만 갱신해 작성 중인 다른 칸의 포커스를 지킨다.
     if (!changed && !dialog && state.open && auth === 'in' && thread && ui) {
       const draft = thread.view === 'paste' ? thread.paste : thread.view === 'form' ? thread.form : null;
