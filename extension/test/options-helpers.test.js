@@ -89,11 +89,11 @@ test('sample Slack preview follows preview length and phone mask settings', () =
   const now = Date.now();
   const masked = H.splitSlackPreview(slack.buildSlackPayload(H.sampleSlackItem(now), { slackPreviewMaxLen: 20, slackMaskPhone: true, accountName: '' }, now));
   assert.match(masked.head, /\[Instagram\] 새 메시지/);
-  assert.ok(masked.lines.some((l) => /^보낸 사람: .*\*/.test(l) && l.endsWith('5678')));
+  assert.ok(masked.lines.some((l) => /^닉네임: .*\*/.test(l) && l.endsWith('5678')));
   assert.ok(masked.lines.some((l) => l.startsWith('내용: ') && l.endsWith('...')));
   const plain = H.splitSlackPreview(slack.buildSlackPayload(H.sampleSlackItem(now), { slackPreviewMaxLen: 1000, slackMaskPhone: false, accountName: '상담' }, now));
   assert.match(plain.head, /^\[상담\]/);
-  assert.ok(plain.lines.some((l) => l === '보낸 사람: +82 10-1234-5678'));
+  assert.ok(plain.lines.some((l) => l === '닉네임: +82 10-1234-5678'));
   assert.ok(!plain.lines.some((l) => l.endsWith('...')));
 });
 

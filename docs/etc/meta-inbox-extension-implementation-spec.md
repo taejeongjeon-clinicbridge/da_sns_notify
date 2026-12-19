@@ -374,12 +374,13 @@ Incoming Webhook에 POST. 본문은 JSON, text 필드와 blocks를 함께 보낸
 
 ```
 [WhatsApp] 새 메시지
-보낸 사람: Hong G***
+닉네임: Sunny
 내용: 예약 가능한 시간이 궁금합니다...
 감지: 14:02
 수신함 열기: https://business.facebook.com/latest/inbox/wec
 ```
 
+- Instagram과 WhatsApp 모두 대화 목록 첫 줄의 닉네임을 표시한다. 건수만 감지하면 닉네임을 미확인으로 표시하고, 이후 보충 알림에 확인된 닉네임을 표시한다.
 - 미리보기는 slackPreviewMaxLen 글자로 자른다.
 - 미리보기가 "*Message can't be displayed*"로 시작하면 내용 줄을 "수신함에서 표시되지 않는 유형입니다. WhatsApp Business 앱에서 확인하세요"로 바꾼다.
 - slackMaskPhone이 켜져 있고 이름이 숫자로만 된 전화번호면 뒤 4자리만 남기고 가린다.

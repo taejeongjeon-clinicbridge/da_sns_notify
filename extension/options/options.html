@@ -155,13 +155,13 @@
 
           <section class="card" id="card-slack-content" aria-labelledby="h-slack-content">
             <h2 id="h-slack-content">알림 내용</h2>
-            <p class="sub">Slack 알림에 넣는 미리보기를 정합니다.</p>
+            <p class="sub">대화 목록의 닉네임을 알림에 표시합니다. 건수만 먼저 감지되면 닉네임은 미확인으로 표시됩니다.</p>
             <div class="row">
               <div class="lbl"><label for="slackPreviewMaxLen"><b>미리보기 길이</b></label><small>메시지 내용을 이 글자 수까지만 보냅니다.</small></div>
               <select class="inp auto" id="slackPreviewMaxLen"></select>
             </div>
             <div class="row">
-              <div class="lbl"><b id="lbl-slackMaskPhone">전화번호 가리기</b><small id="desc-slackMaskPhone">보낸 사람 이름이 전화번호이면 뒤 4자리만 남깁니다.</small></div>
+              <div class="lbl"><b id="lbl-slackMaskPhone">전화번호 가리기</b><small id="desc-slackMaskPhone">닉네임이 전화번호이면 뒤 4자리만 남깁니다.</small></div>
               <button type="button" class="sw" role="switch" id="slackMaskPhone" aria-checked="false" aria-labelledby="lbl-slackMaskPhone" aria-describedby="desc-slackMaskPhone"></button>
             </div>
             <p class="cap">알림 예시 (지금 설정 반영, 예시 메시지)</p>
@@ -183,7 +183,7 @@
               <summary><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 4 4-4 4"/></svg>자세히</summary>
               <ul>
                 <li>수신함 탭을 닫지 않습니다. 상담하던 탭에서 광고 관리 등 수신함 밖으로 이동하면 감지가 멈춥니다. 다른 화면은 새 탭에서 엽니다.</li>
-                <li>두 채널 모두 발신자와 미리보기를 받고 싶으면 Instagram 탭과 WhatsApp 탭을 하나씩 열어 둡니다.</li>
+                <li>두 채널 모두 닉네임과 미리보기를 받으려면 Instagram 탭과 WhatsApp 탭을 하나씩 열어 둡니다.</li>
                 <li>브라우저의 탭 절전(메모리 절약) 대상에서 business.facebook.com을 제외합니다.</li>
                 <li>여러 사람이 각자 설치하면 같은 알림이 사람 수만큼 게시됩니다. 알림 담당 브라우저 1대에서만 "Slack 알림 사용"을 켜고, 나머지 브라우저에서는 끄세요(끄면 오류로 표시되지 않습니다).</li>
                 <li>Slack 알림을 켠 브라우저(알림 담당)가 이름 미확인 인입과 5분마다의 감지 신호도 서버로 보냅니다. 알림 담당 브라우저는 한 대만 둡니다.</li>

@@ -15,10 +15,11 @@ test('escapeSlackText escapes &, <, >', () => {
   assert.equal(K.escapeSlackText('a & <b>'), 'a &amp; &lt;b&gt;');
 });
 
-test('detailed notice: channel label, sender, preview, inbox link to the remote desktop session', () => {
+test('detailed notice: channel label, nickname, preview, inbox link to the remote desktop session', () => {
   const p = K.buildSlackPayload(base, settings, 0);
   assert.match(p.text, /^\[WhatsApp\] 새 메시지/);
-  assert.match(p.text, /보낸 사람: Hong Gildong/);
+  assert.match(p.text, /닉네임: Hong Gildong/);
+  assert.equal(p.blocks[0].text.text.split('\n')[1], '닉네임: Hong Gildong');
   assert.match(p.text, /내용: 예약 가능한 시간이 궁금합니다/);
   assert.match(p.text, /수신함 열기: https:\/\/remotedesktop\.google\.com\/access\/session\/f7455f7a-11ba-3cde-5db9-e240570664dd$/);
   assert.match(p.blocks[1].text.text, /^<https:\/\/remotedesktop\.google\.com\/access\/session\/f7455f7a-11ba-3cde-5db9-e240570664dd\|수신함 열기>$/);
@@ -35,6 +36,19 @@ test('count-only notice names where to look and shows how many conversations arr
   const p = K.buildSlackPayload({ ...base, channel: 'instagram_direct', count: 3, sender: null, preview: null }, settings, 0);
   assert.match(p.text, /^\[Instagram\] 새 메시지 \(대화 3개\)/);
   assert.match(p.text, /수신함의 Instagram 탭에서 확인하세요/);
+  assert.equal(p.text.split('\n')[1], '닉네임: 미확인');
+  assert.equal(p.blocks[0].text.text.split('\n')[1], '닉네임: 미확인');
+});
+
+test('Instagram list and follow-up alerts show the inbox nickname once, including @', () => {
+  for (const type of ['list', 'supplement']) {
+    const p = K.buildSlackPayload({ ...base, type, channel: 'instagram_direct', sender: '@mira.7' }, settings, 0);
+    for (const text of [p.text, p.blocks[0].text.text]) {
+      assert.match(text, /\[Instagram\]/);
+      assert.equal(text.split('\n')[1], '닉네임: @mira.7');
+      assert.equal(text.split('@mira.7').length, 2);
+    }
+  }
 });
 
 test('manual hint is added only to count-only notices', () => {
@@ -54,7 +68,8 @@ test('away, supplement and unsupported-type wording', () => {
 
 test('preview is cut to slackPreviewMaxLen and phone names are masked', () => {
   const p = K.buildSlackPayload({ ...base, sender: '821012345678', preview: 'Z'.repeat(300) }, settings, 0);
-  assert.match(p.text, /보낸 사람: \*{8}5678/);
+  assert.match(p.text, /닉네임: \*{8}5678/);
+  assert.doesNotMatch(allText(p), /821012345678/);
   assert.equal((p.text.match(/Z/g) || []).length, 100);
 });
 

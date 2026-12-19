@@ -75,12 +75,11 @@
     // 보충 알림은 "[채널]" 제목을 쓰지 않고 문구 자체에 채널이 들어 있다.
     const head = item.type === 'supplement' ? (acct ? acct + ' ' : '') + title : acct + '[' + label + '] ' + title;
 
-    const lines = [];
+    // sender는 대화 목록 첫 줄의 메신저 닉네임이다. 건수만 먼저 오면 후속 알림에서 보충한다.
+    const nickname = typeof item.sender === 'string' ? item.sender.trim() : '';
+    const display = settings.slackMaskPhone ? maskPhone(nickname) : nickname;
+    const lines = [{ k: '닉네임: ', v: display ? cut(display, 100) : '미확인' }];
     if (detailed) {
-      if (item.sender) {
-        const name = settings.slackMaskPhone ? maskPhone(item.sender) : item.sender;
-        lines.push({ k: '보낸 사람: ', v: cut(name, 100) });
-      }
       if (item.preview) {
         const unsupported = String(item.preview).indexOf(UNSUPPORTED_PREFIX) === 0;
         const max = Number(settings.slackPreviewMaxLen) > 0 ? Number(settings.slackPreviewMaxLen) : 100;
