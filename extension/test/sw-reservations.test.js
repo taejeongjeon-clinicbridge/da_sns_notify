@@ -46,7 +46,8 @@ async function setup(initial, options) {
 test('reservation messages are content-only and all reservation requests run outside the serial queue', async () => {
   const { env, send } = await setup({});
   const apiTypes = [
-    'RESV_LIST', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS'
+    'RESV_LIST', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT',
+    'RESV_SET_FIELDS', 'RESV_SET_ITEMS'
   ];
   const unqueuedTypes = vm.runInContext('UNQUEUED_TYPES', env.ctx);
   assert.deepEqual(unqueuedTypes.filter((type) => type.startsWith('RESV_')), apiTypes);

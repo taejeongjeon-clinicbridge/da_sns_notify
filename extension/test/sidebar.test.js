@@ -44,10 +44,10 @@ function setup(options = {}) {
       }
       if (type === 'GET_SERVER_STATUS') {
         if (options.delayAuth) return new Promise(resolve => { respondAuth = resolve; });
-        return Promise.resolve({ ok: true, auth: options.auth || 'in' });
+        return Promise.resolve({ ok: true, auth: options.auth || 'in', ...(options.role ? { role: options.role } : {}) });
       }
       if (type === 'RESV_LIST') return new Promise(resolve => { loads.push({ ...payload, resolve }); });
-      if (['RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_CREATE', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS'].includes(type)) {
+      if (['RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_DELETE', 'RESV_CREATE', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS'].includes(type)) {
         return new Promise(resolve => { changes.push({ type, payload, resolve }); });
       }
       return Promise.resolve({ ok: false });
@@ -294,18 +294,27 @@ function reservation(overrides = {}) {
   };
 }
 
-async function loadCard(item) {
-  const env = setup();
+async function loadCard(item, options) {
+  const env = setup(options);
   await flush();
   env.loads[0].resolve({ ok: true, reservations: [item] });
   await flush();
-  env.pressStatus = status => env.body().querySelector('.mbx-resv-status.' + status).click();
+  env.button = label => env.body().querySelectorAll('button').find(button => button.textContent === label) || null;
+  env.press = label => {
+    const button = env.button(label);
+    assert.ok(button, 'missing button ' + label);
+    button.click();
+  };
   env.submitDate = () => env.body().querySelector('.mbx-resv-card-note .mbx-resv-primary').click();
-  env.inputDate = () => env.body().querySelector('input');
-  env.enterDate = value => {
-    const input = env.inputDate();
-    input.value = value;
-    dispatch(input, new FakeEvent('input'));
+  env.dateInputs = () => [
+    env.body().querySelector('[aria-label="예약 날짜"]'),
+    env.body().querySelector('[aria-label="예약 시각"]')
+  ];
+  env.enterDate = (day, time) => {
+    const [date, clock] = env.dateInputs();
+    date.value = day;
+    clock.value = time;
+    dispatch(clock, new FakeEvent('input'));
   };
   return env;
 }
@@ -316,7 +325,6 @@ test('detail and list open their web paths and a missing detail returns to the l
   press('웹 예약 관리 열기');
   env.body().querySelector('.mbx-resv-card-open').click();
   assert.match(env.body().textContent, /Sample Customer/);
-  assert.equal(env.body().querySelector('.mbx-resv-status'), null);
   press('웹에서 열기');
   assert.deepEqual(env.sends.filter(message => message.type === 'OPEN_WEB'), [
     { type: 'OPEN_WEB', path: '/reservations' },
@@ -330,156 +338,190 @@ test('detail and list open their web paths and a missing detail returns to the l
   assert.match(env.body().textContent, /등록된 예약이 없습니다/);
 });
 
-test('opening a card sends no status request, and two clicks on one status send once', async () => {
-  const item = reservation({ confirmedAt: FUTURE });
+test('opening a card sends no status request, and a confirmation asks first and sends once', async () => {
+  const item = reservation({ confirmedAt: FUTURE, amount: 100000, updatedAt: 'u1' });
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
   assert.equal(env.sidebar.currentContext().thread.detailId, CARD_ID);
   assert.equal(env.changes.length, 0);
   env.panel().querySelector('[aria-label="예약 목록으로 돌아가기"]').click();
 
-  const confirm = env.body().querySelector('.mbx-resv-status.confirmed');
-  confirm.click();
-  confirm.click();
+  env.press('예약 확정');
+  assert.equal(env.changes.length, 0);
+  assert.match(env.body().textContent, /정산 금액 100,000원으로 예약을 확정할까요/);
+  env.submitDate();
+  env.submitDate();
   assert.equal(env.changes.length, 1);
-  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'confirmed' });
-  assert.equal(env.body().querySelector('.mbx-resv-status.cancelled').disabled, true);
+  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'confirmed', confirmedAt: FUTURE });
   assert.equal(env.body().querySelector('.mbx-resv-card-open').disabled, true);
-  env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'confirmed', visitDate: '2099-12-20' } });
+  env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'confirmed', updatedAt: 'u2' } });
   await flush();
-  assert.match(env.body().textContent, /확정했습니다. 금액이 없어/);
-  assert.equal(env.body().querySelector('.mbx-resv-status.confirmed').getAttribute('aria-pressed'), 'true');
+  assert.match(env.body().textContent, /상태를 예약 확정\(으\)로 바꿨습니다/);
+  assert.ok(env.button('방문완료'));
   assert.equal(env.loads.length, 2);
 });
 
-test('past confirmations use the timed preference, date-only preferences wait, and blank input is local', async () => {
-  const item = reservation({
-    confirmedAt: PAST, preferred: [{ at: FUTURE, date: '2099-12-20' }]
-  });
+test('scheduling needs a settlement, fills the first preference, and blank or date-only input stays local', async () => {
+  const unsettled = await loadCard(reservation({ preferred: [{ at: FUTURE, date: '2099-12-20' }] }));
+  assert.equal(unsettled.button('일정 확정').disabled, true);
+  assert.match(unsettled.body().textContent, /정산을 먼저 저장하세요/);
+  // 버튼이 막혀 있어도 동작 자체가 정산 전 일정 확정을 거부한다.
+  unsettled.press('일정 확정');
+  assert.equal(unsettled.body().querySelector('[aria-label="예약 날짜"]'), null);
+  assert.equal(unsettled.changes.length, 0);
+
+  const item = reservation({ amount: 0, preferred: [{ at: FUTURE, date: '2099-12-20' }], updatedAt: 'u1' });
   const env = await loadCard(item);
-  env.pressStatus('confirmed');
-  assert.equal(env.inputDate().value, '2099-12-20T01:10');
+  env.press('일정 확정');
+  assert.deepEqual(env.dateInputs().map(input => input.value), ['2099-12-20', '01:10']);
+  assert.ok(env.button('1순위 2099-12-20 01:10'));
   assert.equal(env.changes.length, 0);
   env.submitDate();
-  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'confirmed', confirmedAt: FUTURE });
+  assert.equal(env.changes[0].type, 'RESV_SET_CONFIRMED_AT');
+  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, confirmedAt: FUTURE });
   env.changes[0].resolve({ ok: false, status: 422, message: '일시를 확인하세요.' });
   await flush();
-  assert.equal(env.inputDate().value, '2099-12-20T01:10');
+  assert.deepEqual(env.dateInputs().map(input => input.value), ['2099-12-20', '01:10']);
   assert.match(env.body().textContent, /일시를 확인하세요/);
-  assert.equal(env.body().querySelector('.mbx-resv-status.reviewing').getAttribute('aria-pressed'), 'true');
+  env.submitDate();
+  env.changes[1].resolve({ ok: true, reservation: { ...item, confirmedAt: FUTURE, updatedAt: 'u2' } });
+  await flush();
+  assert.match(env.body().textContent, /일정을 저장했습니다. 예약을 최종 확정하세요/);
+  assert.ok(env.button('예약 확정'));
 
-  const dateOnly = await loadCard(reservation({ preferred: [{ at: null, date: '2099-12-20' }] }));
-  dateOnly.pressStatus('confirmed');
-  assert.equal(dateOnly.inputDate().value, '');
+  const dateOnly = await loadCard(reservation({ amount: 0, preferred: [{ at: null, date: '2099-12-20' }] }));
+  dateOnly.press('일정 확정');
+  assert.deepEqual(dateOnly.dateInputs().map(input => input.value), ['2099-12-20', '']);
   dateOnly.submitDate();
   assert.equal(dateOnly.changes.length, 0);
-  assert.match(dateOnly.body().textContent, /확정 일시를 넣으세요/);
+  assert.match(dateOnly.body().textContent, /예약 날짜와 시간을 확인하세요/);
 });
 
-test('today in Korea reuses the existing time, and the server can still require a new time', async () => {
-  const day = kst.kstDateOf(Date.now());
-  const confirmedAt = new Date(kst.kstWallToMs(day + 'T00:00')).toISOString();
-  const env = await loadCard(reservation({ confirmedAt, preferred: [{ at: FUTURE, date: '2099-12-20' }] }));
-  env.pressStatus('confirmed');
-  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'confirmed' });
-  env.changes[0].resolve({ ok: false, status: 422, code: 'CONFIRM_NEEDS_NEW_DATETIME', message: '새 확정 일시를 넣으세요.' });
-  await flush();
-  assert.equal(env.inputDate().value, '2099-12-20T01:10');
-  assert.match(env.body().textContent, /새 확정 일시를 넣으세요/);
-});
-
-test('visit and cancellation send only id and status and use the server visit date', async () => {
-  const item = reservation({ confirmedAt: FUTURE });
+test('a visit sends the confirmed Korean date and a cancellation sends its optional reason', async () => {
+  const item = reservation({ status: 'confirmed', confirmedAt: FUTURE, amount: 1 });
   const env = await loadCard(item);
-  env.pressStatus('visited');
-  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'visited' });
-  env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'visited', visitDate: '2026-12-16' } });
+  env.press('방문완료');
+  assert.match(env.body().textContent, /이 예약 일시로 방문완료 처리할까요/);
+  env.submitDate();
+  assert.deepEqual(env.changes[0].payload, { id: CARD_ID, to: 'visited', visitDate: '2099-12-20' });
+  // 서버가 정한 방문일이 예약일과 다르면 서버 값을 보인다.
+  env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'visited', visitDate: '2099-12-22' } });
   await flush();
-  assert.match(env.body().textContent, /12\/16 방문/);
-  env.pressStatus('cancelled');
-  assert.deepEqual(env.changes[1].payload, { id: CARD_ID, to: 'cancelled' });
-  env.changes[1].resolve({ ok: true, reservation: { ...item, status: 'cancelled', visitDate: '2026-12-16' } });
-  await flush();
-  assert.equal(env.body().querySelector('.mbx-resv-status.cancelled').getAttribute('aria-pressed'), 'true');
-  env.pressStatus('reviewing');
-  assert.deepEqual(env.changes[2].payload, { id: CARD_ID, to: 'reviewing' });
+  assert.match(env.body().textContent, /12\/22 방문/);
+  assert.equal(env.button('예약 취소'), null);
+
+  const reviewing = reservation({ amount: 1 });
+  for (const [reason, expected] of [['no_show', 'no_show'], ['', null]]) {
+    const other = await loadCard(reviewing);
+    other.press('예약 취소');
+    const select = other.body().querySelector('select');
+    select.value = reason;
+    dispatch(select, new FakeEvent('change'));
+    other.submitDate();
+    assert.deepEqual(other.changes[0].payload, { id: CARD_ID, to: 'cancelled', cancelReason: expected });
+  }
 });
 
 test('404, disconnection and list failure preserve the last card and in-progress time', async () => {
-  const item = reservation({ status: 'confirmed', confirmedAt: FUTURE });
+  const item = reservation({ status: 'confirmed', confirmedAt: FUTURE, amount: 1 });
   const env = await loadCard(item);
-  env.body().querySelector('.mbx-resv-card-link').click();
-  env.enterDate('2099-12-21T14:20');
+  env.press('일정 변경');
+  assert.deepEqual(env.dateInputs().map(input => input.value), ['2099-12-20', '01:10']);
+  env.enterDate('2099-12-21', '14:20');
   for (const error of [{ ok: false, status: 404 }, { ok: false, code: 'DISCONNECTED' }]) {
     env.submitDate();
     assert.deepEqual(env.changes.at(-1).payload, { id: CARD_ID, confirmedAt: '2099-12-21T05:20:00.000Z' });
     env.changes.at(-1).resolve(error);
     await flush();
-    assert.equal(env.inputDate().value, '2099-12-21T14:20');
-    assert.equal(env.body().querySelector('.mbx-resv-status.confirmed').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(env.dateInputs().map(input => input.value), ['2099-12-21', '14:20']);
   }
+  assert.match(env.body().textContent, /예약을 변경하지 못했습니다/);
   env.sidebar.lookup('1', 'A');
   env.loads[1].resolve({ ok: false, status: 503 });
   await flush();
   assert.match(env.body().textContent, /예약을 불러오지 못했습니다/);
-  assert.equal(env.inputDate().value, '2099-12-21T14:20');
+  assert.deepEqual(env.dateInputs().map(input => input.value), ['2099-12-21', '14:20']);
 });
 
-test('confirmation race displays the server time and warns that another time won', async () => {
-  const item = reservation();
+test('a reservation changed elsewhere closes an open action instead of sending it', async () => {
+  const item = reservation({ confirmedAt: FUTURE, amount: 1, updatedAt: 'u1' });
   const env = await loadCard(item);
-  env.pressStatus('confirmed');
-  env.enterDate('2099-12-21T14:20');
-  env.submitDate();
-  env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'confirmed', confirmedAt: FUTURE } });
+  env.press('예약 확정');
+  env.sidebar.lookup('1', 'A');
+  env.loads[1].resolve({ ok: true, reservations: [{ ...item, amount: 2, updatedAt: 'u2' }] });
   await flush();
-  assert.match(env.body().textContent, /12\/20 01:10 확정/);
-  assert.match(env.body().textContent, /이미 다른 일시로 확정됐습니다/);
+  assert.match(env.body().textContent, /예약이 변경됐습니다. 내용을 확인한 뒤 다시 선택하세요/);
+  assert.equal(env.body().querySelector('.mbx-resv-card-note .mbx-resv-primary'), null);
+  assert.equal(env.changes.length, 0);
+
+  // 창을 연 뒤 다른 저장으로 예약이 바뀌면 누르는 순간에 막는다.
+  const second = await loadCard(item);
+  second.press('예약 확정');
+  second.sidebar.applyReservation(second.sidebar.currentContext(), { ...item, updatedAt: 'u3' });
+  second.submitDate();
+  assert.equal(second.changes.length, 0);
+  assert.match(second.body().textContent, /예약이 변경됐습니다/);
 });
 
-test('changing a time uses server status and distinguishes immediate auto-visit from a racing update', async () => {
-  const item = reservation({ status: 'confirmed', confirmedAt: FUTURE });
-  for (const { wall, reply, notice } of [
+test('changing a time reports an immediate automatic visit separately from a plain change', async () => {
+  const item = reservation({ status: 'confirmed', confirmedAt: FUTURE, amount: 1 });
+  for (const { day, time, reply, notice } of [
+    { day: '2099-12-21', time: '14:20', reply: {}, notice: /예약 일시를 변경했습니다/ },
     {
-      wall: '2099-12-21T14:20',
-      reply: { status: 'visited', autoVisited: true, visitDate: '2026-12-16' },
-      notice: /예약 상태가 바뀌었습니다/
-    },
-    {
-      wall: '2001-12-20T01:10',
+      day: '2001-12-20', time: '01:10',
       reply: { status: 'visited', autoVisited: true, visitDate: '2001-12-20', confirmedAt: PAST },
-      notice: /방문일이 이미 지난 날짜라 방문완료로 바로 바뀌었습니다/
+      notice: /지난 예약이라 방문완료 처리했습니다/
     }
   ]) {
     const env = await loadCard(item);
-    env.body().querySelector('.mbx-resv-card-link').click();
-    env.enterDate(wall);
+    env.press('일정 변경');
+    env.enterDate(day, time);
     env.submitDate();
     assert.equal(env.changes[0].type, 'RESV_SET_CONFIRMED_AT');
     env.changes[0].resolve({ ok: true, reservation: { ...item, ...reply } });
     await flush();
     assert.match(env.body().textContent, notice);
-    assert.equal(env.body().querySelector('.mbx-resv-status.visited').getAttribute('aria-pressed'), 'true');
+    assert.equal(env.button('방문완료') === null, reply.status === 'visited');
   }
 });
 
 test('a status response after switching updates only the original conversation', async () => {
-  const item = reservation();
+  const item = reservation({ amount: 1 });
   const env = await loadCard(item);
-  env.pressStatus('cancelled');
+  env.press('예약 취소');
+  env.submitDate();
   env.route.thread = 'B';
   env.sidebar.refreshContext();
-  env.loads[1].resolve({ ok: true, reservations: [reservation({ name: 'Other Customer' })] });
+  env.loads[1].resolve({ ok: true, reservations: [reservation({ name: 'Other Customer', amount: 1 })] });
   await flush();
   env.changes[0].resolve({ ok: true, reservation: { ...item, status: 'cancelled' } });
   await flush();
   assert.match(env.body().textContent, /Other Customer/);
-  assert.equal(env.body().querySelector('.mbx-resv-status.cancelled').getAttribute('aria-pressed'), 'false');
+  assert.doesNotMatch(env.body().textContent, /취소됨/);
   assert.equal(env.loads.length, 2);
   env.route.thread = 'A';
   env.sidebar.refreshContext();
-  assert.equal(env.body().querySelector('.mbx-resv-status.cancelled').getAttribute('aria-pressed'), 'true');
+  assert.match(env.body().textContent, /취소됨/);
   assert.equal(env.loads.length, 3);
+});
+
+test('only an administrator sees delete in the detail, and deleting returns to the list', async () => {
+  const counselor = await loadCard(reservation({ amount: 1 }));
+  counselor.body().querySelector('.mbx-resv-card-open').click();
+  assert.equal(counselor.button('삭제'), null);
+
+  const env = await loadCard(reservation({ amount: 1 }), { role: 'admin' });
+  assert.equal(env.button('삭제'), null);
+  env.body().querySelector('.mbx-resv-card-open').click();
+  env.press('삭제');
+  assert.match(env.body().textContent, /삭제하면 복구할 수 없습니다/);
+  env.submitDate();
+  assert.equal(env.changes[0].type, 'RESV_DELETE');
+  assert.deepEqual(env.changes[0].payload, { id: CARD_ID });
+  env.changes[0].resolve({ ok: true });
+  await flush();
+  assert.equal(env.sidebar.currentContext().thread.view, 'list');
+  assert.match(env.body().textContent, /예약을 삭제했습니다/);
 });
 
 const completeSaves = () => new Promise(resolve => setImmediate(resolve));
@@ -493,6 +535,7 @@ async function openSaveDraft(env) {
   });
   form.fields.name = 'New Name';
   form.items = [{ name: '시술', qty: 2, unitPrice: 30000, eventMonth: null, custom: true, priceItemId: null }];
+  form.includeSettlement = true;
   thread.form = form;
   thread.view = 'form';
   env.sidebar.render();
@@ -511,7 +554,7 @@ function pressSaveButton(env, text) {
 test('creation displays the server card immediately and refreshes its list', async () => {
   const env = setup();
   const { thread, saved } = await openSaveDraft(env);
-  pressSaveButton(env, '저장');
+  pressSaveButton(env, '검토중으로 등록');
   env.changes[0].resolve({ ok: true, existing: false, reservation: saved });
   await completeSaves();
   assert.equal(thread.form, null);
@@ -527,7 +570,7 @@ test('creation displays the server card immediately and refreshes its list', asy
 test('partial reapplication retries only the same items and keeps the patched card on cancel', async () => {
   const env = setup();
   const { thread, form, saved } = await openSaveDraft(env);
-  pressSaveButton(env, '저장');
+  pressSaveButton(env, '검토중으로 등록');
   env.changes[0].resolve({ ok: true, existing: true, reservation: saved });
   await completeSaves();
   pressSaveButton(env, '이번 내용으로 고치기');
@@ -548,7 +591,7 @@ test('partial reapplication retries only the same items and keeps the patched ca
   assert.match(env.shadow.textContent, /예약 항목은 저장했습니다. 시술·금액을 저장하지 못했습니다/);
   assert.equal(env.shadow.querySelector('[name="name"]').disabled, true);
 
-  pressSaveButton(env, '시술·금액 다시 저장');
+  pressSaveButton(env, '정산 다시 저장');
   assert.equal(env.changes[4].type, 'RESV_SET_ITEMS');
   assert.deepEqual(env.changes[4].payload, env.changes[3].payload);
   env.changes[4].resolve({
@@ -565,7 +608,7 @@ test('partial reapplication retries only the same items and keeps the patched ca
 test('a reapplication stays in its starting thread and discards responses after a user change', async () => {
   const env = setup();
   const { thread, saved } = await openSaveDraft(env);
-  pressSaveButton(env, '저장');
+  pressSaveButton(env, '검토중으로 등록');
   env.changes[0].resolve({ ok: true, existing: true, reservation: saved });
   await completeSaves();
   pressSaveButton(env, '이번 내용으로 고치기');
@@ -621,12 +664,12 @@ test('detail preserves a deleted price row and uses the server booking month for
   const item = pricedReservation();
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   assert.match(env.body().textContent, /2026년 12월 가격/);
   assert.match(env.body().textContent, /지난 토닝 · 12월 이벤트/);
   assert.equal(env.body().querySelector('[name="itemUnit0"]').value, 75000);
-  pressEditor(env, '저장');
+  pressEditor(env, '정산 저장');
   assert.equal(env.changes.length, 0);
   assert.equal(env.sidebar.currentContext().thread.view, 'detail');
 });
@@ -635,12 +678,12 @@ test('detail saves one copy of the items, preserves the draft on failure, and us
   const item = pricedReservation();
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   editPrice(env, 'itemUnit0', '39000');
   editPrice(env, 'itemQty0', '2');
   assert.equal(item.items[0].unitPrice, 75000);
-  const save = pressEditor(env, '저장');
+  const save = pressEditor(env, '정산 저장');
   save.click();
   assert.equal(env.changes.length, 1);
   const items = [{ ...item.items[0], unitPrice: 39000, qty: 2 }];
@@ -649,7 +692,7 @@ test('detail saves one copy of the items, preserves the draft on failure, and us
   await flush();
   assert.match(env.panel().textContent, /시술·금액을 저장하지 못했습니다/);
   assert.equal(env.body().querySelector('[name="itemUnit0"]').value, '39000');
-  pressEditor(env, '저장');
+  pressEditor(env, '정산 저장');
   const saved = { ...item, items, amount: 78000 };
   env.changes[1].resolve({ ok: true, reservation: saved });
   await flush();
@@ -664,10 +707,10 @@ test('cancelled reservations hide the editor and a concurrent cancellation offer
   const item = pricedReservation();
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   editPrice(env, 'itemUnit0', '1');
-  pressEditor(env, '저장');
+  pressEditor(env, '정산 저장');
   env.changes[0].resolve({ ok: false, status: 422, code: 'ITEMS_LOCKED_CANCELLED' });
   await flush();
   assert.match(env.panel().textContent, /이 예약을 취소했습니다/);
@@ -676,7 +719,7 @@ test('cancelled reservations hide the editor and a concurrent cancellation offer
   env.loads[1].resolve({ ok: true, reservations: [{ ...item, status: 'cancelled' }] });
   await flush();
   assert.match(env.body().textContent, /취소/);
-  assert.doesNotMatch(env.body().textContent, /시술·금액 수정/);
+  assert.equal(env.panel().querySelectorAll('button').find(button => button.textContent === '정산'), undefined);
   assert.equal(env.changes.length, 1);
 });
 
@@ -684,15 +727,15 @@ test('leaving detail editing writes nothing and ignores a response after changin
   const item = pricedReservation();
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   editPrice(env, 'itemUnit0', '1');
   pressEditor(env, '취소');
   assert.equal(env.changes.length, 0);
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   editPrice(env, 'itemUnit0', '2');
-  pressEditor(env, '저장');
+  pressEditor(env, '정산 저장');
   env.route.thread = 'B';
   env.sidebar.refreshContext();
   env.loads[1].resolve({ ok: true, reservations: [] });
@@ -710,10 +753,10 @@ test('logout invalidates a pending detail save', async () => {
   const item = pricedReservation();
   const env = await loadCard(item);
   env.body().querySelector('.mbx-resv-card-open').click();
-  pressEditor(env, '시술·금액 수정');
+  pressEditor(env, '정산');
   await flush();
   editPrice(env, 'itemUnit0', '1');
-  pressEditor(env, '저장');
+  pressEditor(env, '정산 저장');
   env.handlers.RESV_AUTH_CHANGED({ auth: 'out', identityChanged: true });
   env.changes[0].resolve({ ok: true, reservation: { ...item, amount: 1 } });
   await flush();

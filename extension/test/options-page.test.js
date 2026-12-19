@@ -363,7 +363,7 @@ test('options page: the sends card describes translation and form processing wit
   const card = cardOf('h-sends');
   assert.deepEqual(all(card, /<li><b>(.*?)<\/b>/g), ['인입', '감지 신호', '번역', '예약']);
   for (const phrase of ['계정, 채널', '감지 시각', '열려 있는 채널', '번역할 문장과 대상 언어', 'DeepL',
-    '대화 번호', '[예약 등록]', '[AI로 읽기]', '[다시 읽기]', '시술·금액', 'Anthropic',
+    '대화 번호', '[예약 등록]', '[예약 파싱]', '[다시 읽기]', '정산', 'Anthropic',
     '회사 서버(<span id="sends-host">-</span>)', '누가 보냈는지도 서버에 남습니다.']) {
     assert.ok(card.includes(phrase), phrase);
   }

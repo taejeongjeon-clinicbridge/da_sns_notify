@@ -303,19 +303,69 @@
     return found ? out : null;
   }
 
-  // 목록 항목의 요약 줄. 호출한 쪽은 로그에 남기지 않는다.
-  // 대화 링크의 번호가 현재 대화와 일치할 때만 이름을 가져온다.
+  // 링크 없는 행은 실제 클릭 직후 대화 번호가 바뀔 때만 연결한다.
+  // 목록이 다시 그려지거나 같은 행에 다른 이름이 표시되면 연결을 버린다.
+  let clickedRow = null;
+  function captureRow(event) {
+    if (!event.isTrusted || !listContainer()?.contains(event.target)) return;
+    clickedRow = null;
+    const item = listItems().find(node => node.contains(event.target));
+    if (!item || event.target.closest('[role="menu"],[aria-haspopup="menu"]')) return;
+    const name = itemLines(item)[0];
+    if (!name || name.length > 200) return;
+    clickedRow = { item, name, asset: assetIdFrom(location.href), from: threadIdFrom(location.href),
+      at: Date.now(), thread: null };
+  }
+
+  function trackThread(assetId, threadId) {
+    if (!clickedRow) return;
+    const click = clickedRow;
+    if (!click.item.isConnected || (click.asset && click.asset !== assetId) ||
+        (click.thread ? click.thread !== threadId : Date.now() - click.at > 3000)) {
+      clickedRow = null;
+    } else if (threadId && click.from !== threadId) {
+      click.thread = threadId;
+      click.asset = assetId;
+    }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', captureRow, true);
+  }
+
+  // 링크나 대화 번호가 있으면 이를 우선하고, 선택된 행과 대화 제목도 비교한다.
   function threadCustomerName(assetId, threadId, channel) {
-    if (!assetId || !threadId) return '';
+    if (!assetId || !threadId || typeof document === 'undefined') return '';
+    const selected = new Set();
+    const matched = new Set();
+    let clickedName = '';
     for (const item of listItems()) {
       if (channel !== 'all' && itemChannel(item) !== channel) continue;
       const link = item.closest('a[href*="selected_item_id="]') || item.querySelector('a[href*="selected_item_id="]');
-      if (!link || threadIdFrom(link.href) !== threadId) continue;
-      const account = assetIdFrom(link.href);
+      const row = item.closest('[role="row"]') || item;
+      const id = link ? threadIdFrom(link.href) : row.getAttribute('data-thread-id');
+      if (id && id !== threadId) continue;
+      const account = link ? assetIdFrom(link.href) : row.getAttribute('data-asset-id');
       if (account && account !== assetId) continue;
-      const name = root.parseItemLines(itemLines(item))?.name;
-      if (name && name.length <= 200) return name;
+      const lines = itemLines(item);
+      const name = lines.length > 1 ? lines[0] : item.querySelector('[dir="auto"]')?.textContent?.trim();
+      if (!name || name.length > 200 || /[\r\n]/.test(name)) continue;
+      if (clickedRow?.item === item && clickedRow.thread === threadId && clickedRow.asset === assetId &&
+          clickedRow.name === name) clickedName = name;
+      if (id === threadId) matched.add(name);
+      else if (row.matches('[aria-selected="true"],[aria-current="true"]') ||
+          row.querySelector('[aria-selected="true"],[aria-current="true"]')) selected.add(name);
     }
+    if (matched.size) return matched.size === 1 ? [...matched][0] : '';
+    if (clickedName && (!selected.size || (selected.size === 1 && selected.has(clickedName)))) return clickedName;
+    const region = messageRegion();
+    const label = region?.getAttribute('aria-label') || '';
+    const title = label.match(/^(?:Message list (?:with|for)|Messages with|Conversation with|대화 상대)\s*[:：]?\s+(.+)$/i)?.[1]?.trim();
+    if (title && title.length <= 200 && (region.getAttribute('data-thread-id') === threadId ||
+        (selected.size === 1 && selected.has(title)))) return title;
+    const header = document.querySelector('[data-pagelet*="InboxThreadHeader"]');
+    const heading = header?.querySelector('h1,h2,[role="heading"]')?.textContent?.trim();
+    if (heading && heading.length <= 200 && (header.getAttribute('data-thread-id') === threadId ||
+        (selected.size === 1 && selected.has(heading)))) return heading;
     return '';
   }
 
@@ -370,7 +420,7 @@
     assetIdFrom, threadIdFrom, channelFromPath, parseBadgeText, labelMatches,
     channelTabs, badgeOf, listContainer, listItems, listScrollTop, filterState, joinFilterState, isListOrThreadMenu, messageRegion,
     bubbleFrom, bubbleHasText, bubbleTextEl, composer, submitButton, isSubmitButton, searchValue, dialogOpen,
-    channelOfIconAlt, channelOfHref, channelTabArea, channelBadges, itemLines, itemChannel, threadCustomerName, isBlockedPath, blockedScreen,
+    channelOfIconAlt, channelOfHref, channelTabArea, channelBadges, itemLines, itemChannel, trackThread, threadCustomerName, isBlockedPath, blockedScreen,
     isCaptchaFrame, blockedByElements, isListHeaderControl
   };
 })(typeof module !== 'undefined' && module.exports ? module.exports : (self.MBX = self.MBX || {}));

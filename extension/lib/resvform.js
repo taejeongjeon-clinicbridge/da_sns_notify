@@ -27,7 +27,7 @@
 
   function blankFields() {
     return {
-      name: '',
+      name: '', nameKo: '', concernsKo: '', visitKind: '', companion: '', budget: '', treatmentHistory: '',
       nationality: '',
       birthDate: null,
       phone: '',
@@ -114,6 +114,12 @@
     if (!CHANNELS.includes(form.channel)) errors.channel = '채널을 고르세요.';
     return {
       name,
+      nameKo: textValue(fields.nameKo, 200, 'nameKo', errors),
+      concernsKo: textValue(fields.concernsKo, MAX_TEXT, 'concernsKo', errors, true),
+      visitKind: textValue(fields.visitKind, 100, 'visitKind', errors),
+      companion: textValue(fields.companion, 1000, 'companion', errors),
+      treatmentHistory: textValue(fields.treatmentHistory, 1000, 'treatmentHistory', errors),
+      budget: textValue(fields.budget, 200, 'budget', errors),
       nationality: textValue(fields.nationality, 100, 'nationality', errors),
       birthDate: dateValue(fields.birthDate, 1900, 'birthDate', errors),
       phone: textValue(fields.phone, 100, 'phone', errors),
@@ -180,7 +186,24 @@
 
   function toPatchInput(form) {
     const errors = {};
-    return result(patchFields(form, errors), errors);
+    const patch = patchFields(form, errors);
+    if (form.threadCustomerName !== undefined) {
+      patch.threadCustomerName = textValue(form.threadCustomerName, 200, 'threadCustomerName', errors) || null;
+    }
+    if (form.registeredAtInput) patch.registeredAt = instantValue(form.registeredAtInput, 'registeredAt', errors);
+    else if (form.editing) errors.registeredAt = '등록 날짜와 시간을 확인하세요.';
+    if (form.editing) {
+      delete patch.confirmedAt;
+      if (form.editing.status === 'visited') {
+        patch.visitDate = dateValue(form.visitDate, 2000, 'visitDate', errors);
+        if (!patch.visitDate) errors.visitDate = '방문일을 확인하세요.';
+      }
+      // 화면에 표시한 초기값과 비교해 다른 상담사가 바꾼 항목과 초 단위 시각을 보존한다.
+      for (const [key, value] of Object.entries(form.initial || {})) {
+        if (JSON.stringify(value) === JSON.stringify(patch[key])) delete patch[key];
+      }
+    }
+    return result(patch, errors);
   }
 
   root.blankFields = blankFields;

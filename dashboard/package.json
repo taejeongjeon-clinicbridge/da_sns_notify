@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "dev:mac": "pnpm dev:keys && AUTH_MODE=local AI_PROVIDER=fake LOCAL_AUTO_LOGIN=1 APP_ORIGIN=http://127.0.0.1:3107 AUTH_ISSUER=http://127.0.0.1:3107/dev-issuer next dev --hostname 127.0.0.1 --port 3107",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",

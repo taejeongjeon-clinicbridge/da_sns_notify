@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { LogoutButton } from '@/components/logout-button';
 import { SessionRefresh } from '@/components/session-refresh';
 import { ID_COOKIE } from '@/lib/auth/cookies';
+import { localAdminEmail } from '@/lib/config';
 import { identityFromToken, type Identity } from '@/lib/auth/identity';
 import { log } from '@/lib/log';
 import { AppError } from '@/server/errors';
@@ -25,7 +26,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     }
     // key 가 매번 달라야 router.refresh() 뒤에도 또 401 일 때 새로 mount 되어 되풀이 막기가 돈다.
     // 없으면 effect 가 다시 돌지 않아 "로그인 확인 중…" 에 멈춘다.
-    if (err.status === 401) return <SessionRefresh key={Date.now()} />;
+    if (err.status === 401) return <SessionRefresh key={Date.now()} localEmail={localAdminEmail()} />;
     if (err.status === 403) return <AccessDenied />;
     throw err;
   }

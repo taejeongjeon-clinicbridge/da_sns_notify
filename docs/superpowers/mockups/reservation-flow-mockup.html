@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>예약 관리 · 웹 미리보기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--background,#fff);color:var(--foreground,#142033);font-family:var(--font-sans,system-ui,sans-serif)}
+.web{--ink:#121e32;--dim:#586881;--line:#dfe5ee;--blue:#235edb;--pale:#eff4ff;--green:#057558;--red:#bb3241;--radius-local:12px;color-scheme:light;background:#fff;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.014em;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;container-type:inline-size;accent-color:var(--blue);caret-color:var(--blue);border-radius:var(--radius,12px)}
+.web *{scrollbar-width:thin;scrollbar-color:#bdc9dc transparent}
+::selection{background:#d7e6ff;color:#153268}
+[hidden]{display:none!important}
+h1,h2,h3,p,pre,dd,dl{margin:0}
+h1{font-size:23px;letter-spacing:-.04em}
+h2{font-size:18px;letter-spacing:-.03em}
+h3{font-size:14px}
+small,.hint,.label{font-size:12px;color:var(--dim)}
+button,input,textarea,select{font:inherit;letter-spacing:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+button{background:white;border:1px solid var(--line);display:inline-flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap;border-radius:7px;font-size:13px;font-weight:600;min-height:35px;padding:6px 12px;color:#384961;transition:background .15s,border-color .15s}
+button:not(:disabled):hover{background:#f0f5ff;border-color:#b2c9f8;color:#184fc2}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{background:#f1f3f7;color:#747f93;cursor:not-allowed;border-color:transparent}
+button.primary{background:var(--blue);color:#fff;border-color:transparent}
+button.primary:not(:disabled):hover{background:#164bbf;color:#fff}
+button.subtle{background:transparent;border:1px solid transparent}
+button.compact{font-size:12px;min-height:28px;padding:3px 8px;gap:4px}
+button.icon{width:34px;padding:0;flex:none}
+button.danger{color:var(--red)}
+button.destroy,button.destroy:hover{color:white;background:var(--red);border-color:transparent}
+:focus-visible{outline:2px solid #4079f4;outline-offset:2px}
+svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.compact svg{width:14px;height:14px}
+
+.row,.between,.tabs,.heading,footer,.options,.filter,.strip,.pair{display:flex;align-items:center;gap:8px}
+.between,.heading,.strip{justify-content:space-between}
+main{max-width:1180px;margin:auto;padding:22px 26px}
+.heading{margin-bottom:18px}
+.heading h1{font-size:22px;font-weight:700;line-height:1.35}
+#new{font-size:14px;min-height:38px;padding-inline:15px}
+#find{position:relative;width:218px}
+#find svg{position:absolute;top:10px;left:11px;color:#64748b}
+#find input{margin:0;padding-left:33px;background:#fff;border-color:var(--line);height:36px}
+#filterBtn[aria-expanded=true],#filterBtn.applied{background:var(--pale);color:#1d54c8}
+.strip{gap:12px;align-items:center;margin-bottom:12px}
+.tabs{gap:21px;align-self:stretch;overflow:auto;scrollbar-width:none}
+.tabs button{padding:7px 0 6px;min-height:36px;border-radius:0;border:0;background:white;border-bottom:2px solid transparent;font-weight:500;color:var(--dim);font-size:14px}
+.tabs button:hover:not(:disabled){color:var(--blue);background:white;border-color:#bacffc}
+.tabs button[aria-pressed=true]{border-color:var(--blue);color:#174fc0;font-weight:680}
+.tabs span{font-size:12px;font-variant-numeric:tabular-nums}
+.filter{justify-content:flex-end;gap:14px;margin:0 0 14px;flex-wrap:wrap}
+.filter label{display:flex;gap:7px;align-items:center}
+.filter select{background:white;width:auto;margin:0}
+.list{border:1px solid var(--line);border-radius:12px;overflow-x:auto;scrollbar-width:thin}
+table{border-spacing:0;width:100%;text-align:left;font-size:14px;white-space:nowrap;table-layout:fixed;min-width:516px}
+th,td{padding:0 16px}
+th{font-size:12px;font-weight:550;background:#f7f9fc;color:#52617a;height:42px}
+td{height:60px;border-top:1px solid #e9edf3}
+.colDate{width:22%}.colState{width:14%}.colMoney{width:17%}.colActions{width:152px}
+.right{text-align:right}
+.center{text-align:center}
+tbody .record{cursor:pointer}
+.record:hover{background:#f9fbff}
+.record.open{background:#f1f6ff}
+.identity{display:flex;align-items:center;gap:9px;min-width:0}
+.identity button{flex:0 1 auto;min-width:0;height:36px;justify-content:start;gap:9px;background:transparent;border:0;padding:0;font-size:14px;color:var(--ink);font-weight:600}
+.identity button:not(:disabled):hover{background:transparent}
+.identity svg{width:14px;color:#7788a0;transform:rotate(-90deg)}
+.open .identity svg{transform:none;color:var(--blue)}
+.identity strong,.identity small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.identity strong{font-weight:600}
+.identity small{flex:1;letter-spacing:0;font-size:12px}
+.date{font-size:14px;font-weight:500}
+.date time{margin-left:7px}
+.status{display:inline-flex;gap:7px;align-items:center;color:#45546b;font-weight:550;font-size:13px}
+.status:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--t)}
+.review{color:#955908}.scheduled,.booked{color:#235dc4}.finished{color:#05785c}
+.value,.cash{font-size:14px;font-variant-numeric:tabular-nums;font-weight:550}
+.cash{padding:0;border:0;background:transparent;color:var(--ink)}
+.cash:not(:disabled):hover{background:transparent;text-decoration:underline;text-underline-offset:3px}
+.start{background:#edf4ff;color:#1654c6;border-color:transparent}
+.start.compact,.next.compact{height:31px;border-radius:6px;font-size:13px;padding-inline:10px}
+.next{min-width:69px}
+.next.ready{color:#1851bd;border-color:#bdd1f9}
+.opt{display:flex;align-items:center;justify-content:flex-end;gap:7px}
+.opt button.icon{width:27px;min-height:30px}
+.opt .icon[aria-expanded=true]{background:#e7efff;color:#174ec2}
+.opt .icon svg{width:18px}
+.blank{display:inline-flex;justify-content:center;width:69px;color:#8c9aaa}
+.pair{flex-wrap:wrap;gap:6px}
+.pair strong{font-weight:620}
+dl{display:grid;grid-template-columns:68px 1fr;margin:12px 0;gap:7px;font-size:13px}
+dt{color:var(--dim)}
+.message pre{margin:9px 0 0;font-size:12.5px}
+.warning{font-size:12px;color:#895208;margin:8px 0}
+.moreRow td{height:auto;padding:8px 13px;background:#f8fafc;white-space:normal}
+.moreRow .options{justify-content:flex-end;flex-wrap:wrap}
+.end{margin-top:12px}
+.empty{padding:32px 12px;text-align:center;color:var(--dim)}
+.dash{color:#8491a5}
+.tinyDate{display:none}
+#results{scrollbar-width:thin}
+#feedback:not(:empty){padding:6px 20px}
+#fields input[name=history]{text-overflow:ellipsis}
+@media(prefers-reduced-motion:no-preference){.moreRow .options{animation:open .16s ease-out}}
+@media(min-width:1200px){main{padding-block:38px}}
+
+dialog{border:none;padding:0;border-radius:15px;background:white;color:var(--ink);width:min(94%,490px);max-width:calc(100% - 16px);max-height:94%;box-shadow:0 20px 60px #142a5130}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgba(20,37,65,.38)}
+dialog.big{width:min(96%,938px)}
+dialog .head,footer{padding:15px 21px;flex:none}
+dialog .head{border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);justify-content:flex-end}
+footer button{min-height:37px}
+#body{overflow:auto;min-height:0;padding:20px 22px;overscroll-behavior:contain}
+.split{display:grid;grid-template-columns:1.18fr 1fr;gap:26px;align-items:start}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wide{grid-column:1/-1}
+.full{width:100%}
+label,.label{display:block;font-size:12px;color:#505e6d;font-weight:550;min-width:0}
+input:not([type=radio]),textarea,select{display:block;margin-top:4px;border:1px solid #d7dde5;color:var(--ink);background:#fafbfd;border-radius:7px;padding:8px;width:100%;min-width:0;min-height:35px;line-height:1.4;font-size:13px;font-weight:400}
+textarea{resize:vertical;min-height:72px;line-height:1.5}
+input:focus,textarea:focus,select:focus{background:white;border-color:var(--blue);outline:2px solid #c8dcff;outline-offset:0}
+input[type=datetime-local]{font-variant-numeric:tabular-nums}
+summary{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;font-weight:600;color:#455469;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary svg{margin-left:auto}
+details[open]>summary svg{transform:rotate(180deg)}
+details label{margin-top:8px}
+details{padding:7px 0;border-bottom:1px solid var(--line)}
+.preview{background:#eff5ff;color:#1d375a;padding:16px;border-radius:10px;position:sticky;top:0}
+pre{font:inherit;font-size:12.5px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:9px;user-select:text}
+
+.line{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.95fr) 43px 24px;gap:5px;align-items:center;margin-top:8px}
+.line input:not([type=radio]){margin:0;padding:7px 5px}
+.line input[type=number]{appearance:textfield;text-align:right}
+.line input::-webkit-inner-spin-button{appearance:none}
+.line .icon{width:24px!important}
+.sum{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:16px 0 3px;padding-top:13px;border-top:1px solid var(--line);font-weight:650}
+.sum strong{font-size:21px;letter-spacing:-.03em;color:var(--blue)}
+.space{margin-top:14px}
+.option{display:flex;gap:8px;align-items:center;cursor:pointer;border-radius:8px;border:1px solid var(--line);padding:11px 8px;margin-top:7px;color:var(--ink);font-size:13px}
+.option:has(:checked){border-color:var(--blue);background:#f0f5ff}
+.option input{margin:0}
+.option small{margin-left:auto}
+.error{font-size:12px;color:var(--red);margin-top:6px}
+
+.grid h3:not(:first-child){border-top:1px solid var(--line);padding-top:14px;margin-top:5px}
+.grid details{padding:2px 0;border-bottom:0}
+.preview pre,#message{line-height:1.85;font-size:13px}
+.preview small{display:block;margin-top:14px}
+#raw{line-height:1.65;min-height:230px;margin:10px 0;white-space:pre-wrap}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#17263e;color:white;border-radius:9px;padding:10px 17px;max-width:90%;font-size:13px;z-index:10}
+#feedback{color:#a83131;font-size:12px}
+#feedback:empty{display:none}
+#feedback:has(textarea){padding:10px 20px}
+@media(prefers-reduced-motion:no-preference){dialog[open]{animation:open .18s ease-out}@keyframes open{from{opacity:.65;transform:translateY(5px);clip-path:inset(0 0 6px)}to{opacity:1;transform:none;clip-path:inset(0)}}}
+@media(prefers-reduced-motion:reduce){*{transition:none}}
+
+@container(max-width:980px){
+ main{padding:18px}
+ .strip{flex-wrap:wrap;gap:10px}
+ th,td{padding-inline:12px}
+ .colDate{width:21%}.colState{width:14%}.colMoney{width:16%}.colActions{width:134px}
+ .tabs{gap:18px}
+ .identity small{display:none}
+ .date time{margin-left:4px}
+}
+@container(max-width:800px){
+ .year{display:none}
+ main{padding:16px}
+ .colDate{width:23%}.colState{width:15%}.colMoney{width:18%}.colActions{width:124px}
+ th,td{padding-inline:9px}
+ td{height:53px}
+ .tabs{gap:15px}.tabs button{font-size:13px}
+ .options{gap:5px}
+ .opt{gap:4px}
+ .split{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+ .preview{padding:12px}
+ #body{padding:14px}
+ .grid{gap:10px}
+ #find{width:165px}
+ .heading{margin-bottom:14px}
+}
+@container(max-width:686px){
+ .heading h1{font-size:20px}
+ .heading #new{padding:6px 12px;font-size:13px;min-height:34px}
+ main{padding-inline:10px}
+ .strip{position:relative;gap:7px}
+ .strip .tools{margin-left:auto}
+ .tabs{gap:12px}
+ .tabs button{gap:4px;font-size:13px}
+ .tabs span{font-size:11px}
+ #find{width:140px}
+ #find input{font-size:12px}
+ #filterBtn{padding:0 8px;font-size:0;gap:0}
+ .date,.value,.cash,.identity button{font-size:13px}
+ .status{font-size:12px;gap:4px}.status:before{width:6px;height:6px}
+ .identity button{gap:4px}
+ .identity svg{width:12px}
+ .date time{margin-left:3px}
+ .colActions{width:108px}.colState{width:15%}.colMoney{width:18%}.colDate{width:23%}
+ th,td{padding-inline:6px}
+ .opt{gap:2px}
+ .next.compact,.start.compact{font-size:12px;padding-inline:7px}
+ .next,.blank{min-width:62px}
+ .split{grid-template-columns:1fr}
+ .preview{position:static}
+}
+@container(max-width:570px){
+ .tabs{width:100%;justify-content:space-between;gap:9px}
+ .strip .tools{width:100%}
+ #find{width:auto;flex:1}
+ #filterBtn{font-size:12px;gap:5px}
+ .filter{gap:6px;justify-content:start}
+ .filter label{gap:4px}
+ .filter select{font-size:12px;padding:4px}
+ .tinyDate{display:inline}.longDate{display:none}
+ table{min-width:474px}
+ .colDate{width:20%}.colMoney{width:18%}.colState{width:15%}.colActions{width:102px}
+ .identity button{gap:3px}
+ .identity strong,.date,.value,.cash{font-size:12px}
+ .status:before{display:none}
+ .tabs button{font-size:12px}
+}
+@container(max-width:410px){
+ .grid{grid-template-columns:1fr}
+ .line{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 36px 22px}
+}
+
+.layout{display:flex;align-items:flex-start;max-width:1550px;margin:auto}
+.workspace{min-width:0;flex:1;container-type:inline-size}
+#side{position:sticky;top:0;width:366px;flex:none;display:flex;flex-direction:column;border-left:1px solid var(--line);background:white;max-height:96dvh;z-index:2}
+#side .sideHead{padding:13px 16px 13px 20px;border-bottom:1px solid var(--line);flex:none}
+.sideHead h2{font-size:15px}
+.sideHead .row{gap:2px}
+.sideHead .icon{width:29px;min-height:30px}
+.sideHead small{margin-right:6px;font-variant-numeric:tabular-nums}
+.sideHead [data-do="prior"] svg{transform:rotate(180deg)}
+.sideHead [data-do="hide"]{margin-left:7px}
+.sideBody{padding:19px 20px 13px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.sideBody h3{font-size:18px;line-height:1.35}
+.sideBody .row{gap:5px}
+.sideBody small{display:block;margin:4px 0 0;line-height:1.5}
+.sideBody dl{grid-template-columns:75px 1fr;margin:16px 0 12px;gap:9px;font-size:13px}
+.sideBody dd{font-weight:540}
+.sideBody .status{flex:none}
+.sideBody .when{margin:16px 0 0;padding-top:15px;border-top:1px solid var(--line)}
+.when strong{font-size:16px;letter-spacing:-.02em;margin-right:6px}
+.when small{display:inline}
+.sideBody details{border:0;padding:0;margin-top:10px}
+.sideBody summary{justify-content:start;gap:6px;font-weight:500;color:#415778}
+.sideBody summary svg{margin:0;width:14px}
+.sideBody .message{margin-top:15px;padding:12px 0 4px;border-top:1px solid var(--line)}
+.sideBody .message summary{color:#253147;font-weight:620;font-size:13px}
+.sideBody .message details{margin:0}
+.sideBody .message pre{white-space:pre-wrap;font-size:12px;padding:12px;background:#f5f8fd;border-radius:8px;line-height:1.7}
+#side .foot{padding:12px 18px 15px;flex:none;border-top:1px solid var(--line)}
+#side .foot .row{gap:6px}
+#side .foot .row button:not(.icon){flex:1;min-height:35px}
+#side .foot .row .primary{background:var(--blue);color:white}
+#side .foot .row .primary:hover{background:#164bbf}
+#side .foot .options{padding-top:10px;gap:4px;flex-wrap:wrap}
+#side .foot .options .danger{margin-left:auto}
+#side .foot small{display:block;margin-top:8px;line-height:1.4}
+.open .identity svg{transform:rotate(-90deg)}
+.open .identity strong{color:#144eae}
+#side .sideHead button:disabled{background:transparent;color:#acb4c2}
+@media(max-width:960px){
+ .layout:has(#side:not([hidden])){min-height:570px}
+ #side{width:min(365px,calc(100% - 90px));margin-left:max(-365px,calc(90px - 100%));box-shadow:-10px 5px 26px #162d5212;max-height:min(96dvh,660px);border-radius:12px 0 0 12px}
+}
+@media(max-width:490px){
+ #side{width:min(355px,100%);margin-left:max(-355px,-100%)}
+ #side .sideBody{padding:14px 16px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #side:not([hidden]){animation:slide .2s cubic-bezier(.2,.8,.2,1)}
+ @keyframes slide{from{transform:translateX(14px);opacity:.45;clip-path:inset(0 0 0 6px)}to{transform:none;opacity:1;clip-path:inset(0)}}
+}
+#side [data-do="showForm"]{padding-left:0;color:#253147;font-size:13px;flex-direction:row-reverse}
+#side [data-do="showForm"][aria-expanded=true] svg{transform:rotate(180deg)}
+</style>
+</head>
+<body>
+<div class="web">
+<div class="layout"><div class="workspace"><main>
+ <div class="heading"><h1>예약 관리</h1><button class="primary" data-do="new" id="new"></button></div>
+ <div class="strip">
+  <div id="tabs" class="tabs" role="group" aria-label="예약 상태"></div>
+  <div class="row tools">
+   <div id="find"><input type="search" id="query" placeholder="이름 · 전화번호" aria-label="이름 또는 전화번호 검색"></div>
+   <button id="filterBtn" data-do="filter" aria-expanded="false" aria-controls="filters" aria-label="필터"></button>
+  </div>
+ </div>
+ <div class="filter" id="filters" hidden>
+ <label>예약일<select id="period"><option value="all">전체 기간</option><option value="month">이번 달</option><option value="week">이번 주</option><option value="today">오늘</option></select></label>
+ <label>채널<select id="channel"><option value="all">전체 채널</option><option>인스타그램</option><option>왓츠앱</option></select></label>
+ <button class="compact subtle" data-do="clear">초기화</button>
+ </div>
+ <div class="list" id="results"></div>
+ <div class="between end"><small id="count"></small><button class="subtle compact" id="reset" data-do="reset"></button></div>
+</main></div><aside id="side" aria-label="예약 상세" hidden></aside></div>
+<div id="toast" role="status" hidden></div>
+<dialog aria-labelledby="title" id="dialog">
+ <div class="between head"><h2 id="title"></h2><button class="subtle icon" id="close" data-do="close" aria-label="닫기"></button></div>
+ <div id="body"></div>
+ <div id="feedback" role="status"></div>
+ <footer id="footer"></footer>
+</dialog>
+</div>
+<script>
+'use strict'
+const $=s=>document.querySelector(s)
+const paths={
+ reset:'<path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h3"/>',
+ check:'<path d="m4 12 5 5L20 6"/>',
+ copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9q0 1 2 1"/>',
+ lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ more:'<path stroke-width="3.5" d="M5 12h.1M12 12h.1M19 12h.1"/>',
+ calc:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.1M12 11h.1M16 11h.1M8 15h.1M12 15h.1M16 15v3M8 18h.1M12 18h.1"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',
+ back:'<path d="m14 5-7 7 7 7"/>',
+ x:'<path d="m6 6 12 12M6 18 18 6"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
+ scan:'<path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M7 9h10M7 13h10M7 17h5"/>'
+}
+function icon(k){return k?'<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[k]+'</svg>':''}
+function esc(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')}
+function btn(act,label,cl='',ic='',attr=''){return '<button type="button" data-do="'+act+'" class="'+cl+'" '+attr+'>'+icon(ic)+label+'</button>'}
+const money=v=>v.toLocaleString('ko-KR')+'원'
+const sample={
+ en:'MIKI NISHIMAGI',ko:'미키 니시마기',kind:'초진',sex:'여',birth:'1991-02-01',
+ first:'2026-12-18T10:30',second:'2026-12-19T14:00',third:'2026-12-21T11:00',
+ treatment:'울쎄라, 피부 관리',budget:'150만원',history:'눈 성형, 코 성형, 얼굴 지방흡입, 이마 지방이식',guest:'없음'
+}
+
+Object.assign(paths,{
+ search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+ table:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-18 5h18M10 4v16"/>',
+ instagram:'<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.8v.2" stroke-width="2.6"/>',
+ whatsapp:'<path d="M5 17a9 9 0 1 1 3 3l-5 1z"/><path d="M9 8q0 5 6 7" stroke-width="3"/>'
+})
+
+paths.filter='<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>'
+$('#filterBtn').innerHTML=icon('filter')+'필터'
+$('#reset').innerHTML=icon('reset')+'예시 초기화'
+$('#new').innerHTML=icon('plus')+'예약 등록'
+$('#close').innerHTML=icon('x')
+$('#find').insertAdjacentHTML('afterbegin',icon('search'))
+const ranks=['first','second','third']
+const titles={review:'검토중',scheduled:'일정 확정',booked:'예약 확정',finished:'방문완료',cancel:'취소'}
+const colors={review:'#e6a137',scheduled:'#5589eb',booked:'#3673eb',finished:'#16a67e',cancel:'#9aa7bb'}
+const tabs={all:'전체',review:'검토중',booked:'확정',finished:'방문완료',cancel:'취소'}
+let records,r,view,draft,lines,choice,menu,tab='all',timer,raw
+const dialog=$('#dialog')
+const today='2026-12-17'
+const fmt=v=>v?v.slice(0,10)+' ('+'일월화수목금토'[new Date(v.slice(0,10)+'T12:00').getDay()]+') '+v.slice(11,16):'일시 미정'
+const person=d=>[d.ko,d.en?'('+d.en+')':''].filter(Boolean).join(' ')||'이름 미입력'
+const sum=items=>items.reduce((a,l)=>a+l.unit*l.qty,0)
+const active=d=>!['cancel','finished'].includes(d.state)
+function clinic(d){
+ const final=d.at&&d.state!=='cancel'
+ const values=[
+ ['성명 (로마자)',person(d)],['초진/재진 여부',d.kind],['성별',d.sex],['생년월일',d.birth],
+ [final?'예약 일시':'예약 희망 일시',final?fmt(d.at):d.first?fmt(d.first):''],
+ ['시술 내용',d.treatment],['희망 예산',d.budget],['성형·시술 이력',d.history],['동행자',d.guest]]
+ return (d.state==='cancel'?'아래 고객님의 예약 취소를 확인 부탁드립니다.':final?'아래 일정으로 예약 부탁드립니다.':'해당 고객님 예약 가능한지 확인 부탁드립니다.')+'\n\n'+values.map(([k,v],i)=>(i+1)+'. '+k+': '+(v||'미입력')).join('\n')
+}
+
+const prices={'울쎄라':1500000,'피부 관리':30000,'리쥬란':350000,'피코 토닝':150000,'보톡스':120000,'슈링크':450000,'인모드':290000,'스킨 부스터':320000}
+function quote(treatment){
+ return treatment.split(/[,，·\n]+/).map(s=>s.trim()).filter(Boolean).map(name=>({name,qty:1,unit:Object.hasOwn(prices,name)?prices[name]:''}))
+}
+function examples(){
+ const make=(ko,en,country,day,time,treatment,budget,state,channel,guest='없음',paid=true)=>{
+  const first='2026-12-'+day+'T'+time
+  return {...sample,en,ko,country,first,second:'',third:'',birth:'',history:'',channel,treatment,budget,guest,phone:'',state,items:paid?quote(treatment):null,at:state==='review'?'':first}
+ }
+ records=[
+ {...sample,phone:'',country:'일본',channel:'인스타그램',state:'review',at:'',items:null},
+ make('제이미 리','JAMIE LEE','싱가포르',18,'14:00','리쥬란, 피코 토닝','50만원','booked','왓츠앱','동반 1명'),
+ make('사토 유이','YUI SATO','일본',19,'11:30','슈링크, 보톡스','60만원','review','인스타그램'),
+ make('엠마 첸','EMMA CHEN','대만',21,'15:00','인모드','30만원','review','왓츠앱','없음',false),
+ make('클로이 탄','CHLOE TAN','싱가포르',16,'13:00','스킨 부스터','40만원','finished','인스타그램'),
+ make('나카무라 린','RIN NAKAMURA','일본',20,'10:00','피코 토닝','20만원','cancel','인스타그램','없음',false)]
+ records.at(-1).reason='고객 요청'
+}
+const label=d=>d.state==='scheduled'?'review':d.state
+const status=d=>'<span class="status '+d.state+'" style="--t:'+colors[d.state]+'">'+titles[d.state]+'</span>'
+const stamp=d=>d.at||d.first
+let expanded=null
+function dateLabel(d){
+ const value=stamp(d)
+ if(!value)return '미정'
+ const m=esc(value.slice(5,10).replace('-','.'))
+ return '<span class="year">'+esc(value.slice(0,4))+'.</span>'+m+'<span class="longDate"> ('+'일월화수목금토'[new Date(value.slice(0,10)+'T12:00').getDay()]+')</span> <time>'+esc(value.slice(11,16))+'</time>'
+}
+function amount(d){
+ if(!d.items)return active(d)?btn('calc','정산','compact start','calc'):'<span class="dash">—</span>'
+ return active(d)?btn('calc',money(sum(d.items)),'cash','','title="정산 내역 수정"'):'<span class="value">'+money(sum(d.items))+'</span>'
+}
+function nextAction(d){
+ if(d.state==='review')return d.items?btn('schedule','확정','compact next ready'):btn('schedule','확정','compact next','lock','disabled aria-label="정산 후 확정 가능" title="정산을 저장하면 확정할 수 있습니다"')
+ if(d.state==='scheduled')return btn('book','예약 확정','compact primary next')
+ if(d.state==='booked')return btn('visit','방문완료','compact next')
+ return '<span class="blank">—</span>'
+}
+function tools(d){
+ const hasGuest=d.guest&&d.guest!=='없음'
+ return '<div class="options">'+(active(d)?btn('edit','수정','compact')+btn('guest',hasGuest?'동반 수정':'동반 추가','compact')+(d.at?btn('schedule','일정 변경','compact'):'')+btn('cancel','예약 취소','compact'):'')+btn('delete','삭제','danger compact subtle')+'</div>'
+}
+const side=$('#side')
+let visible=[],extra=false
+function drawSide(rows){
+ visible=rows
+ const d=expanded
+ const pos=rows.indexOf(d)
+ if(!d||pos<0){
+  expanded=null;extra=false;side.hidden=true;side.innerHTML='';return
+ }
+ const changed=side.dataset.index!==String(records.indexOf(d))||side.hidden
+ const oldScroll=changed?0:side.querySelector('.sideBody').scrollTop
+ const opened=changed?[]:Array.from(side.querySelectorAll('details[open]'),x=>x.id)
+ if(changed)extra=false
+ else if(!side.querySelector('#clinicForm').hidden)opened.push('clinicForm')
+ side.dataset.index=records.indexOf(d)
+ const data=[['시술',d.treatment],['희망 예산',d.budget],['매출 정산',d.items?money(sum(d.items)):'미정산'],['동행자',d.guest||'없음']]
+ if(d.reason)data.push(['취소 사유',d.reason])
+ const others=[d.second,d.third].map((v,i)=>v?(i+2)+'순위  '+fmt(v):'').filter(Boolean)
+ const more=[d.birth,d.sex,d.phone,d.history].filter(Boolean).join(' · ')
+ const info=d.state==='review'&&!d.items?'정산을 저장하면 확정할 수 있습니다.':d.state==='booked'?'예약일이 지나면 자동으로 방문완료 처리됩니다.':''
+ const actions=active(d)?btn('edit','수정')+btn('calc','정산',d.items?'':'primary','calc')+nextAction(d).replace('compact next ready','primary').replace('compact primary next','primary'):''
+ side.hidden=false
+ side.innerHTML=`<div class="between sideHead">
+  <h2>예약 상세</h2><div class="row"><small>${pos+1} / ${rows.length}</small>
+  ${btn('prior','','icon subtle','down','aria-label="이전 예약" '+(pos===0?'disabled':''))}
+  ${btn('following','','icon subtle','down','aria-label="다음 예약" '+(pos===rows.length-1?'disabled':''))}
+  ${btn('hide','','icon subtle','x','aria-label="상세 닫기"')}</div></div>
+  <div class="sideBody">
+   <div class="between"><div class="row"><h3>${esc(d.ko||d.en)}</h3>${btn('copyName','','subtle compact','copy','aria-label="이름 복사"')}</div>${status(d)}</div>
+   <small>${esc([d.ko?d.en:'',d.country,d.kind,d.channel].filter(Boolean).join(' · '))}</small>
+   ${more?'<details id="bio"><summary>고객 정보'+icon('down')+'</summary><pre>'+esc(more)+'</pre></details>':''}
+   <div class="when"><strong>${esc(fmt(stamp(d)))}</strong><small>${d.at?'예약 일시':'희망 일시'}</small></div>
+   ${others.length?'<details id="alternates"><summary>다른 희망 일시'+icon('down')+'</summary><pre>'+esc(others.join('\n'))+'</pre></details>':''}
+   <dl>${data.map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v||'미입력')+'</dd>').join('')}</dl>
+   <div class="message"><div class="between">
+   ${btn('showForm','클리닉 전달 양식','subtle compact','down','aria-expanded="'+opened.includes('clinicForm')+'" aria-controls="clinicForm"')}
+   ${btn('copyClinic','복사','compact','copy')}</div>
+   <pre id="clinicForm" ${opened.includes('clinicForm')?'':'hidden'}>${esc(clinic(d))}</pre></div>
+  </div>
+  <div class="foot"><div class="row">${actions}
+   ${btn('sideMenu','','icon','more','aria-label="예약 관리 메뉴" aria-expanded="'+extra+'"')}</div>
+   ${extra?tools(d).replace(btn('edit','수정','compact'),''):''}
+   ${info?'<small>'+info+'</small>':''}</div>`
+ for(const node of side.querySelectorAll('details'))node.open=opened.includes(node.id)
+ side.querySelector('.sideBody').scrollTop=oldScroll
+}
+function closeSide(){
+ const index=records.indexOf(expanded)
+ expanded=null;menu=null;render()
+ $('#results [data-index="'+index+'"] .identity button')?.focus({preventScroll:true})
+}
+function row(d){
+ const index=records.indexOf(d)
+ const open=d===expanded
+ const title=esc(person(d))
+ return `<tr class="record ${open?'open':''}" data-index="${index}" data-do="details">
+  <td><div class="identity"><button data-do="details" aria-controls="side" aria-label="${title} 예약 상세" aria-expanded="${open}" title="${title}">${icon('down')}<strong>${esc(d.ko||d.en)}</strong></button>${d.ko?'<small>'+esc(d.en)+'</small>':''}</div></td>
+  <td title="${d.at?'확정':'희망'} 일시 · ${esc(fmt(stamp(d)))}" class="date">${dateLabel(d)}</td>
+  <td>${status(d)}</td>
+  <td class="right">${amount(d)}</td>
+  <td><div class="opt">${nextAction(d)}${btn('menu','','subtle icon','more','aria-label="'+title+' 더보기" aria-expanded="'+(menu===d)+'"')}</div></td>
+ </tr>${menu===d?'<tr class="moreRow" data-index="'+index+'"><td colspan="5">'+tools(d)+'</td></tr>':''}`
+}
+function clearFilters(){
+ menu=expanded=null;tab='all';$('#query').value='';$('#period').value='all';$('#channel').value='all'
+}
+
+function render(){
+ const q=$('#query').value.toLowerCase().replace(/[\s-]/g,'')
+ const ch=$('#channel').value,period=$('#period').value
+ const filtered=records.filter(d=>{
+  const date=stamp(d).slice(0,10)
+  const range={all:true,week:date>='2026-12-14'&&date<='2026-12-20',month:date.startsWith('2026-12'),today:date===today}
+  return range[period]&&(ch==='all'||d.channel===ch)&&(d.en+d.ko+d.phone).toLowerCase().replace(/[\s-]/g,'').includes(q)
+ })
+
+ const count=k=>k==='all'?filtered.length:filtered.filter(d=>label(d)===k).length
+ $('#tabs').innerHTML=Object.entries(tabs).map(([k,v])=>btn('tab',v+' <span>'+count(k)+'</span>','','','data-tab="'+k+'" aria-pressed="'+(tab===k)+'"')).join('')
+ $('#filterBtn').classList.toggle('applied',ch!=='all'||period!=='all')
+ const rows=filtered.filter(d=>tab==='all'||label(d)===tab)
+ drawSide(rows)
+ const empty='<tr><td colspan="5" class="empty">조건에 맞는 예약이 없습니다. '+btn('clear','전체 보기','compact')+'</td></tr>'
+ $('#results').innerHTML=`<table aria-label="예약 목록"><colgroup><col><col class="colDate"><col class="colState"><col class="colMoney"><col class="colActions"></colgroup>
+ <thead><tr><th scope="col">고객</th><th scope="col">예약 일시</th><th scope="col">상태</th><th scope="col" class="right">매출</th><th scope="col" class="center">처리</th></tr></thead>
+ <tbody>${rows.length?rows.map(row).join(''):empty}</tbody></table>`
+ $('#count').textContent='총 '+rows.length+'건 · 한국 시간 기준'
+}
+function modal(title,html,actions,big=false){
+ dialog.classList.toggle('big',big)
+ $('#title').textContent=title
+ $('#body').innerHTML=html
+ $('#body').scrollTop=0
+ $('#footer').innerHTML=actions
+ $('#feedback').replaceChildren()
+ if(!dialog.open)dialog.showModal()
+ dialog.style.marginBlockStart=window.innerHeight>950?'56px':'auto'
+}
+function notify(text){
+ const box=$('#toast')
+ clearTimeout(timer)
+ box.hidden=false;box.textContent=text
+ timer=setTimeout(()=>box.hidden=true,2500)
+}
+
+function complete(text){
+ dialog.close();menu=null
+ if(r&&tab!=='all'&&tab!==label(r))tab=label(r)
+ if(expanded&&!records.includes(expanded))expanded=null
+ render()
+ notify(text)
+}
+async function copy(value,el){
+ try{await navigator.clipboard.writeText(value)}
+ catch{
+  const node=document.createElement('textarea')
+  node.value=value
+  ;(dialog.open?$('#body'):document.body).append(node)
+  node.select()
+  let copied=false
+  try{copied=document.execCommand('copy')}catch{}
+  node.remove()
+  if(!copied){
+   if(!dialog.open)modal('직접 복사','',btn('close','닫기'))
+   $('#feedback').innerHTML='선택된 내용을 직접 복사하세요.<textarea rows="3" aria-label="복사할 내용">'+esc(value)+'</textarea>'
+   $('#feedback textarea').select()
+   return
+  }
+ }
+ const old=el.innerHTML;el.innerHTML=icon('check');el.setAttribute('title','복사 완료')
+ setTimeout(()=>{el.innerHTML=old;el.removeAttribute('title')},1400)
+}
+const sampleForm=`[Appointment Request]
+Full name: HANA KIMURA
+한글 이름: 기무라 하나
+Nationality: Japan
+Gender: Female
+생년월일: 1997-04-11
+초진/재진: 초진
+1st choice: 2026-12-22 10:30
+2nd choice: 2026-12-23 13:00
+3rd choice: 2026-12-24 16:30
+시술 내용: 울쎄라, 피부 관리
+희망 예산: 150만원
+시술 이력: 보톡스 1회
+동행자: 없음
+채널: 인스타그램`
+function paste(){
+ view='paste'
+ modal('예약 등록',`<div class="between"><h3>예약폼 원문</h3>${btn('example','예시 폼 넣기','compact')}</div><textarea rows="11" id="raw" aria-label="예약폼 원문" placeholder="고객이 보낸 예약폼을 붙여넣으세요.">${esc(raw)}</textarea><small>목업에서는 예시와 같은 항목별 양식을 읽습니다.</small><div id="parseError" role="alert" class="error"></div>`,btn('close','닫기')+btn('parse','예약 파싱','primary','scan'))
+}
+function parse(){
+ raw=$('#raw').value
+ if(!raw.trim()){$('#parseError').textContent='예약폼을 붙여넣거나 예시 폼을 넣어 주세요.';return}
+ const fields=new Map()
+ raw.split(/\n/).forEach(line=>{
+  const pair=line.match(/^\s*[-• ]*([^:：]+)[:：]\s*(.*)$/)
+  if(pair)fields.set(pair[1].trim().toLowerCase(),pair[2].trim())
+ })
+ const read=(...keys)=>keys.map(k=>fields.get(k)).find(Boolean)||''
+ const when=(...keys)=>read(...keys).replace(' ','T').match(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/)?.[0]||''
+ const sex=read('성별','gender').toLowerCase(),country=read('국적','nationality')
+ draft={en:read('full name','full name (as shown on passport)','name','영문 이름','이름','이름 (로마자)'),ko:read('한글 이름','이름 (한국어)'),country:country==='Japan'?'일본':country==='Singapore'?'싱가포르':country,
+ phone:read('전화번호','phone','phone number'),birth:read('생년월일','date of birth','birth date'),
+ sex:['여','여성','female'].includes(sex)?'여':['남','남성','male'].includes(sex)?'남':'미확인',kind:read('초진/재진')||'미확인',
+ channel:/whatsapp|왓츠앱/i.test(read('채널','channel'))?'왓츠앱':'인스타그램',
+ first:when('1st choice','희망 일시','1순위','순위'),second:when('2nd choice','2순위'),third:when('3rd choice','3순위'),
+ treatment:read('시술 내용','skin concerns / treatments','treatments','시술'),budget:read('희망 예산','예산','budget'),history:read('시술 이력','history'),guest:read('동행자','동반자'),state:'review',at:'',items:null,raw}
+ editor(true)
+}
+function field(key,title,type='text',wide=false){
+ const value=esc(draft[key])
+ const control=Array.isArray(type)?'<select name="'+key+'">'+type.map(s=>'<option '+(draft[key]===s?'selected':'')+'>'+s+'</option>').join('')+'</select>':
+ type==='area'?'<textarea rows="2" name="'+key+'">'+value+'</textarea>':
+ '<input type="'+type+'" name="'+key+'" value="'+value+'" '+(['first','en'].includes(key)?'required':'')+'>'
+ return '<label class="'+(wide?'wide':'')+'">'+title+control+'</label>'
+}
+
+
+function editor(create){
+ view=create?'create':'edit'
+ modal(create?'예약 파싱 결과':'예약 수정',`<div class="split">
+  <form class="grid" id="fields">
+   ${field('en','영문 이름')+field('ko','한글 이름')}
+   ${field('first','희망 일시 (한국 시간)','datetime-local',true)}
+   <details class="wide"><summary>2·3순위 일정${icon('down')}</summary>${field('second','2순위','datetime-local')+field('third','3순위','datetime-local')}</details>
+   ${field('treatment','희망 시술')+field('budget','희망 예산')}
+   ${field('birth','생년월일','date')+field('kind','초진 / 재진',['초진','재진','미확인'])}
+   ${field('sex','성별',['여','남','미확인'])+field('channel','채널',['인스타그램','왓츠앱'])}
+   ${field('guest','동행자')+field('history','시술 이력')}
+   <details class="wide"><summary>국적 · 전화번호${icon('down')}</summary>${field('country','국적')+field('phone','전화번호','tel')}</details>
+  </form>
+  <section class="preview"><div class="between"><h3>클리닉 전달 양식</h3>${btn('copyDraft','복사','compact','copy')}</div>
+   <pre id="live">${esc(clinic(draft))}</pre>
+   ${draft.raw?'<details class="space"><summary>예약폼 원문'+icon('down')+'</summary><pre>'+esc(draft.raw)+'</pre></details>':''}
+  </section></div>`,
+  (create?btn('original','원문 수정'):btn('close','닫기'))+btn('save',create?'검토중으로 등록':'수정 저장','primary'),true)
+}
+function calculator(){
+ return `<section class="block">
+ <div class="between"><h3>${esc(r.ko||r.en)}</h3><small>희망예산 ${esc(r.budget)}</small></div>
+ <div class="line label space"><span>시술명</span><span>단가 (원)</span><span>수량</span></div>
+ <div id="lines">${lines.map((l,i)=>`<div class="line" data-line="${i}">
+ <input aria-label="시술명 ${i+1}" placeholder="시술명" data-key="name" value="${esc(l.name)}">
+ <input aria-label="단가 ${i+1}" inputmode="numeric" data-key="unit" value="${l.unit===''?'':Number(l.unit).toLocaleString('ko-KR')}">
+ <input aria-label="수량 ${i+1}" type="number" min="1" max="999" data-key="qty" value="${esc(l.qty)}">
+ ${btn('remove','','icon subtle','x','aria-label="'+(i+1)+'번째 시술 삭제"')}</div>`).join('')}</div>
+ <div class="space">${btn('add','항목 추가','compact','plus')}</div>
+ <div class="sum"><span>매출 합계</span><strong id="total" aria-live="polite"></strong></div>
+ <div id="calcHint" class="hint"></div>
+ <p class="space hint">예시 단가 기준</p></section>`
+}
+function total(){
+ const ok=lines.length&&lines.every(l=>l.name.trim()&&l.unit!==''&&Number.isInteger(l.unit)&&Math.abs(l.unit)<=1e9&&Number.isInteger(l.qty)&&l.qty>=1&&l.qty<=999)
+ $('#total').textContent=ok?money(sum(lines)):'—'
+ $('#calcHint').textContent=ok?lines.map(l=>l.name+' '+l.qty+'개 · '+money(l.unit*l.qty)).join(' / '):'시술명과 단가, 수량(1~999)을 확인하세요.'
+ $('#calcHint').className=ok?'hint':'error'
+ $('[data-do=pay]').disabled=!ok
+ return ok
+}
+function schedule(){
+ const selected=ranks.find(k=>choice===r[k])||'direct'
+ return `<section class="block">
+ <h3>${esc(person(r))}</h3>
+ ${ranks.map((key,i)=>r[key]?`<label class="option"><input type="radio" name="pick" value="${key}" ${selected===key?'checked':''}>${esc(fmt(r[key]))}<small>${i+1}순위</small></label>`:'').join('')}
+ <label class="option"><input type="radio" name="pick" value="direct" ${selected==='direct'?'checked':''}>직접 입력</label>
+ <div id="custom" ${selected==='direct'?'':'hidden'}><input type="datetime-local" aria-label="직접 입력할 일시" required id="at" value="${esc(choice)}"></div>
+ <div class="sum"><span>정산 완료</span><strong>${money(sum(r.items))}</strong></div>
+ </section>`
+}
+
+function calc(){
+ view='calc'
+ modal('정산 계산기',calculator(),btn('close','닫기')+btn('pay','정산 저장','primary'))
+ total()
+}
+function openSchedule(){
+ if(!active(r)||!r.items)return
+ choice=r.at||r.first;view='schedule'
+ modal('일정 확정',schedule(),btn('close','돌아가기')+btn('pick','일정 확정','primary'))
+}
+
+function confirmAction(action){
+ view=action
+ const del=action==='delete'
+ const title=del?'예약 삭제':'예약 취소'
+ modal(title,`<h3>${esc(person(r))}</h3><p>${esc(fmt(stamp(r)))}</p>
+ ${del?'<p class="error space">이 예약과 정산 내역을 삭제할까요?</p>':
+ '<label class="space">취소 사유<select id="reason"><option>고객 요청</option><option>일정 조율 불가</option><option>기타</option></select></label><p class="space hint">취소 내역은 취소 탭에 남습니다.</p>'}`,btn('close','돌아가기')+btn('proceed',title,'destroy'))
+}
+document.addEventListener('submit',e=>e.preventDefault())
+document.addEventListener('input',e=>{
+ const el=e.target
+ if(['query','period','channel'].includes(el.id)){menu=expanded=null;render();return}
+ if(el.closest('#fields')){
+  draft[el.name]=el.value
+  $('#live').textContent=clinic(draft)
+ }
+ if(el.closest('#lines')){
+  const l=lines[el.closest('[data-line]').dataset.line],key=el.dataset.key
+  if(key==='unit'){
+   const n=el.value.replaceAll(',','').trim()
+   l.unit=/^-?\d+$/.test(n)?Number(n):''
+  }else l[key]=key==='qty'?el.valueAsNumber:el.value
+  total()
+ }
+ if(el.name==='pick'){
+  $('#custom').hidden=el.value!=='direct'
+  if(el.value==='direct')$('#at').focus()
+ }
+})
+document.addEventListener('focusout',e=>{
+ if(e.target.dataset.key==='unit'){
+  const n=lines[e.target.closest('[data-line]').dataset.line]?.unit
+  if(typeof n==='number')e.target.value=n.toLocaleString('ko-KR')
+ }
+})
+
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!dialog.open){
+  if(menu){menu=null;render()}else if(expanded)closeSide()
+ }
+})
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-do]')
+ if(!el||el.disabled)return
+ const current=el.closest('[data-index]')
+ if(current)r=records[Number(current.dataset.index)]
+ const action=el.dataset.do
+ if(action==='details'&&window.getSelection()?.toString()&&e.target.tagName==='TD')return
+ if(menu&&action!=='menu'){menu=null;render()}
+ switch(action){
+ case 'filter':{
+  const node=$('#filters')
+  node.hidden=!node.hidden;el.setAttribute('aria-expanded',String(!node.hidden));break
+ }
+ case 'clear':clearFilters();render();break
+ case 'reset':
+  examples();clearFilters();$('#filters').hidden=true;$('#filterBtn').setAttribute('aria-expanded','false');render();notify('예시 예약을 초기화했습니다.');break
+ case 'tab':tab=el.dataset.tab;expanded=null;render();break
+ case 'details':
+  if(expanded===r){closeSide();break}
+  expanded=r;menu=null;render()
+  side.querySelector('[data-do=hide]').focus({preventScroll:true})
+  break
+ case 'hide':closeSide();break
+ case 'prior':case 'following':{
+  const target=visible[visible.indexOf(expanded)+(action==='prior'?-1:1)]
+  if(target){expanded=target;render()
+   const btn=side.querySelector('[data-do="'+action+'"]')
+   ;(btn.disabled?side.querySelector('[data-do=hide]'):btn).focus({preventScroll:true})
+  }
+  break
+ }
+ case 'sideMenu':extra=!extra;drawSide(visible);break
+ case 'showForm':{
+  const pre=$('#clinicForm')
+  pre.hidden=!pre.hidden
+  el.setAttribute('aria-expanded',String(!pre.hidden))
+  if(!pre.hidden)side.querySelector('.sideBody').scrollTop=el.closest('.message').offsetTop-side.querySelector('.sideBody').offsetTop
+  break
+ }
+ case 'menu':menu=menu===r?null:r;expanded=null;render();break
+ case 'close':dialog.close();break
+ case 'new':raw=sampleForm;paste();break
+ case 'original':paste();break
+ case 'example':$('#raw').value=sampleForm;$('#parseError').textContent='';break
+ case 'parse':parse();break
+ case 'edit':case 'guest':
+  draft={...r};editor(false)
+  if(action==='guest')$('#fields [name=guest]').select()
+  break
+ case 'save':{
+  if(!$('#fields').reportValidity())return
+  if(!draft.en.trim()){$('#fields [name=en]').focus();$('#feedback').textContent='로마자 이름을 입력하세요.';return}
+  const changed=view==='edit'&&draft.treatment!==r.treatment&&r.items
+  if(changed){draft.items=null;draft.state='review';draft.at=''}
+  if(view==='create'){
+   r=draft;records.unshift(r);clearFilters()
+   complete('검토중으로 등록했습니다.')
+  }else{
+   Object.assign(r,draft)
+   complete(changed?'시술이 바뀌어 다시 정산해야 합니다.':'예약을 수정했습니다.')
+  }
+  break
+ }
+
+ case 'copyName':copy(person(r),el);break
+ case 'copyClinic':copy(clinic(r),el);break
+ case 'copyDraft':copy(clinic(draft),el);break
+
+ case 'cancel':case 'delete':confirmAction(action);break
+ case 'proceed':
+  if(view==='delete'){records.splice(records.indexOf(r),1);r=null;complete('예약을 삭제했습니다.')}
+  else if(view==='cancel'){r.state='cancel';r.reason=$('#reason').value;complete('예약을 취소했습니다.')}
+  break
+ case 'calc':
+  lines=r.items?r.items.map(l=>({...l})):quote(r.treatment)
+  if(!lines.length)lines.push({name:'',unit:'',qty:1})
+  calc();break
+ case 'add':lines.push({name:'',unit:'',qty:1});calc();$('#lines .line:last-child input').focus();break
+ case 'remove':lines.splice(+el.closest('[data-line]').dataset.line,1);calc();break
+ case 'pay':
+  if(!total())return
+  r.items=lines.map(l=>({...l}));complete('정산을 저장했습니다.');break
+ case 'schedule':openSchedule();break
+ case 'pick':{
+  if(!r.items)return
+  const k=$('[name=pick]:checked').value
+  if(k==='direct'&&!$('#at').reportValidity())return
+  r.at=k==='direct'?$('#at').value:r[k];r.state='scheduled'
+  $('#period').value='all';complete('일정을 정했습니다. 예약 확정을 눌러 주세요.');break
+ }
+ case 'book':
+  if(!r.items||!r.at||r.state!=='scheduled')return
+  r.state=r.at.slice(0,10)<today?'finished':'booked'
+  complete(r.state==='finished'?'지난 예약이라 방문완료 처리했습니다.':'예약을 확정했습니다.');break
+ case 'visit':
+  if(r.state!=='booked')return
+  r.state='finished';complete('방문완료로 변경했습니다.');break
+ }
+})
+
+examples()
+expanded=records[0]
+render()
+</script>
+</body>
+</html>
+

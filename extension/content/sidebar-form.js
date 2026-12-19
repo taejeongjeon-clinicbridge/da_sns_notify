@@ -3,8 +3,8 @@
   const answers = { unknown: '모름', yes: '예', no: '아니오' };
   const genders = { unknown: '모름', female: '여', male: '남' };
   const referrals = {
-    unknown: '모름', instagram: '인스타그램', google: '구글', friend: '지인 소개',
-    tiktok: '틱톡', youtube: '유튜브', other: '기타'
+    unknown: '모름', instagram: 'Instagram', google: 'Google', friend: '지인',
+    tiktok: 'TikTok', youtube: 'YouTube', other: '기타'
   };
   const css = [
     '.mbx-resv-form-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;',
@@ -91,7 +91,9 @@
       control.setAttribute('aria-describedby', 'mbx-resv-message-' + id);
     }
     control.addEventListener(choices ? 'change' : 'input', function () {
-      if (!control.disabled) model[key] = control.value;
+      if (control.disabled) return;
+      model[key] = control.value;
+      if (key === 'threadCustomerName') model.nicknameEdited = true;
     });
     wrap.appendChild(control);
     if (flag || error) {
@@ -124,9 +126,44 @@
     form.hasRead = true;
   }
 
+  function renderClinic(container, getFields, confirmed) {
+    const section = element('details', 'mbx-resv-form-section');
+    section.appendChild(element('summary', '', '클리닉 전달 양식'));
+    const preview = element('div');
+    preview.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:8px 0';
+    section.appendChild(preview);
+    function update() {
+      const f = getFields();
+      const first = f.preferred[0];
+      const date = first.at ? root.msToKstWall(Date.parse(first.at)).replace('T', ' ')
+        : [first.date, first.time].filter(Boolean).join(' ') || first.raw || '미정';
+      const body = [
+        ['성명 (로마자)', f.nameKo ? f.nameKo + ' (' + f.name + ')' : f.name],
+        ['초진/재진 여부', f.visitKind], ['성별', genders[f.gender]], ['생년월일', f.birthDate],
+        [confirmed ? '예약 일시' : '예약 희망 일시', confirmed || date],
+        ['시술 내용', f.concernsKo || f.concerns], ['희망 예산', f.budget],
+        ['성형·시술 이력', f.treatmentHistory], ['동행자', f.companion]
+      ].map(([label, value], i) => (i + 1) + '. ' + label + ': ' + (value || '미입력'));
+      preview.textContent = (confirmed ? '아래 일정으로 예약 부탁드립니다.' : '해당 고객님 예약 가능한지 확인 부탁드립니다.') +
+        '\n\n' + body.join('\n');
+    }
+    section.addEventListener('toggle', update);
+    button(section, '복사', async event => {
+      const target = event.currentTarget;
+      update();
+      try {
+        await navigator.clipboard.writeText(preview.textContent);
+        target.textContent = '복사 완료';
+      } catch { target.textContent = '직접 복사'; }
+      setTimeout(() => { target.textContent = '복사'; }, 2500);
+    });
+    container.appendChild(section);
+    return update;
+  }
+
   function renderPasteAction(container, action) {
     const section = element('div', 'mbx-resv-paste-action');
-    button(section, '글 붙여 넣어 등록', action);
+    button(section, '예약 등록 (폼 붙여넣기)', action);
     hint(section, '고객이 양식을 지키지 않았거나 여러 메시지로 나눠 보냈으면, 복사한 글을 붙여 넣어 AI가 읽게 합니다.');
     container.appendChild(section);
   }
@@ -141,12 +178,24 @@
     hint(body, '동반 예약은 여러 폼을 이어 붙이세요. 양식이 다르면 폼 사이에 ---를 한 줄로 넣으세요.');
     field(body, 'threadCustomerName', '메신저 닉네임 (선택)', paste,
       { placeholder: '대화에 표시된 이름' }).maxLength = 200;
-    field(body, 'text', '고객이 보낸 글', paste,
+    const raw = field(body, 'text', '예약폼 원문', paste,
       { id: 'pasteText', type: 'textarea', height: 200, placeholder: '여기에 붙여 넣기 (Ctrl+V / ⌘V)' });
-    hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [AI로 읽기]를 누르기 전에는 서버로 보내지 않습니다.');
+    const count = hint(body, '');
+    function updateCount() {
+      count.textContent = raw.value.trim() ? '현재 입력란에서 ' + root.splitReservationForms(raw.value).length + '명 감지' : '';
+    }
+    raw.addEventListener('input', updateCount);
+    updateCount();
+    button(body, '예시 폼 넣기', () => {
+      if (raw.value.trim() && !window.confirm('입력한 글을 예시 폼으로 바꿀까요?')) return;
+      paste.text = raw.value = '[Appointment Request]\nFull name: Jamie Lee\nNationality: Singapore\nGender: Female\nSkin concerns / treatments: Pico toning\nVisit type: First visit\nBudget: 500,000 KRW\n1st choice: Dec 24 at 10:30am\nCompanion: None';
+      updateCount();
+    });
+    hint(body, '예약 파싱을 누르면 원문이 Anthropic으로 전송됩니다. 불필요한 개인정보는 먼저 지워 주세요.');
+    hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [예약 파싱]을 누르기 전에는 서버로 보내지 않습니다.');
     if (paste.error) note(footer, 'mbx-resv-error', paste.error, 'alert');
     button(footer, '취소', actions.cancel);
-    button(footer, 'AI로 읽기', actions.read, true);
+    button(footer, '예약 파싱', actions.read, true);
   }
 
   function renderReading(body, footer, form, actions) {
@@ -189,14 +238,16 @@
       button(pending, '그대로 두기', function () { actions.chooseBubble('drop'); });
     }
     if (form.readError) note(body, 'mbx-resv-form-banner mbx-resv-error', form.readError, 'alert');
-    if (form.readError && !form.hasRead) {
-      field(body, 'rawText', '읽으려던 글', form, { type: 'textarea', height: 140 });
-      button(footer, '취소', actions.cancel);
-      button(footer, '다시 읽기', actions.read, true);
+    if ((form.readError || form.manualGuest) && !form.hasRead) {
+      field(body, 'rawText', '예약폼 원문', form, { type: 'textarea', height: 140 });
+      button(footer, party ? '전체 취소' : '취소', actions.cancel);
+      button(footer, '예약 파싱', actions.read, true);
       return;
     }
 
-    if (existing) {
+    if (form.editing) {
+      note(body, 'mbx-resv-form-banner plain', form.editing.name + ' · ' + (form.guestOnly ? '동행자' : '예약 수정'));
+    } else if (existing) {
       if (!existing.pendingItems) {
         note(body, 'mbx-resv-form-banner warn',
           '이 예약은 이미 저장됐습니다. 지금 입력한 내용은 아직 반영되지 않았습니다.', 'status');
@@ -208,11 +259,11 @@
         '건이 있습니다. 지금 저장하면 새 예약으로 따로 등록됩니다.');
     }
     const flagCount = Object.keys(form.flags).length;
-    if (!form.formLike) {
+    if (!form.editing && !form.formLike) {
       const prefix = form.source === 'inbox_paste' ? '예약 정보를 거의 읽지 못했습니다.' : '예약폼으로 보이지 않습니다.';
       note(body, 'mbx-resv-form-banner warn', prefix +
         ' 아래 원문을 고치거나 글을 더 붙여 넣고 [다시 읽기]를 누르세요. 칸을 직접 채워 저장해도 됩니다.');
-    } else {
+    } else if (!form.editing) {
       const prefix = form.freeText ? '양식 없이 쓴 글에서 읽었습니다. ' : '';
       note(body, 'mbx-resv-form-banner', prefix + (flagCount
         ? '확인이 필요한 항목이 ' + flagCount + '개 있습니다. 고친 뒤 저장하세요.'
@@ -230,7 +281,18 @@
       });
     }
 
-    if (context.channel === 'all') {
+    function editFooter() {
+      if (form.error?.message) note(footer, 'mbx-resv-error', form.error.message, 'alert');
+      button(footer, '취소', actions.cancel, false, locked);
+      button(footer, '수정 저장', actions.save, true, locked);
+    }
+    if (form.guestOnly) {
+      input('companion', '동행자 (이름·생년월일)', { full: true, type: 'textarea' }).maxLength = 1000;
+      body.appendChild(grid);
+      editFooter();
+      return;
+    }
+    if (form.editing || context.channel === 'all') {
       input('channel', '채널', {
         choices: { '': '고르세요', ...channels }, full: true, model: form,
         flag: form.channel ? '' : 'All messages 탭에서는 주소로 채널을 알 수 없습니다. 골라 주세요.'
@@ -241,12 +303,18 @@
       input('registeredAtInput', '등록일시 (한국 시간)', {
         type: 'datetime-local', full: true, model: form, messageKey: 'registeredAt'
       });
-      const registrationHint = hint(grid, '비워 두면 저장한 시각이 적용됩니다.');
+      const registrationHint = hint(grid, form.editing ? '등록일시는 필수입니다.' : '비워 두면 저장한 시각이 적용됩니다.');
       registrationHint.classList.add('full');
     }
-    input('name', '여권 영문 이름');
+    input('name', '영문 이름').maxLength = 200;
+    input('nameKo', '한글 이름').maxLength = 200;
+    input('visitKind', '초진 / 재진').maxLength = 100;
+    input('budget', '희망 예산').maxLength = 200;
+    input('treatmentHistory', '성형·시술 이력', { full: true }).maxLength = 1000;
+    input('companion', '동행자 (이름·생년월일)', { full: true }).maxLength = 1000;
+    input('concernsKo', '피부 고민·희망 시술 (한글)', { type: 'textarea', full: true }).maxLength = 20000;
     input('nationality', '국적');
-    input('birthDate', '생년월일', { type: 'date' });
+    input('birthDate', '생년월일', { type: 'date' }).max = root.kstDateOf(Date.now());
     input('phone', '전화번호', { type: 'tel' });
     input('gender', '성별', { choices: genders });
     input('category', '유입 경로', { choices: referrals, model: fields.referral, id: 'referral', messageKey: 'referral' });
@@ -263,7 +331,7 @@
     fields.preferred.forEach(function (preferred, index) {
       const key = 'preferred' + (index + 1);
       const group = element('div', 'full');
-      const title = element('b', 'mbx-resv-form-label', '희망 ' + (index + 1) + '순위 (KST)');
+      const title = element('b', 'mbx-resv-form-label', index === 0 ? '희망 일시 (한국 시간)' : '희망 ' + (index + 1) + '순위 (KST)');
       group.appendChild(title);
       const pair = element('div', 'mbx-resv-form-pair');
       group.appendChild(pair);
@@ -274,13 +342,39 @@
         { id: key + 'Raw', flag: form.flags[key], error: errors[key], disabled: locked });
       grid.appendChild(group);
     });
-    const confirmed = input('confirmedAtInput', '확정 일시 (비워 둘 수 있음)',
-      { type: 'datetime-local', full: true, model: form, messageKey: 'confirmedAt' });
-    confirmed.addEventListener('input', dateChanged);
+    if (form.editing?.status === 'visited') input('visitDate', '방문일', { type: 'date', full: true, model: form });
     input('memo', '메모', { type: 'textarea', full: true, model: form });
     body.appendChild(grid);
 
-    updateMonth = root.sidebarItems.render(body, form, actions.items, {
+    const refreshMessage = renderClinic(body, () => form.fields,
+      root.msToKstWall(Date.parse(form.editing?.confirmedAt)).replace('T', ' '));
+    grid.addEventListener('input', refreshMessage);
+    grid.addEventListener('change', refreshMessage);
+    if (form.editing) {
+      updateMonth = () => {};
+      editFooter();
+      return;
+    }
+    if (!existing) button(footer, '+ 동반자 폼 추가', actions.addPerson, false, locked || party?.length >= 20);
+    // 웹과 같이 기본값은 미정산이다. 추천 금액은 상담사가 선택한 경우에만 저장한다.
+    const include = element('label', 'mbx-resv-form-field');
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.style.cssText = 'display:inline;width:auto;margin-right:6px';
+    checkbox.checked = !!form.includeSettlement;
+    checkbox.disabled = locked || !!existing;
+    include.appendChild(checkbox);
+    include.appendChild(element('b', '', '정산도 함께 저장'));
+    body.appendChild(include);
+    const settlement = element('div');
+    settlement.hidden = !checkbox.checked;
+    body.appendChild(settlement);
+    checkbox.addEventListener('change', () => {
+      form.includeSettlement = checkbox.checked;
+      settlement.hidden = !checkbox.checked;
+    });
+    hint(body, '선택하지 않으면 등록 후 정산에서 시술과 금액을 저장할 수 있습니다.');
+    updateMonth = root.sidebarItems.render(settlement, form, actions.items, {
       month: () => root.priceEditor.formMonth(form), locked, error: errors.items
     });
 
@@ -298,11 +392,11 @@
     body.appendChild(raw);
 
     if (form.error?.message) note(footer, 'mbx-resv-error', form.error.message, 'alert');
-    button(footer, '취소', actions.cancel, false, form.busy);
+    button(footer, party ? '전체 취소' : '취소', actions.cancel, false, form.busy);
     button(footer, '다시 읽기', actions.read, false, locked);
-    const saveLabel = party ? party.length + '명 함께 등록' : existing?.pendingItems ? '시술·금액 다시 저장' : existing ? '이번 내용으로 고치기' : '저장';
+    const saveLabel = party ? party.length + '명 함께 등록' : existing?.pendingItems ? '정산 다시 저장' : existing ? '이번 내용으로 고치기' : '검토중으로 등록';
     button(footer, saveLabel, actions.save, true, form.busy || !actions.save);
   }
 
-  root.sidebarForm = { css, textError, applyRead, renderPasteAction, renderPaste, renderForm };
+  root.sidebarForm = { css, textError, applyRead, renderClinic, renderPasteAction, renderPaste, renderForm };
 })(self.MBX = self.MBX || {});

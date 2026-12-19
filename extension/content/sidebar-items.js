@@ -43,7 +43,7 @@
     const editor = model.priceEditor;
     const locked = options.locked;
     const section = el('section', undefined, 'mbx-resv-item-editor mbx-resv-form-section');
-    section.appendChild(el('h3', '시술·매출'));
+    section.appendChild(el('h3', '정산 계산기'));
     const monthHint = section.appendChild(el('div', '', 'mbx-resv-form-hint'));
     const lines = section.appendChild(el('div'));
     const total = section.appendChild(el('div', undefined, 'mbx-resv-item-total'));
@@ -116,7 +116,7 @@
     function drawLines() {
       lines.textContent = '';
       if (!model.items.length) {
-        lines.appendChild(el('div', '고른 시술이 없습니다. 비워 두고 저장하면 금액 미입력입니다.', 'mbx-resv-form-hint'));
+        lines.appendChild(el('div', '정산할 항목을 추가하세요.', 'mbx-resv-form-hint'));
       }
       for (const [index, item] of model.items.entries()) {
         const row = lines.appendChild(el('div', undefined, 'mbx-resv-item-line'));

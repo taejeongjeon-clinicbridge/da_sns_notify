@@ -1121,6 +1121,7 @@
   function initVersion() {
     let v = '';
     try { v = chrome.runtime.getManifest().version; } catch (e) { console.debug('manifest read failed'); }
+    if (v) v = 'v' + v;
     $('ver-top').textContent = v;
     $('ver-help').textContent = 'Meta Inbox Helper ' + v;
   }

@@ -3,9 +3,10 @@
   if (!sw) return;
 
   const fieldKeys = ['name', 'nationality', 'birthDate', 'phone', 'gender', 'consultRequired',
-    'interpreterRequired', 'concerns', 'preferred', 'referral'];
-  const patchKeys = [...fieldKeys, 'channel', 'confirmedAt', 'memo'];
-  const createKeys = [...patchKeys, 'id', 'source', 'assetId', 'threadId', 'threadCustomerName', 'registeredAt', 'rawText', 'items'];
+    'interpreterRequired', 'concerns', 'preferred', 'referral', 'nameKo', 'concernsKo',
+    'visitKind', 'treatmentHistory', 'budget', 'companion'];
+  const patchKeys = [...fieldKeys, 'channel', 'confirmedAt', 'memo', 'registeredAt', 'threadCustomerName'];
+  const createKeys = [...patchKeys, 'id', 'source', 'assetId', 'threadId', 'rawText', 'items'];
   const statuses = ['reviewing', 'confirmed', 'visited', 'cancelled'];
   const webPath = '/reservations';
   const webFocusPrefix = webPath + '?focus=';
@@ -115,10 +116,28 @@
     });
   };
 
-  sw.handlers.RESV_STATUS = function ({ id, to, confirmedAt }) {
+  sw.handlers.RESV_DETAIL = function ({ id }) {
+    if (!uuid(id)) return rejected();
+    return request({ method: 'GET', path: root.SERVER_PATHS.reservations + '/' + id }, (json, status) =>
+      readReservation(json, status) && json.reservation.id === id && Array.isArray(json.audit) &&
+      { reservation: json.reservation, audit: json.audit });
+  };
+
+  sw.handlers.RESV_DELETE = async function ({ id }) {
+    if (!uuid(id)) return rejected();
+    const { auth } = await sw.loadState(['auth']);
+    if (auth?.role !== 'admin') return rejected();
+    const result = await sw.server.request({ method: 'DELETE', path: root.SERVER_PATHS.reservations + '/' + id });
+    if (!result.ok) return result;
+    return result.status === 204 ? { ok: true } : rejected();
+  };
+
+  sw.handlers.RESV_STATUS = function ({ id, to, confirmedAt, visitDate, cancelReason }) {
     if (!statuses.includes(to)) return rejected();
     const body = { to };
     if (confirmedAt !== undefined) body.confirmedAt = confirmedAt;
+    if (to === 'visited' && visitDate !== undefined) body.visitDate = visitDate;
+    if (to === 'cancelled' && cancelReason !== undefined) body.cancelReason = cancelReason;
     return change(id, 'POST', '/status', body);
   };
 
@@ -128,7 +147,7 @@
   };
 
   sw.handlers.RESV_SET_FIELDS = function ({ id, patch }) {
-    if (!onlyKeys(patch, patchKeys)) return rejected();
+    if (!onlyKeys(patch, [...patchKeys, 'visitDate'])) return rejected();
     return change(id, 'PATCH', '', patch);
   };
 

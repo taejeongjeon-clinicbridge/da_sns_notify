@@ -21,10 +21,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .top { background: #fff; border-bottom: 1px solid var(--line); }
 .topin { max-width: 960px; margin: 0 auto; display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 16px 20px; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
-.logo { width: 28px; height: 28px; border-radius: 7px; background: var(--blue); display: grid; place-items: center; }
-.logo svg { width: 16px; height: 16px; }
+.logo { width: 28px; height: 28px; }
 .brand b { font-size: 16px; font-weight: 700; }
-.brand small { color: var(--t2); font-size: 12px; margin-left: 2px; }
+.brand small { color: #2856ac; background: #edf3ff; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip {
   font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px;

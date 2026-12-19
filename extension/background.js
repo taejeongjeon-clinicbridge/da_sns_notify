@@ -6,7 +6,7 @@ const runSerial = MBX.createSerialQueue();
 // 직렬 큐를 거치지 않는 핸들러. 오래 걸리는 외부 호출을 하는 것에 한해 쓴다. 저장소에 쓸 때는 runSerial 안에서만 짧게 쓴다.
 // sender 검사와 isAllowed 검사는 큐를 쓰는 핸들러와 똑같이 거친다.
 const UNQUEUED_TYPES = ['TRANSLATE', 'CHECK_DEEPL_KEY', 'SEND_TEST_SLACK', 'AUTH_LOGIN', 'AUTH_LOGOUT',
-  'RESV_LIST', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS', 'OPEN_WEB', 'PRICE_LIST', 'PRICE_MATCH'];
+  'RESV_LIST', 'RESV_DETAIL', 'RESV_DELETE', 'RESV_PARSE', 'RESV_CREATE', 'RESV_STATUS', 'RESV_SET_CONFIRMED_AT', 'RESV_SET_FIELDS', 'RESV_SET_ITEMS', 'OPEN_WEB', 'PRICE_LIST', 'PRICE_MATCH'];
 
 // handlers[type] = async (msg, sender) => response. 이후 Task는 여기에 핸들러만 추가한다.
 const handlers = {};
@@ -694,9 +694,10 @@ function newItemId() {
 }
 
 // 아이콘 배지는 Slack 쪽 값이 먼저이고, 그 값이 비었을 때만 로그인 만료를 "!" 로 보인다. 둘이 겹치면 글자가 같으므로 풍선말에 둘 다 적는다.
-const TITLE_DEFAULT = 'Meta Inbox Helper';
-const TITLE_LOGIN = 'Meta Inbox Helper · 로그인 필요';
-const TITLE_LOGIN_AND_SLACK = 'Meta Inbox Helper · 로그인 필요 · Slack 알림 확인 필요';
+const extensionVersion = chrome.runtime.getManifest?.().version;
+const TITLE_DEFAULT = 'Meta Inbox Helper' + (extensionVersion ? ' v' + extensionVersion : '');
+const TITLE_LOGIN = TITLE_DEFAULT + ' · 로그인 필요';
+const TITLE_LOGIN_AND_SLACK = TITLE_DEFAULT + ' · 로그인 필요 · Slack 알림 확인 필요';
 let slackBadge = ''; // Slack 쪽이 마지막으로 원한 값
 let authExpired = false;
 let shownTitle = null;

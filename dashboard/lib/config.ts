@@ -60,6 +60,12 @@ export function isLocalAuthEnabled(env: Env = process.env): boolean {
   return !isProduction(env) && env.AUTH_MODE === 'local';
 }
 
+export function localAdminEmail(): string | undefined {
+  if (!isDevelopment() || !isLocalAuthEnabled() || process.env.LOCAL_AUTO_LOGIN !== '1') return;
+  const { appOrigin, allowedEmailDomain } = loadAppConfig();
+  if (new URL(appOrigin).hostname === '127.0.0.1') return `dev@${allowedEmailDomain}`;
+}
+
 export function loadAuthConfig(env: Env = process.env): AuthConfig {
   const mode = env.AUTH_MODE;
   if (isProduction(env) && mode !== 'supabase' && mode !== 'cognito') {
