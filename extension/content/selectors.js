@@ -333,7 +333,7 @@
   }
 
   // 링크나 대화 번호가 있으면 이를 우선하고, 선택된 행과 대화 제목도 비교한다.
-  function threadCustomerName(assetId, threadId, channel) {
+  function threadCustomerName(assetId, threadId, channel, requireChannelRow = false) {
     if (!assetId || !threadId || typeof document === 'undefined') return '';
     const selected = new Set();
     const matched = new Set();
@@ -357,6 +357,7 @@
     }
     if (matched.size) return matched.size === 1 ? [...matched][0] : '';
     if (clickedName && (!selected.size || (selected.size === 1 && selected.has(clickedName)))) return clickedName;
+    if (requireChannelRow && !selected.size) return '';
     const region = messageRegion();
     const label = region?.getAttribute('aria-label') || '';
     const title = label.match(/^(?:Message list (?:with|for)|Messages with|Conversation with|대화 상대)\s*[:：]?\s+(.+)$/i)?.[1]?.trim();

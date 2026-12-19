@@ -107,7 +107,7 @@ async function setup(path = 'all') {
   }
 
   function paste(text) {
-    press('예약 등록 (폼 붙여넣기)');
+    press('+ 새 예약 자동 채우기');
     write('pasteText', text);
   }
 
