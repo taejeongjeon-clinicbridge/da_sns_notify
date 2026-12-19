@@ -278,6 +278,26 @@ export function CopyText({ text, label = '복사' }: { text: string; label?: str
     title={text} onClick={() => void copy()} aria-live="polite">{result || label}</button>;
 }
 
+/** 글자 자체를 누르면 복사한다. 표의 행 클릭(상세 열기)으로 번지지 않게 막는다. */
+export function CopyInline({ text, className, children }: { text: string; className?: string; children: ReactNode }) {
+  const [result, setResult] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult('복사됨');
+    } catch {
+      setResult('복사 실패');
+    }
+    window.setTimeout(() => setResult(''), 1500);
+  }
+  return <button type="button" aria-label={`${text} 복사`} title={`${text} · 눌러서 복사`}
+    className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${className ?? ''}`}
+    onClick={(event) => { event.stopPropagation(); void copy(); }}>
+    {children}
+    {result && <span aria-live="polite" className="shrink-0 rounded bg-primary/10 px-1 text-[11px] font-medium text-primary">{result}</span>}
+  </button>;
+}
+
 export function ClinicMessage({ fields: f, confirmedAt, compact = false }: {
   fields: ReservationFields; confirmedAt?: string | null; compact?: boolean;
 }) {

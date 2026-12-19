@@ -7,6 +7,7 @@ import { SORT_COLUMNS, type AdminSort, type AdminTab } from '@/domain/reservatio
 import type { Reservation } from '@/domain/schemas/reservation';
 import type { ReservationAdminListResponse } from '@/domain/schemas/reservation-admin';
 import type { DetailMode } from './reservation-detail';
+import { CopyInline } from './reservation-fields';
 import { won } from './reservation-summary';
 
 const TABS: readonly [AdminTab, string][] = [
@@ -137,6 +138,7 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
             {!result.rows.length && <tr><td colSpan={9} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
             {result.rows.map((row, index) => {
               const nickname = row.threadCustomerName?.trim();
+              const displayName = row.nameKo || row.name;
               const selected = selectedId === row.id;
               const next = nextStep(row);
               const locked = row.status === 'reviewing' && row.amount === null;
@@ -145,14 +147,20 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
               return <tr key={row.id} className={styles.row} data-selected={selected}
                 onClick={() => onSelect(row.id)}>
                 <td className="text-center text-muted-foreground">{reverseNumbers ? result.total - offset - index : offset + index + 1}</td>
-                <td className="truncate" title={nickname}><bdi>{nickname || '—'}</bdi></td>
+                <td className="truncate">{nickname
+                  ? <CopyInline text={nickname}><bdi className="truncate">{nickname}</bdi></CopyInline>
+                  : '—'}</td>
                 <td>
-                  <button type="button" className={styles.name} aria-haspopup="dialog" aria-expanded={selected}
-                    title={[row.name, row.nameKo, row.nationality, row.registeredDate].filter(Boolean).join(' · ')}>
-                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
-                    <strong>{row.nameKo || row.name}</strong>
-                    {row.nameKo && row.name !== row.name && <small>{row.name}</small>}
-                  </button>
+                  <div className={styles.name}>
+                    <button type="button" className={styles.open} aria-label={`${displayName} 상세`} aria-haspopup="dialog" aria-expanded={selected}
+                      title={[row.name, row.nameKo, row.nationality, row.registeredDate].filter(Boolean).join(' · ')}>
+                      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
+                    </button>
+                    <CopyInline text={displayName}>
+                      <strong>{displayName}</strong>
+                      {row.nameKo && row.name !== row.name && <small>{row.name}</small>}
+                    </CopyInline>
+                  </div>
                 </td>
                 <td><ChannelLabel channel={row.channel} /></td>
                 <td className="text-muted-foreground"><button type="button" className="hover:text-primary hover:underline" title="등록일시 수정"

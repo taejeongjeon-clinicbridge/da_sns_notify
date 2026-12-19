@@ -182,7 +182,7 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
   render(<ReservationAdmin />);
   await screen.findByText('전체 21건 · 방문일이 늦은 순', { exact: false });
   fireEvent.click(screen.getByRole('button', { name: '다음' }));
-  const row = await screen.findByRole('button', { name: ROW.name });
+  const row = await screen.findByRole('button', { name: `${ROW.name} 상세` });
   row.focus();
   expect(document.activeElement).toBe(row);
   fireEvent.click(row, { detail: 0 });
@@ -201,11 +201,27 @@ it('20건 다음에는 21번째를 표시하고 상태·검색·채널 변경은
     expect.objectContaining({ page: 1, channel: 'wec', q: '555' })));
 });
 
+it('목록의 닉네임과 고객명을 누르면 상세를 열지 않고 복사한다', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  send.mockResolvedValue({ ...EMPTY_LIST, total: 1, rows: [{ ...ROW, threadCustomerName: ' sarah_ig ' }],
+    tabCounts: { ...EMPTY_LIST.tabCounts, all: 1 } });
+  render(<ReservationAdmin />);
+  const table = within(await screen.findByRole('table'));
+  fireEvent.click(await table.findByRole('button', { name: 'sarah_ig 복사' }));
+  expect(writeText).toHaveBeenLastCalledWith('sarah_ig');
+  fireEvent.click(table.getByRole('button', { name: `${ROW.name} 복사` }));
+  expect(writeText).toHaveBeenLastCalledWith(ROW.name);
+  expect((await table.findAllByText('복사됨')).length).toBeGreaterThan(0);
+  expect(table.getByRole('button', { name: `${ROW.name} 상세` }).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('dialog', { name: '예약 상세' })).toBeNull();
+});
+
 it('목록 밖의 예약을 등록일 범위에서 한 번 다시 찾고 해당 행을 선택한다', async () => {
   send.mockResolvedValueOnce({ ...EMPTY_LIST, focus: { found: false, registeredDate: '2026-11-10' } })
     .mockResolvedValueOnce({ ...EMPTY_LIST, page: 2, total: 21, rows: [ROW], focus: { found: true, registeredDate: '2026-11-10' } });
   render(<ReservationAdmin initialFocusId={ROW.id} />);
-  const row = await screen.findByRole('button', { name: ROW.name });
+  const row = await screen.findByRole('button', { name: `${ROW.name} 상세` });
   expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('button', { name: '2쪽' }).getAttribute('aria-current')).toBe('page');
   expect(send).toHaveBeenCalledTimes(2);
@@ -218,7 +234,7 @@ it('없는 예약을 열면 현재 목록을 표시하고 보정을 반복하지
   send.mockResolvedValue({ ...EMPTY_LIST, total: 1, rows: [ROW], focus: { found: false, registeredDate: null } });
   render(<ReservationAdmin initialFocusId={rid(3)} />);
   expect(await screen.findByText(/예약을 찾을 수 없습니다/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: ROW.name }).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: `${ROW.name} 상세` }).getAttribute('aria-expanded')).toBe('false');
   expect(send).toHaveBeenCalledTimes(1);
 });
 

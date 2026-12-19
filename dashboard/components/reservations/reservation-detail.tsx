@@ -393,10 +393,14 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           <p className="text-xs leading-5 text-muted-foreground">
             {[r.nameKo ? r.name : '', r.nationality, r.visitKind, CHANNEL_LABELS[r.channel]].filter(Boolean).join(' · ')}
           </p>
+          <div className="flex items-center gap-2 text-[13px]">
+            <span className="shrink-0 text-xs text-muted-foreground">닉네임</span>
+            <bdi className="min-w-0 flex-1 break-all">{r.threadCustomerName?.trim() || <span className="text-muted-foreground">미입력</span>}</bdi>
+            {r.threadCustomerName?.trim() && <CopyText text={r.threadCustomerName.trim()} label="닉네임 복사" />}
+          </div>
           <details>
             <summary className="cursor-pointer text-xs text-muted-foreground">고객 정보</summary>
             <dl className="mt-2 grid grid-cols-[68px_1fr] gap-2 text-[13px]">
-              <dt>닉네임</dt><dd className="break-all"><bdi>{r.threadCustomerName || '미입력'}</bdi></dd>
               <dt>생년월일</dt><dd>{r.birthDate || '미입력'} · {GENDER_LABELS[r.gender]}</dd>
               <dt>전화번호</dt><dd>{r.phone || '미입력'}</dd>
               <dt>상담 / 통역</dt><dd>{ANSWER_LABELS[r.consultRequired]} / {ANSWER_LABELS[r.interpreterRequired]}</dd>

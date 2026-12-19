@@ -110,6 +110,22 @@ it('기존 예약에서 메신저 닉네임만 수정한다', async () => {
   expect(await screen.findByText('updated')).toBeTruthy();
 });
 
+it('메신저 닉네임을 접지 않고 보여 주고 복사한다', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  await open(false, { ...base, threadCustomerName: 'sarah_ig' });
+  const nickname = screen.getByText('sarah_ig');
+  expect(nickname.closest('details')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '닉네임 복사' }));
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('sarah_ig');
+  expect(await screen.findByText('복사 완료')).toBeTruthy();
+});
+
+it('메신저 닉네임이 없으면 미입력으로 보이고 복사 버튼을 두지 않는다', async () => {
+  await open(false, { ...base, threadCustomerName: null });
+  expect(screen.queryByRole('button', { name: '닉네임 복사' })).toBeNull();
+});
+
 it('2순위 희망일만 수정하고 정산 후 별도로 한국 시각을 확정한다', async () => {
   const handlers = await open(false, paid);
   const preferred: Reservation['preferred'] = [base.preferred[0], { ...base.preferred[1], date: '2026-12-22' }, base.preferred[2]];

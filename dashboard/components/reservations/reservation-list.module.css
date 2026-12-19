@@ -48,12 +48,14 @@
 .row:hover { background: #f9fbff; }
 .row[data-selected=true] { background: #eff6ff; }
 .row td { height: 60px; padding-inline: 16px; }
-.name { display: flex; width: 100%; align-items: center; gap: 8px; text-align: left; }
-.name svg { flex: none; color: #7788a0; }
+.name { display: flex; width: 100%; align-items: center; gap: 4px; text-align: left; }
+.open { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-left: -6px; border-radius: 6px; color: #7788a0; }
+.open:hover { background: #e8efff; color: #174fc0; }
+.open:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .name strong,.name small { text-overflow: ellipsis; overflow: hidden; }
 .name strong { font-weight: 600; }
 .name small { flex: 1; color: #586881; font-size: 12px; }
-.name:hover,.row[data-selected=true] .name { color: #174fc0; }
+.row[data-selected=true] .name { color: #174fc0; }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #586881; white-space: nowrap; }
 .status::before { content: ''; background: currentColor; border-radius: 100%; width: 6px; height: 6px; }
 .status[data-state=reviewing] { color: #945407; }
