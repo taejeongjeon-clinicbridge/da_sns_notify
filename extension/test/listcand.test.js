@@ -63,7 +63,17 @@ test('remember keeps at most cap keys, dropping the oldest', () => {
 
 // ---- 추가 테스트 ----
 
-test('parseItemLines trims and skips empty lines; needs name, preview, date, time', () => {
+test('parseItemLines reads a nickname and time without a date, even before a label', () => {
+  const expected = { name: '@mira.7', preview: '예약 문의', time: '오후 1:59' };
+  const compact = ['  @mira.7 ', '예약 문의', '', '오후 1:59'];
+  assert.deepEqual(L.parseItemLines(compact), expected);
+  assert.deepEqual(L.parseItemLines([...compact, 'Follow up']), expected);
+  assert.deepEqual(L.parseItemLines(['@mira.7', '예약 문의', '오늘', '오후 1:59']), expected);
+  assert.equal(L.parseItemLines(['@mira.7', '예약 문의', 'Wed']), null);
+  assert.equal(L.parseItemLines(['@mira.7', '오후 1:59']), null);
+});
+
+test('parseItemLines trims and skips empty lines; rejects incomplete rows', () => {
   assert.deepEqual(L.parseItemLines(['  A ', '', ' hi ', 'Today', ' 9:05 AM ']), { name: 'A', preview: 'hi', time: '9:05 AM' });
   assert.equal(L.parseItemLines(['A', 'hi', 'Today']), null);
   assert.equal(L.parseItemLines(null), null);

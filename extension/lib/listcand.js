@@ -5,14 +5,15 @@
   const CHANNELS = ['instagram_direct', 'wec'];
   const FIELD_MAX = 1000; // LIST_CANDIDATE 필드 길이 상한(형식 검사용)
 
-  // 기획서 3-3: 1) 이름, 2) 미리보기, 3) 날짜 단어, 4) 시각, 5) 라벨(있을 때)
+  // 닉네임, 미리보기, [날짜 단어], 시각, [라벨]. 날짜가 빠지면 세 번째 줄이 시각이다.
   function parseItemLines(lines) {
     if (!Array.isArray(lines)) return null;
     const ls = lines
       .map(function (l) { return typeof l === 'string' ? l.trim() : ''; })
       .filter(function (l) { return l !== ''; });
-    if (ls.length < 4) return null;
-    return { name: ls[0], preview: ls[1], time: ls[3] };
+    const time = isTodayTime(ls[2]) ? ls[2] : ls[3];
+    if (!time) return null;
+    return { name: ls[0], preview: ls[1], time: time };
   }
 
   // 오늘 수신이면 "1:59 PM" 같은 시:분 형태다(이전이면 "Wed"). 24시간 표기와 오전/오후 접두도 받는다.

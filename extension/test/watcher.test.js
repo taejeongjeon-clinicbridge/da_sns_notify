@@ -38,7 +38,7 @@ MBX.sel = Object.assign({}, realSel, {
   channelTabArea: () => tabArea, listContainer: () => listEl,
   channelBadges: () => ({ ...badges }),
   listItems: () => list.map(x => ({ x, getBoundingClientRect: () => ({ top: 1, bottom: 2 }) })),
-  itemLines: (el) => [el.x.name, el.x.preview, 'Today', el.x.time],
+  itemLines: (el) => el.x.lines || [el.x.name, el.x.preview, 'Today', el.x.time],
   itemChannel: (el) => el.x.ch || 'wec', isListHeaderControl: (t) => t === 'header', listScrollTop: () => scrollTop, filterState: () => '', isListOrThreadMenu: () => false,
   blockedScreen: () => blockedNow, dialogOpen: () => false
 });
@@ -155,6 +155,29 @@ const LEGACY = () => {};
 test('watcher scenario: load, badge, candidate, own reply, scroll, hidden double observe, other account, heartbeat, login stop, late ready, stale debounce', () => withEnv(LEGACY));
 
 const cands = (e) => e.sent.filter(s => s.type === 'LIST_CANDIDATE').map(s => s.sender);
+
+test('compact inbox rows send each nickname once on its own channel', () => withEnv((e) => {
+  e.ready();
+  const previous = e.getList();
+  e.setList([
+    { ch: 'instagram_direct', lines: ['@mira.7', '예약 문의', '오후 1:59'] },
+    { ch: 'wec', lines: ['Sunny', 'Hi', '1:58 PM', 'Follow up'] },
+    { ch: 'wec', lines: ['A', 'You: OK', '1:57 PM'] },
+    { ch: 'instagram_direct', lines: ['@other', 'Typing…', '1:56 PM'] },
+    ...previous
+  ]);
+  e.mut(); e.advance(1600);
+  const reports = e.sent.filter(s => s.type === 'LIST_CANDIDATE');
+  assert.deepEqual(reports.map(s => [s.channel, s.sender, s.preview, s.time]), [
+    ['instagram_direct', '@mira.7', '예약 문의', '오후 1:59'],
+    ['wec', 'Sunny', 'Hi', '1:58 PM']
+  ]);
+  assert.ok(reports.every(global.MBX.validCandidateMsg));
+  // 같은 행에 날짜가 뒤늦게 붙어도 새 문의로 다시 보내지 않는다.
+  e.setList([{ ch: 'instagram_direct', name: '@mira.7', preview: '예약 문의', time: '오후 1:59' }, ...previous]);
+  e.mut(); e.advance(1600);
+  assert.deepEqual(cands(e), ['@mira.7', 'Sunny']);
+}, { path: '/latest/inbox/all' }));
 
 test('a click or input in the list header area starts the 3s change settle (U11 fallback)', () => withEnv((e) => {
   e.ready();
