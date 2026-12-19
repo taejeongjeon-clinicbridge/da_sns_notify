@@ -1,8 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { AnalyticsHeatmap as HeatmapData } from '@/domain/metrics';
+import { KST_WEEKDAY_LABELS } from '@/domain/kst';
 import { formatCount, formatRatio } from './analytics-cards';
 
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const AVERAGE = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function heatColor(intensity: number) {
@@ -52,7 +52,7 @@ export function AnalyticsHeatmap({ data }: { data: HeatmapData }) {
               </div>
               {weekdays.map((day, row) => (
                 <div role="row" key={day.weekday} className="grid grid-cols-[2rem_repeat(24,minmax(1.25rem,1fr))_7rem] items-center gap-1">
-                  <span role="rowheader" className="font-medium">{WEEKDAYS[day.weekday]}</span>
+                  <span role="rowheader" className="font-medium">{KST_WEEKDAY_LABELS[day.weekday]}</span>
                   {day.averages.map((average, hour) => {
                     const index = row * 24 + hour;
                     const isPeak = peak?.weekday === day.weekday && peak.hour === hour;
@@ -60,7 +60,7 @@ export function AnalyticsHeatmap({ data }: { data: HeatmapData }) {
                       <span role="gridcell" key={hour}>
                         <button type="button" tabIndex={active === index ? 0 : -1}
                           ref={(element) => { cells.current[index] = element; }}
-                          aria-label={`${WEEKDAYS[day.weekday]}요일 ${hour}시, 하루 평균 ${AVERAGE.format(average)}건, 합계 ${formatCount(day.counts[hour])}건`}
+                          aria-label={`${KST_WEEKDAY_LABELS[day.weekday]}요일 ${hour}시, 하루 평균 ${AVERAGE.format(average)}건, 합계 ${formatCount(day.counts[hour])}건`}
                           className={`block h-5 w-full rounded-sm bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${isPeak ? 'ring-2 ring-inset ring-foreground' : ''}`}
                           style={average > 0 && peak ? { backgroundColor: heatColor(14 + 86 * average / peak.average) } : undefined}
                           onFocus={() => setActive(index)} onClick={() => setActive(index)}
@@ -77,9 +77,9 @@ export function AnalyticsHeatmap({ data }: { data: HeatmapData }) {
           <p id={detailId} className="mt-2 text-xs text-muted-foreground">
             {selectedDay && (
               <>
-                {WEEKDAYS[selectedDay.weekday]}요일 {selectedHour}시~{selectedHour + 1}시 · {selectedDay.days
+                {KST_WEEKDAY_LABELS[selectedDay.weekday]}요일 {selectedHour}시~{selectedHour + 1}시 · {selectedDay.days
                   ? `하루 평균 ${AVERAGE.format(selectedDay.averages[selectedHour])}건 · 기간 중 ${selectedDay.days}일 · 합계 ${formatCount(selectedDay.counts[selectedHour])}건`
-                  : `이 기간에 ${WEEKDAYS[selectedDay.weekday]}요일이 없습니다.`}
+                  : `이 기간에 ${KST_WEEKDAY_LABELS[selectedDay.weekday]}요일이 없습니다.`}
               </>
             )}
           </p>
@@ -91,8 +91,8 @@ export function AnalyticsHeatmap({ data }: { data: HeatmapData }) {
             <span>많음</span>
           </div>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            {peak && <li>가장 몰리는 때 <strong>{WEEKDAYS[peak.weekday]}요일 {peak.hour}시</strong> · 하루 평균 {AVERAGE.format(peak.average)}건</li>}
-            {data.busiestWeekday && <li>하루 평균이 가장 많은 요일 <strong>{WEEKDAYS[data.busiestWeekday.weekday]}요일 {AVERAGE.format(data.busiestWeekday.average)}건</strong></li>}
+            {peak && <li>가장 몰리는 때 <strong>{KST_WEEKDAY_LABELS[peak.weekday]}요일 {peak.hour}시</strong> · 하루 평균 {AVERAGE.format(peak.average)}건</li>}
+            {data.busiestWeekday && <li>하루 평균이 가장 많은 요일 <strong>{KST_WEEKDAY_LABELS[data.busiestWeekday.weekday]}요일 {AVERAGE.format(data.busiestWeekday.average)}건</strong></li>}
             <li>밤 10시~아침 8시 문의 <strong>{formatRatio(data.overnight.rate)}</strong> ({formatCount(data.overnight.count)}건)</li>
           </ul>
         </>

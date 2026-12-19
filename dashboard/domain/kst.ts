@@ -74,6 +74,10 @@ export function kstHourOf(i: Date): number {
   return hour;
 }
 
+// kstWeekdayOf 의 값(0 = 월요일)으로 찾는 요일 글자.
+export const KST_WEEKDAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'] as const;
+
+/** 0 = 월요일, 6 = 일요일. */
 export function kstWeekdayOf(date: string): Weekday {
   const day = new Date(parseDate(date).utcMs).getUTCDay();
   return ((day + 6) % 7) as Weekday;

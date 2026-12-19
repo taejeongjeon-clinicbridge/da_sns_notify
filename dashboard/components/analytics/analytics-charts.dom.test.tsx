@@ -134,12 +134,13 @@ it('이름이 확인된 인입이 없으면 피크를 표시하지 않고, 인�
   expect(screen.queryByText(/가장 몰리는 때/)).toBeNull();
 
   data.heatmap = {
-    total: 4, peak: { weekday: 1, hour: 1, average: 2 },
-    busiestWeekday: { weekday: 1, average: 2 }, overnight: { count: 4, rate: 1 },
+    // kstWeekdayOf 와 같이 0 이 월요일이다.
+    total: 4, peak: { weekday: 0, hour: 1, average: 2 },
+    busiestWeekday: { weekday: 0, average: 2 }, overnight: { count: 4, rate: 1 },
     weekdays: Array.from({ length: 7 }, (_, weekday) => ({
-      weekday, days: 2, total: weekday === 1 ? 4 : 0, average: weekday === 1 ? 2 : 0,
-      counts: Array.from({ length: 24 }, (_, hour) => weekday === 1 && hour === 1 ? 4 : 0),
-      averages: Array.from({ length: 24 }, (_, hour) => weekday === 1 && hour === 1 ? 2 : 0),
+      weekday, days: 2, total: weekday === 0 ? 4 : 0, average: weekday === 0 ? 2 : 0,
+      counts: Array.from({ length: 24 }, (_, hour) => weekday === 0 && hour === 1 ? 4 : 0),
+      averages: Array.from({ length: 24 }, (_, hour) => weekday === 0 && hour === 1 ? 2 : 0),
     })),
   };
   rerender(<AnalyticsCharts data={data} query={QUERY} />);
@@ -153,4 +154,11 @@ it('이름이 확인된 인입이 없으면 피크를 표시하지 않고, 인�
   expect(start.tabIndex).toBe(-1);
   expect(screen.getByText(/월요일 1시~2시/).textContent).toContain('하루 평균 2.0건');
   expect(screen.getByText('100%')).toBeTruthy();
+});
+
+it('날짜 라벨의 요일을 한국 날짜 기준으로 쓴다', () => {
+  // 2026-10-01 은 목요일이다.
+  render(<AnalyticsCharts data={fixture(3)} query={QUERY} />);
+  expect(within(screen.getByRole('img', { name: '날짜별 인입 막대 그래프' }))
+    .getByRole('tooltip').textContent).toContain('10/1 (목)');
 });

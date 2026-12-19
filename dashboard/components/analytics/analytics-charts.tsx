@@ -2,13 +2,12 @@ import { useId, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import type { AnalyticsBucket, AnalyticsResponse } from '@/domain/metrics';
-import { kstWeekdayOf } from '@/domain/kst';
+import { KST_WEEKDAY_LABELS, kstWeekdayOf } from '@/domain/kst';
 import type { AnalyticsQuery } from '@/domain/schemas/analytics';
 import { ANALYTICS_BASIS_LABELS, formatCount, formatWon } from './analytics-cards';
 import { AnalyticsHeatmap } from './analytics-heatmap';
 
 const PAGE_SIZE = 60;
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const CHANNELS = [
   { channel: 'instagram_direct', key: 'instagram', label: '인스타그램', color: '#257de0' },
   { channel: 'wec', key: 'whatsapp', label: '왓츠앱', color: '#f47230' },
@@ -25,7 +24,7 @@ function shortDate(date: string) {
 }
 
 function bucketLabel(bucket: AnalyticsBucket, year: string) {
-  if (!bucket.week) return `${shortDate(bucket.key)} (${WEEKDAYS[kstWeekdayOf(bucket.key)]})`;
+  if (!bucket.week) return `${shortDate(bucket.key)} (${KST_WEEKDAY_LABELS[kstWeekdayOf(bucket.key)]})`;
   const { year: weekYear, month, week } = bucket.week;
   return `${String(weekYear) !== year ? `${weekYear}년 ` : ''}${month}월 ${week}주`;
 }
