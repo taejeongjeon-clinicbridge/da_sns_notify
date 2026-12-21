@@ -548,11 +548,13 @@ test('동반자 두 명의 원문과 수정한 공통 정보가 한 번에 저�
   env.paste('Name: Jamie\nName: Sam');
   env.write('threadCustomerName', 'original');
   env.press('예약 파싱');
-  for (const [i, name] of ['Jamie', 'Sam'].entries()) {
-    assert.deepEqual(env.requests[i].payload, { text: 'Name: ' + name, source: 'inbox_paste' });
-    env.requests[i].resolve(parsed({ name }));
-    await flush();
-  }
+  assert.deepEqual(env.requests[0].payload, { text: 'Name: Jamie\nName: Sam', source: 'inbox_paste' });
+  env.requests[0].resolve(parsed({ name: 'Jamie' }, {
+    rawText: 'Name: Jamie',
+    additional: [parsed({ name: 'Sam' }, { rawText: 'Name: Sam' })]
+  }));
+  await flush();
+  assert.equal(env.requests.length, 1);
   assert.equal(env.field('threadCustomerName').value, 'original');
   env.write('threadCustomerName', 'corrected');
   env.write('registeredAtInput', '2026-12-14T00:15');
@@ -562,6 +564,7 @@ test('동반자 두 명의 원문과 수정한 공통 정보가 한 번에 저�
   assert.equal(env.saves.length, 1);
   const inputs = env.saves[0].payload.input;
   assert.deepEqual(inputs.map(row => row.name), ['Jamie', 'Sam']);
+  assert.deepEqual(inputs.map(row => row.rawText), ['Name: Jamie', 'Name: Sam']);
   for (const row of inputs) {
     assert.equal(row.registeredAt, '2026-12-13T15:15:00.000Z');
     assert.equal(row.threadCustomerName, 'corrected');

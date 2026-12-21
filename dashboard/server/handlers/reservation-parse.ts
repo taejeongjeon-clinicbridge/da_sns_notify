@@ -47,9 +47,21 @@ export function createParseHandler(getParser: () => FormParser = formParser, tim
     }
 
     const today = kstDateOf(ctx.now);
-    let parsed: ParsedForm;
+    let parsed: { form: ParsedForm; rawText?: string }[];
     try {
-      parsed = postProcess(raw, text, today);
+      const people = raw && typeof raw === 'object' && 'people' in raw ? raw.people : [raw];
+      if (!Array.isArray(people) || !people.length || people.length > 20) throw new TypeError();
+      const lines = text.split(/\r?\n/);
+      parsed = people.map((person: unknown) => {
+        if (people.length === 1) return { form: postProcess(person, text, today) };
+        if (!person || typeof person !== 'object' || !('sourceLines' in person) ||
+            !Array.isArray(person.sourceLines) || !person.sourceLines.length ||
+            !person.sourceLines.every(n => Number.isInteger(n) && n >= 1 && n <= lines.length)) throw new TypeError();
+        const selected = new Set(person.sourceLines);
+        const rawText = lines.filter((_, i) => selected.has(i + 1)).join('\n');
+        if (!rawText.trim()) throw new TypeError();
+        return { form: postProcess(person, rawText, today), rawText };
+      });
     } catch {
       unavailable('AI_BAD_OUTPUT');
     }
@@ -60,12 +72,14 @@ export function createParseHandler(getParser: () => FormParser = formParser, tim
       log.warn({ code: 'AI_CALL_NOT_MARKED' });
     }
 
-    const { concerns, preferred } = parsed.fields;
-    const bookingMonth = (preferred[0].date ?? today).slice(0, 7);
-    const itemsDraft = concerns.trim()
-      ? matchItems(concerns, await listPriceItems(ctx.db), bookingMonth)
-      : [];
-    return { ...parsed, itemsDraft };
+    const prices = parsed.some(({ form }) => form.fields.concerns.trim()) ? await listPriceItems(ctx.db) : [];
+    const [first, ...additional] = parsed.map(({ form, rawText }) => {
+      const { concerns, preferred } = form.fields;
+      const bookingMonth = (preferred[0].date ?? today).slice(0, 7);
+      const itemsDraft = concerns.trim() && !form.flags.concerns ? matchItems(concerns, prices, bookingMonth) : [];
+      return { ...form, itemsDraft, ...(rawText && { rawText }) };
+    });
+    return additional.length ? { ...first, additional } : first;
   };
 }
 

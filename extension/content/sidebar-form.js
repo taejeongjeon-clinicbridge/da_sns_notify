@@ -179,21 +179,14 @@
       '고객이 보낸 글을 복사해 아래에 붙여 넣으세요. 양식을 지키지 않았거나 여러 메시지로 나눠 보낸 글도 한꺼번에 넣으면 됩니다. 예약은 ');
     banner.appendChild(element('b', '', '지금 열린 대화'));
     banner.appendChild(element('span', '', channel ? '(' + channel + ')에 붙습니다.' : '에 붙습니다. 채널은 등록 폼에서 고르세요.'));
-    hint(body, '동반 예약은 여러 폼을 이어 붙이세요. 양식이 다르면 폼 사이에 ---를 한 줄로 넣으세요.');
+    hint(body, '동반 예약은 일행의 정보와 공통 일정을 한 번에 붙여 넣으세요. AI가 읽은 뒤 사람별로 확인할 수 있습니다.');
     field(body, 'threadCustomerName', '메신저 닉네임 (선택)', paste,
       { placeholder: '대화에 표시된 이름' }).maxLength = 200;
     const raw = field(body, 'text', '예약폼 원문', paste,
       { id: 'pasteText', type: 'textarea', height: 200, placeholder: '여기에 붙여 넣기 (Ctrl+V / ⌘V)' });
-    const count = hint(body, '');
-    function updateCount() {
-      count.textContent = raw.value.trim() ? '현재 입력란에서 ' + root.splitReservationForms(raw.value).length + '명 감지' : '';
-    }
-    raw.addEventListener('input', updateCount);
-    updateCount();
     button(body, '예시 폼 넣기', () => {
       if (raw.value.trim() && !window.confirm('입력한 글을 예시 폼으로 바꿀까요?')) return;
       paste.text = raw.value = '[Appointment Request]\nFull name: Jamie Lee\nNationality: Singapore\nGender: Female\nSkin concerns / treatments: Pico toning\nVisit type: First visit\nBudget: 500,000 KRW\n1st choice: Dec 24 at 10:30am\nCompanion: None';
-      updateCount();
     });
     hint(body, '예약 파싱을 누르면 원문이 Anthropic으로 전송됩니다. 불필요한 개인정보는 먼저 지워 주세요.');
     hint(body, '말풍선 글을 끌어서 선택하거나 [원문 복사]로 복사해 붙여 넣으세요. 이 화면에서 말풍선의 [예약 등록]을 누르면 그 글이 칸 끝에 이어 붙습니다. [예약 파싱]을 누르기 전에는 서버로 보내지 않습니다.');

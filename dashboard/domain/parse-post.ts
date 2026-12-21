@@ -14,7 +14,8 @@ export type RawKey = (typeof RAW_KEYS)[number];
 export const CLINIC_KEYS = ['visitKind', 'budget', 'treatmentHistory', 'companion'] as const;
 export type RawForm = Partial<Record<typeof CLINIC_KEYS[number], string | null>> & Record<RawKey, string | null> & { layout: 'form' | 'free' | 'several' };
 
-export type ParseResponse = ParsedForm & { itemsDraft: Item[] };
+export type PersonResult = ParsedForm & { itemsDraft: Item[]; rawText?: string };
+export type ParseResponse = PersonResult & { additional?: PersonResult[] };
 
 export interface ParsedForm {
   fields: ReservationFields;
@@ -89,7 +90,8 @@ export function resolveBirthDate(s: string, today: string): { date: string | nul
   const text = s.normalize('NFKC').trim()
     .replace(/^(\d{2}|\d{4})(\d{2})(\d{2})$/, '$1/$2/$3')
     .replace(/^(\d{2})\s+(\d{2})\s+(\d{2})$/, '$1/$2/$3');
-  const { orders } = readDate(text);
+  const missingSeparator = /^(\d{2})\/(\d{2})((?:19|20)\d{2})$/.test(text);
+  const { orders } = readDate(missingSeparator ? text.replace(/(\d{4})$/, '/$1') : text);
   const dates = new Set<string>();
   for (const [year, month, day] of orders) {
     if (year === null) continue;
@@ -102,6 +104,7 @@ export function resolveBirthDate(s: string, today: string): { date: string | nul
   const candidates = [...dates];
   const date = candidates[0] ?? null;
   if (date === null) return { date, flag: `날짜로 읽을 수 없습니다. 원문: ${s}` };
+  if (missingSeparator && candidates.length === 1) return { date, flag: `구분자가 빠진 생년월일입니다. 확인해 주세요. 원문: ${s}` };
   return { date, flag: candidates.length > 1 ? ambiguity(candidates, s) : null };
 }
 
@@ -246,6 +249,7 @@ export function postProcess(raw: unknown, text: string, today: string): ParsedFo
     flags.name = `여권에 적힌 이름과 같은지 확인하세요. 원문: ${values.name}`;
   }
 
+  if (input.reviewConcerns === true) flags.concerns = '누구의 시술인지 원문에서 확인해 주세요.';
   const birth = values.birthDate ? resolveBirthDate(values.birthDate, today) : null;
   addFlag('birthDate', birth?.flag ?? null);
   const preferred = (key: 'preferred1' | 'preferred2' | 'preferred3') => {

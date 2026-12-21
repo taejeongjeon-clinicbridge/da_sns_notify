@@ -3,7 +3,7 @@ import { CLINIC_KEYS, KOREAN_KEYS, RAW_KEYS } from '../../domain/parse-post';
 import { createAnthropicParser, type AiMessage, type SendMessage } from './anthropic';
 import { buildParseRequest, PARSE_TOOL_NAME } from './prompt';
 
-const input = { layout: 'free' };
+const input = { people: [{ layout: 'free' }] };
 const good: AiMessage = {
   stop_reason: 'tool_use',
   content: [{ type: 'tool_use', name: PARSE_TOOL_NAME, input }],
@@ -17,7 +17,7 @@ describe('예약 폼 AI 파서', () => {
     expect(Object.keys(request)).toEqual(['model', 'max_tokens', 'system', 'messages', 'tools', 'tool_choice']);
     expect(request.model).toBe('first');
     expect(request.max_tokens).toBe(8192);
-    expect(request.messages).toEqual([{ role: 'user', content: '<message>\na b c\n</message>' }]);
+    expect(request.messages).toEqual([{ role: 'user', content: '<message>\n[1] a b c\n</message>' }]);
     expect(request.tool_choice).toEqual({ type: 'tool', name: PARSE_TOOL_NAME });
   });
 
@@ -26,9 +26,11 @@ describe('예약 폼 AI 파서', () => {
     expect(request.tools).toHaveLength(1);
     const [tool] = request.tools;
     expect(tool.name).toBe(PARSE_TOOL_NAME);
-    expect(Object.keys(tool.input_schema.properties)).toEqual(['layout', ...RAW_KEYS, ...CLINIC_KEYS, ...KOREAN_KEYS]);
-    expect(tool.input_schema.required).toEqual(['layout', ...RAW_KEYS, ...KOREAN_KEYS, ...CLINIC_KEYS]);
-    expect(tool.input_schema.properties.layout.enum).toEqual(['form', 'free', 'several']);
+    expect(tool.input_schema.required).toEqual(['people']);
+    const person = tool.input_schema.properties.people.items;
+    expect(person.required).toEqual(['layout', 'sourceLines', 'reviewConcerns', ...RAW_KEYS, ...KOREAN_KEYS, ...CLINIC_KEYS]);
+    expect(person.properties.layout.enum).toEqual(['form', 'free']);
+    expect(person.additionalProperties).toBe(false);
     expect(tool.input_schema.additionalProperties).toBe(false);
   });
 

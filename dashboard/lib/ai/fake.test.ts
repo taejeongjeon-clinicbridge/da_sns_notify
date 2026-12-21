@@ -8,7 +8,9 @@ describe('fakeFormParser', () => {
 
   it.each(cases.filter(({ fakeReads }) => fakeReads))('$number. $title 항목을 그대로 읽는다', async ({ text, raw }) => {
     const output = await fakeFormParser.parse(text, { signal: new AbortController().signal });
-    expect(output).toEqual(raw);
+    if (raw.layout === 'several') {
+      expect(output).toMatchObject({ people: [{ name: raw.name }, { name: 'DANIEL MULLER' }] });
+    } else expect(output).toEqual(raw);
   });
 
   it.each(cases.filter(({ fakeReads }) => !fakeReads))('$number. $title 읽을 수 있는 항목만 옮긴다', async ({ text, raw }) => {

@@ -13,7 +13,7 @@
   root.serverOriginPattern = serverOriginPattern;
   root.SERVER_ORIGIN_PATTERN = serverOriginPattern(SERVER_BASE_URL);
   root.SERVER_TIMEOUT_MS = 10000;
-  root.PARSE_TIMEOUT_MS = 25000;
+  root.PARSE_TIMEOUT_MS = 65000;
   root.LOGOUT_TIMEOUT_MS = 3000;
   root.AUTH_REDIRECT_PATH = 'auth';
   root.SERVER_PATHS = {

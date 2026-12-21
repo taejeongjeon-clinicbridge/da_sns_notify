@@ -23,7 +23,7 @@ test('serverOriginPattern returns null for anything that is not a bare http(s) o
 
 test('timeouts, the redirect path and the server paths', () => {
   assert.equal(C.SERVER_TIMEOUT_MS, 10000);
-  assert.equal(C.PARSE_TIMEOUT_MS, 25000);
+  assert.equal(C.PARSE_TIMEOUT_MS, 65000);
   assert.equal(C.LOGOUT_TIMEOUT_MS, 3000);
   assert.equal(C.AUTH_REDIRECT_PATH, 'auth');
   assert.deepEqual(C.SERVER_PATHS, {

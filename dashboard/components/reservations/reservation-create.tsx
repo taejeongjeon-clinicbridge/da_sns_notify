@@ -4,7 +4,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { createReservationSchema, LIMITS, type Channel, type CreateReservation, type Reservation, type ReservationFields } from '@/domain/schemas/reservation';
 import { kstWallToInstant } from '@/domain/kst';
-import { splitReservationForms } from '@/domain/reservation-forms';
 import { api, ApiError } from '@/lib/client/api';
 import type { ParseResponse, RawKey } from '@/domain/parse-post';
 import { CHANNEL_LABELS } from './reservation-filters';
@@ -41,8 +40,6 @@ export function ReservationCreate({ today, onClose, onCreated }: {
   const [active, setActive] = useState(0);
   const { raw, parsed, fields, memo } = drafts[active];
   const multi = drafts.length > 1;
-  const parts = splitReservationForms(raw);
-  const [progress, setProgress] = useState('');
   function update(patch: Partial<Draft>) {
     setDrafts(previous => previous.map((draft, i) => i === active ? { ...draft, ...patch } : draft));
   }
@@ -118,27 +115,27 @@ export function ReservationCreate({ today, onClose, onCreated }: {
       return;
     }
 
-    if (drafts.length + parts.length - 1 > 20) {
-      setMessage('한 번에 20명까지 등록할 수 있습니다.');
-      return;
-    }
     void run('reading', async () => {
-      const next = [...drafts];
-      next.splice(active, 1, ...parts.map((text, index) => ({
-        raw: text, id: (!index && drafts[active].id) || crypto.randomUUID(), memo: index ? '' : memo,
-      })));
-      // 한 명의 원문을 다시 읽다가 실패하면 이전에 수정한 내용을 유지한다.
-      if (parts.length > 1 || !parsed) setDrafts([...next]);
-      for (let i = active; i < next.length; i++) {
-        if (next[i].parsed) continue;
-        setActive(i);
-        setProgress(next.length > 1 ? `${i + 1} / ${next.length}명` : '');
-        const result = await api.send<ParseResponse>('POST', '/api/reservations/parse', { text: next[i].raw, source: 'web' });
-        setRegistered(previous => previous ?? kstWall(new Date().toISOString()));
-        next[i] = { ...next[i], parsed: result, fields: result.fields };
-        setDrafts([...next]);
+      const { additional = [], ...first } = await api.send<ParseResponse>('POST', '/api/reservations/parse', { text: raw, source: 'web' });
+      let people = [first, ...additional];
+      if (parsed && additional.length) {
+        people = people.filter(person => person.fields.name && person.fields.name === parsed.fields.name);
+        if (people.length !== 1) {
+          setMessage('여러 명이 포함되어 있습니다. 현재 고객의 내용만 남기고 다시 읽어 주세요.');
+          return;
+        }
       }
-      setActive(active);
+      if (drafts.length + people.length - 1 > 20) {
+        setMessage('한 번에 20명까지 등록할 수 있습니다.');
+        return;
+      }
+      const next = [...drafts];
+      next.splice(active, 1, ...people.map((person, index) => ({
+        raw: person.rawText ?? raw, id: (!index && drafts[active].id) || crypto.randomUUID(),
+        memo: index ? '' : memo, parsed: person, fields: person.fields,
+      })));
+      setRegistered(previous => previous ?? kstWall(new Date().toISOString()));
+      setDrafts(next);
     });
   }
 
@@ -159,7 +156,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
       }
       const reservations: CreateReservation[] = [];
       for (const [i, person] of drafts.entries()) {
-        if (!person.fields || splitReservationForms(person.raw).length > 1) {
+        if (!person.fields) {
           select(i);
           setMessage('이 예약폼을 먼저 읽어 주세요.');
           return;
@@ -212,7 +209,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
         <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={onClose}>닫기</Button>
       </header>
       <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-4 sm:p-6">
-        {busy === 'reading' && <p role="status" className="text-sm">AI가 폼을 읽는 중입니다… {progress}</p>}
+        {busy === 'reading' && <p role="status" className="text-sm">AI가 폼을 읽는 중입니다…</p>}
         {busy === 'saving' && <p role="status" className="text-sm">예약을 저장하는 중입니다…</p>}
         {multi && <section className="space-y-2 rounded-lg border bg-slate-50 p-3">
           <p className="text-sm font-semibold">동반 예약 {drafts.length}명</p>
@@ -278,8 +275,7 @@ export function ReservationCreate({ today, onClose, onCreated }: {
           </p>
         )}
         {!parsed && <div className="rounded-lg bg-slate-50 p-3 text-sm">
-          <strong>동반 예약</strong>은 여러 명의 폼을 이어 붙여 넣으세요. 구분이 안 되면 폼 사이에 <code>---</code>를 한 줄로 넣으세요.
-          {raw.trim() && <p className="mt-1 font-semibold text-primary">현재 입력란에서 {parts.length}명 감지</p>}
+          <strong>동반 예약</strong>은 일행의 정보와 공통 일정을 한 번에 붙여 넣으세요. AI가 읽은 뒤 사람별로 확인할 수 있습니다.
         </div>}
         <details open={!parsed || !!errors.text || !!errors.rawText} className="space-y-2">
           <summary className={parsed ? 'cursor-pointer border-t pt-4 text-sm font-medium' : 'hidden'}>예약폼 원문 확인·수정</summary>

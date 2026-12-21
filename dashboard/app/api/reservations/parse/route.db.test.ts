@@ -82,6 +82,26 @@ describe('POST /api/reservations/parse', () => {
     }
   });
 
+  it('원문 한 건에서 일행의 공통 일정과 개인별 시술을 구분한다', async () => {
+    const preferred1 = '10am Monday 18th January';
+    const group = ['Name: Jamie', 'Name: Sam', 'DOB: 23/042003', 'Pico for Sam', 'YouTube', preferred1].join('\n');
+    const shared = { layout: 'form', preferred1, referral: 'YouTube' };
+    const parse = vi.fn(async () => ({ people: [
+      { ...shared, name: 'Jamie', sourceLines: [1, 5, 6] },
+      { ...shared, name: 'Sam', birthDate: '23/042003', concerns: 'Pico', sourceLines: [2, 3, 4, 5, 6] },
+    ] }));
+    const result = await createParseHandler(() => ({ parse }))(ctx, { ...input, text: group });
+    expect(parse).toHaveBeenCalledExactlyOnceWith(group, expect.anything());
+    expect(result.rawText).toBe(['Name: Jamie', 'YouTube', preferred1].join('\n'));
+    expect(result.fields.concerns).toBe('');
+    const second = result.additional![0];
+    expect(second.fields).toMatchObject({ name: 'Sam', concerns: 'Pico', birthDate: '2003-04-23' });
+    expect(second.flags.birthDate).toContain('구분자');
+    expect(second.fields.preferred[0]).toEqual(result.fields.preferred[0]);
+    expect(second.fields.referral.category).toBe('youtube');
+    expect(await calls()).toHaveLength(1);
+  });
+
   it('2. AI가 읽는 동안 트랜잭션을 열어 두지 않고 실패 상태의 호출을 먼저 저장한다', async () => {
     const parse = vi.fn(async () => {
       const { rows } = await sql<{ n: number }>`

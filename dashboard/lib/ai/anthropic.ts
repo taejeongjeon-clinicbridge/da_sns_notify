@@ -12,7 +12,7 @@ export function createAnthropicParser({
   send,
   model,
   fallbackModel,
-  firstTimeoutMs = 12_000,
+  firstTimeoutMs = 30_000,
 }: {
   send: SendMessage;
   model: string;
@@ -24,7 +24,12 @@ export function createAnthropicParser({
     if (message.stop_reason === 'max_tokens') throw new AiError('AI_BAD_OUTPUT');
     const tool = message.content.find((block) => block.type === 'tool_use');
     if (!tool || tool.name !== PARSE_TOOL_NAME || !tool.input) throw new AiError('AI_BAD_OUTPUT');
-    return tool.input;
+    const data = tool.input;
+    if (typeof data !== 'object' || !('people' in data) || !Array.isArray(data.people) ||
+        !data.people.length || !data.people.every(person => person && ['form', 'free'].includes(person.layout))) {
+      throw new AiError('AI_BAD_OUTPUT');
+    }
+    return data;
   }
 
   return {

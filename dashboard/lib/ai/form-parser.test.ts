@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { AiError, AI_TOTAL_TIMEOUT_MS, parseWithin, type FormParser } from './form-parser';
 
 describe('parseWithin', () => {
-  it('1. 파서의 답을 그대로 돌려주고 기본 시간 한도는 20초다', async () => {
+  it('1. 파서의 답을 그대로 돌려주고 기본 시간 한도는 60초다', async () => {
     const answer = { layout: 'free' };
     const parser: FormParser = { async parse() { return answer; } };
-    expect(AI_TOTAL_TIMEOUT_MS).toBe(20_000);
+    expect(AI_TOTAL_TIMEOUT_MS).toBe(60_000);
     await expect(parseWithin(parser, '')).resolves.toBe(answer);
   });
 

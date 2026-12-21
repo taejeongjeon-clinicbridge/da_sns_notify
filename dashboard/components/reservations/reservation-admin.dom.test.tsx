@@ -357,11 +357,12 @@ it.each([
   expect(screen.queryByRole('button', { name: '검토중으로 등록' })).toBeNull();
 });
 
-it('두 명의 폼을 따로 읽고 수정한 공통 닉네임과 등록일시로 함께 등록한다', async () => {
+it('두 명의 폼을 한 번에 읽고 수정한 공통 닉네임과 등록일시로 함께 등록한다', async () => {
   const { ReservationCreate } = await import('./reservation-create');
   const done = vi.fn();
   const names = ['Jamie', 'Sam'];
-  for (const name of names) send.mockResolvedValueOnce({ fields: { ...FIELDS, name }, flags: {}, formLike: true });
+  const [first, second] = names.map(name => ({ fields: { ...FIELDS, name }, rawText: 'Name: ' + name, flags: {}, formLike: true }));
+  send.mockResolvedValueOnce({ ...first, additional: [second] });
   const save = vi.mocked(api.sendWithStatus);
   save.mockResolvedValueOnce({ status: 201, body: { reservations: [ROW, { ...ROW, id: rid(3) }] } });
   render(<ReservationCreate today="2026-12-18" onCreated={done} onClose={vi.fn()} />);
@@ -370,8 +371,7 @@ it('두 명의 폼을 따로 읽고 수정한 공통 닉네임과 등록일시�
   change('예약폼 원문', 'Name: Jamie\nName: Sam');
   fireEvent.click(screen.getByText('예약 파싱'));
   await screen.findByText('2. Sam');
-  expect(send).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenNthCalledWith(1, 'POST', '/api/reservations/parse', { text: 'Name: Jamie', source: 'web' });
+  expect(send).toHaveBeenCalledExactlyOnceWith('POST', '/api/reservations/parse', { text: 'Name: Jamie\nName: Sam', source: 'web' });
   expect((screen.getByLabelText('메신저 닉네임 (선택)') as HTMLInputElement).value).toBe('original');
   change('메신저 닉네임 (선택)', 'corrected');
   change('등록일시 (한국 시간)', '2026-12-14T00:15');

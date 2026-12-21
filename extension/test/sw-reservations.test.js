@@ -61,7 +61,7 @@ test('reservation messages are content-only and all reservation requests run out
   assert.deepEqual(await env.send({ type: 'GET_UI_PREFS' }, { ...OPTIONS_SENDER, tab: env.tabSender(1).tab }), REJECTED);
 });
 
-test('list encodes both query keys, parse uses 25 seconds and writes send their contracted bodies', async () => {
+test('list encodes both query keys, parse uses 65 seconds and writes send their contracted bodies', async () => {
   let createStatus = 201;
   const { env, send } = await setup({ auth: signedIn() }, {
     timers: true,
@@ -84,7 +84,7 @@ test('list encodes both query keys, parse uses 25 seconds and writes send their 
   const parseCall = env.calls.at(-1);
   assert.deepEqual([parseCall.url, parseCall.method, parseCall.body], [PARSE, 'POST', { text, source }]);
   assert.equal(env.timers.at(-1).ms, PARSE_TIMEOUT_MS);
-  assert.equal(env.timers.at(-1).ms, 25000);
+  assert.equal(env.timers.at(-1).ms, 65000);
   assert.equal(env.timers.at(-1).cleared, true);
 
   assert.deepEqual(await send({ type: 'RESV_CREATE', input: INPUT }), { ok: true, reservation: RESERVATION, existing: false });
@@ -306,4 +306,14 @@ test('automatic matches require the full same-channel nickname and respect manua
   assert.ok(conflict.matchWarning);
   assert.deepEqual(conflict.reservations,[web]);
   assert.equal((await send({...query,threadId:'another'})).reservations.length,0);
+});
+
+test('동반 예약 응답의 사람별 원문과 항목을 모두 전달한다', async () => {
+  const group = { ...PARSED, rawText: 'Jamie', additional: [
+    { ...PARSED, fields: { ...FIELDS, name: 'Sam' }, rawText: 'Sam' }
+  ] };
+  const { send } = await setup({ auth: signedIn() }, {
+    routes: { [PARSE]: () => ({ status: 200, json: group }) }
+  });
+  assert.deepEqual(await send({ type: 'RESV_PARSE', text: 'Jamie and Sam', source: 'inbox_paste' }), { ok: true, ...group });
 });

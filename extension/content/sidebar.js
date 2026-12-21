@@ -624,7 +624,7 @@
       read: function () {
         if (!canUse()) return;
         if (view === 'paste') {
-          paste.error = root.splitReservationForms(paste.text).map(forms.textError).find(Boolean) || '';
+          paste.error = forms.textError(paste.text);
           if (paste.error) {
             render(true);
             return;
@@ -740,20 +740,7 @@
         previous.thread !== thread || thread.view !== 'form' || thread.form !== form ||
         form.busy || form.existing?.pendingItems) return;
 
-    const parts = form.existing ? [text] : root.splitReservationForms(text);
     const party = parties.get(form) || [form];
-    if (party.length + parts.length - 1 > 20) {
-      form.readError = '한 번에 20명까지 등록할 수 있습니다.';
-      render(true);
-      return;
-    }
-    if (parts.length > 1) {
-      const others = parts.slice(1).map(raw => newInboxForm(form.source, raw));
-      party.splice(party.indexOf(form) + 1, 0, ...others);
-      for (const member of party) parties.set(member, party);
-      shareContact(form, party);
-      text = parts[0];
-    }
     form.rawText = text;
     form.readError = forms.textError(text);
     if (form.readError) {
@@ -768,17 +755,34 @@
     form.busy = true;
     render(true);
 
-    const result = await util.send('RESV_PARSE', { text, source: form.source });
+    let result = await util.send('RESV_PARSE', { text, source: form.source });
     refreshContext();
     const readingActive = () => isCurrentSession(previous) && thread.form === form && form.reading === reading;
     if (!readingActive()) return;
+    let others = result?.additional || [];
+    if (others.length && (form.hasRead || form.existing)) {
+      const matches = [result, ...others].filter(p => p.fields.name && p.fields.name === (form.parsedName || form.fields.name));
+      if (matches.length === 1) {
+        result = { ...matches[0], ok: true };
+        others = [];
+      } else {
+        form.readError = '여러 명이 포함되어 있습니다. 현재 고객의 내용만 남기고 다시 읽어 주세요.';
+      }
+    }
+    if (party.length + others.length > 20) form.readError = '한 번에 20명까지 등록할 수 있습니다.';
+    if (form.readError) {
+      form.reading = null;
+      form.busy = false;
+      render(true);
+      return;
+    }
     if (result?.ok && result.fields) {
       const parsedMonth = result.fields.preferred?.[0]?.date?.slice(0, 7) || price.todayMonth();
       const confirmedMonth = price.confirmedMonth(form);
       let draft = result.itemsDraft;
       form.priceEditor ||= price.createEditor();
       form.priceEditor.matchError = '';
-      if (previous.navigation === context.navigation && confirmedMonth && confirmedMonth !== parsedMonth) {
+      if (!result.flags?.concerns && previous.navigation === context.navigation && confirmedMonth && confirmedMonth !== parsedMonth) {
         const rematched = await util.send('PRICE_MATCH', {
           concerns: result.fields.concerns,
           bookingMonth: confirmedMonth
@@ -796,7 +800,22 @@
       } else {
         form.priceEditor.matchError = '시술 목록을 유지했습니다. 필요하면 희망 시술로 다시 찾으세요.';
       }
+      form.rawText = result.rawText ?? text;
+      form.parsedName = result.fields.name;
       forms.applyRead(form, result);
+      if (others.length) {
+        const guests = others.map(person => {
+          const guest = newInboxForm(form.source, person.rawText);
+          guest.parsedName = person.fields.name;
+          guest.priceEditor = price.createEditor();
+          guest.items = price.copyItems(person.itemsDraft);
+          forms.applyRead(guest, person);
+          return guest;
+        });
+        party.splice(party.indexOf(form) + 1, 0, ...guests);
+        for (const member of party) parties.set(member, party);
+        shareContact(form, party);
+      }
     } else if (loginRequired(result)) {
       updateAuth('expired', false);
       return;
@@ -809,14 +828,6 @@
     }
     form.reading = null;
     form.busy = false;
-    if (context.thread === thread && party.length > 1 && !form.readError && state.open && !state.hiddenByDialog) {
-      const next = party.find(person => !person.hasRead && !person.readError && !person.manualGuest);
-      if (next) {
-        thread.form = next;
-        return startRead(thread, next, next.rawText, 'raw');
-      }
-      if (party.every(person => !person.readError && person.hasRead)) thread.form = party[0];
-    }
     if (context.thread === thread) render(true);
   }
 
@@ -882,11 +893,6 @@
     const { thread } = previous;
     const id = form.id;
     const existing = form.existing;
-    if (!existing && root.splitReservationForms(form.rawText).length > 1) {
-      form.error = { message: '여러 사람의 예약폼이 있습니다. 다시 읽기를 눌러 주세요.' };
-      render(true);
-      return;
-    }
     let input;
     let patch;
     const party = parties.get(form);
@@ -896,7 +902,7 @@
       for (const person of party) {
         const prepared = registrationItems(person);
         const result = root.toCreateInput({ ...person, items: prepared.items || [] }, previous);
-        if (!person.hasRead || person.readError || root.splitReservationForms(person.rawText).length > 1 ||
+        if (!person.hasRead || person.readError ||
             prepared.error || !result.ok) {
           thread.form = person;
           person.error = prepared.error ? { message: prepared.error } :

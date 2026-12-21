@@ -222,10 +222,19 @@
     const path = root.SERVER_PATHS.reservationParse;
     const timeoutMs = root.PARSE_TIMEOUT_MS;
     return request({ method: 'POST', path, body: { text, source }, timeoutMs }, function (json, status) {
-      const { fields, flags, formLike, freeText, itemsDraft } = json;
-      return status === 200 && isFields(fields) && record(flags) && Object.values(flags).every(isString) &&
-        boolean(formLike) && boolean(freeText) && Array.isArray(itemsDraft) && itemsDraft.every(isItem) &&
-        { fields, flags, formLike, freeText, itemsDraft };
+      function person(value) {
+        if (!record(value)) return false;
+        const { fields, flags, formLike, freeText, itemsDraft, rawText } = value;
+        return isFields(fields) && record(flags) && Object.values(flags).every(isString) &&
+          boolean(formLike) && boolean(freeText) && Array.isArray(itemsDraft) && itemsDraft.every(isItem) &&
+          (rawText === undefined || isString(rawText)) &&
+          { fields, flags, formLike, freeText, itemsDraft, ...(rawText && { rawText }) };
+      }
+      const first = status === 200 && person(json);
+      if (!first || json.additional === undefined) return first;
+      if (!Array.isArray(json.additional) || json.additional.length > 19 || !first.rawText) return false;
+      const additional = json.additional.map(person);
+      return additional.every(p => p && p.rawText) && { ...first, additional };
     });
   };
 

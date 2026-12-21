@@ -11,7 +11,7 @@ export class AiError extends Error {
   }
 }
 
-export const AI_TOTAL_TIMEOUT_MS = 20_000;
+export const AI_TOTAL_TIMEOUT_MS = 60_000;
 
 export async function parseWithin(parser: FormParser, text: string, ms = AI_TOTAL_TIMEOUT_MS): Promise<unknown> {
   const controller = new AbortController();
