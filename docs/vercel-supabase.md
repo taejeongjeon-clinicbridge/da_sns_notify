@@ -37,6 +37,18 @@ https://dashboard.example.com/api/auth/extension/callback?state=*
 
 [자동 방문완료 일정](../dashboard/vercel.json)은 UTC 15시 05분에 `GET /api/jobs/auto-visit`을 호출한다. `CRON_SECRET`에 예측할 수 없는 32자 이상의 값을 설정한다. [Vercel이 보내는 인증 헤더](https://vercel.com/docs/cron-jobs/manage-cron-jobs)를 확인한 뒤 처리한다. 수동 POST는 별도로 설정한 `JOB_SECRET`과 `x-job-secret`을 쓴다. 실패한 경우 실행 기록을 확인하고 재호출한다. 이미 방문완료인 예약은 다시 변경하지 않는다.
 
+### 외부 매출 조회 API
+
+`GET /api/external/revenue`는 Apps Script 같은 외부 프로그램에 매출 합계와 날짜별 매출을 돌려준다. 고객 정보는 포함하지 않는다. Production에 32자 이상의 `REVENUE_API_KEY`를 등록하고 `Authorization: Bearer <키>` 헤더로 호출한다. 키를 주소에 넣지 않는다.
+
+| 조건 | 값 | 생략하면 |
+| --- | --- | --- |
+| `from`, `to` | `YYYY-MM-DD`, 함께 지정하며 최대 366일 | 이번 달 1일부터 오늘까지(한국 시간) |
+| `basis` | `visit` 방문일, `registered` 등록일 | `visit` |
+| `channel` | `all`, `instagram_direct`, `wec` | `all` |
+
+매출은 분석 화면과 같이 방문완료 예약의 금액만 더한다. 분석 화면의 기본 기준은 등록일이므로 비교할 때 기준을 맞춘다.
+
 ## 4. 확장 프로그램과 배포 전 확인
 
 저장소 최상위에서 아래 예시의 주소를 실제 운영 주소로 바꿔 실행한다. 고정 ID가 필요하면 배포할 확장 프로그램의 공개 키와 설치 방식을 먼저 확정한다.

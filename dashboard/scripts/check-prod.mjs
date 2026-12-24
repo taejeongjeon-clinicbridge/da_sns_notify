@@ -266,6 +266,7 @@ async function checkServer(report) {
     { path: '/api/auth/extension/start', query: extStart, status: 302, locationPrefix: authorize },
     { path: '/api/auth/callback', note: '쿠키 없음', status: 302, location: `${APP_ORIGIN}/login?error=state` },
     { path: '/api/jobs/auto-visit', status: 401 },
+    { path: '/api/external/revenue', status: 401 },
   ]);
 
   // 같은 빌드를 다른 NODE_ENV 로 띄워도 로컬 인증이 열리지 않는다(next start 는 이미 있는 NODE_ENV 를 덮지 않는다).

@@ -28,7 +28,7 @@ const SKIPPED_DIRS = new Set(['node_modules', '.next', '.dev']);
 const DB_ALLOWED = 'lib/auth/identity.ts';
 // Next 는 app/ 아래 어디의 route 파일이든 API 로 연다((group) 은 주소에서 빠진다).
 const ROUTE_FILE = /^app\/(?:.+\/)?route\.[jt]sx?$/;
-const PUBLIC_ROUTES = [/^app\/api\/auth\//, /^app\/api\/dev\/login\/route\.ts$/, /^app\/api\/jobs\/auto-visit\/route\.ts$/];
+const PUBLIC_ROUTES = [/^app\/api\/auth\//, /^app\/api\/dev\/login\/route\.ts$/, /^app\/api\/jobs\/auto-visit\/route\.ts$/, /^app\/api\/external\/revenue\/route\.ts$/];
 const UNWRAPPED_ROUTE = 'app/api/health/route.ts';
 // Next 가 이름으로 알아보고 돌리는 파일. page·layout 이 아닌 화면도 서버에서 돌 수 있다.
 // metadata 파일(sitemap, icon2 등)은 route() 없이 주소가 되고, 최상위 middleware 는 모든 요청 앞에서 돈다.

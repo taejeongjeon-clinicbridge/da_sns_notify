@@ -131,6 +131,15 @@ export function loadCronSecret(env: Env = process.env): string {
   return secret;
 }
 
+/** 외부 매출 조회 전용 키. 작업용 비밀값과 나눠 쓴다. */
+export function loadRevenueApiKey(env: Env = process.env): string {
+  const key = required(env, 'REVENUE_API_KEY');
+  if (key.length < JOB_SECRET_MIN) {
+    throw new ConfigError(`REVENUE_API_KEY: ${JOB_SECRET_MIN}자 이상이어야 합니다.`);
+  }
+  return key;
+}
+
 export function loadAiConfig(env: Env = process.env): AiConfig {
   const provider = env.AI_PROVIDER;
   if (provider === 'anthropic') {

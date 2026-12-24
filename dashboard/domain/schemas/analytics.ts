@@ -20,6 +20,23 @@ export const inboundDailyQuerySchema = z
   });
 export type InboundDailyQuery = { from: string; to: string; channel: ChannelFilter };
 
+/** 외부 매출 API. 기간을 생략하면 이번 달 1일부터 오늘까지다. */
+export const externalRevenueQuerySchema = z
+  .strictObject({
+    from: dateSchema.optional(),
+    to: dateSchema.optional(),
+    basis: z.enum(['visit', 'registered']).default('visit'),
+    channel: z.enum(['all', ...CHANNELS]).default('all'),
+  })
+  .superRefine(({ from, to }, ctx) => {
+    if (!from && !to) return;
+    const fail = (path: 'from' | 'to', message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (!from) fail('from', '시작 날짜를 입력해 주세요.');
+    else if (!to) fail('to', '끝 날짜를 입력해 주세요.');
+    else if (from > to) fail('to', '끝 날짜가 시작 날짜보다 앞입니다.');
+    else if (to >= addDays(from, MAX_DAYS)) fail('to', `기간은 ${MAX_DAYS}일까지 고를 수 있습니다.`);
+  });
+
 export const analyticsQuerySchema = z.strictObject({
   preset: z.enum(['last7', 'last30', 'thisMonth', 'last60', 'week', 'custom'], { error: '기간 옵션을 다시 골라 주세요.' }).default('last30'),
   unit: z.enum(['day', 'week'], { error: '일별 또는 주별을 골라 주세요.' }).default('day'),
