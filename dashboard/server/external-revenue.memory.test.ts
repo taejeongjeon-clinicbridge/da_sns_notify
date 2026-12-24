@@ -5,6 +5,7 @@ import { openMemoryDb } from '@/db/open-memory-db';
 import { upsertUserBySub } from '@/db/repos/users';
 import type { Database } from '@/db/types';
 import { kstWallToInstant } from '@/domain/kst';
+import { summarize, type AdminFilter, type AdminRow } from '@/domain/reservation-admin';
 import { analyticsQuerySchema } from '@/domain/schemas/analytics';
 import { ConfigError, loadRevenueApiKey } from '@/lib/config';
 import { createExternalRevenueRoute } from './external-revenue';
@@ -73,6 +74,26 @@ describe('외부 매출 API', () => {
     expect(getDb).not.toHaveBeenCalled();
   });
 
+  it('등록일 기준 방문완료와 확정 금액의 합이 예약 관리 화면의 매출과 같다', async () => {
+    await add('2026-12-02', '2026-12-03', 150_000);
+    await add('2026-12-02', '2027-01-05', 900_000, 'wec', 'confirmed');
+    await add('2026-12-03', '2026-12-20', 200_000, 'instagram_direct', 'confirmed');
+    await add('2026-12-03', '2026-12-20', null, 'wec', 'confirmed');
+    await add('2026-11-20', '2026-12-05', 700_000, 'wec', 'confirmed');
+    const range = { from: '2026-12-01', to: '2026-12-16' };
+    const total = async (query = '') => (await (await get(`?${new URLSearchParams(range)}&basis=registered${query}`)).json()).total;
+    const rows = await db.selectFrom('reservations').selectAll().execute();
+    const screen = summarize(rows.map((row) => ({
+      channel: row.channel, status: row.status, registeredDate: row.registered_date, amount: row.amount,
+      visitDate: row.visit_date, confirmedAt: row.confirmed_at, cancelReason: row.cancel_reason, items: [],
+    }) as unknown as AdminRow), { ...range, basis: 'registered', channel: 'all' } as AdminFilter, '2026-12-16');
+
+    const all = await total();
+    expect(all).toMatchObject({ revenue: 150_000, visited: 1, confirmedRevenue: 1_100_000, confirmed: 3 });
+    expect(all.revenue + all.confirmedRevenue).toBe(screen.revenue.total);
+    expect(await total('&channel=instagram_direct')).toMatchObject({ revenue: 0, confirmedRevenue: 200_000, confirmed: 1 });
+  });
+
   it('방문완료 매출만 날짜별로 더하고 고객 이름은 내보내지 않는다', async () => {
     await add('2026-11-20', '2026-12-01', 300_000);
     await add('2026-12-02', '2026-12-03', 150_000, 'instagram_direct');
@@ -88,7 +109,7 @@ describe('외부 매출 API', () => {
     const body = JSON.parse(raw);
     expect(body).toMatchObject({
       from: '2026-12-01', to: '2026-12-16', basis: 'visit', channel: 'all', currency: 'KRW',
-      total: { revenue: 450_000, visited: 3, averageTicket: 225_000, visitsWithoutAmount: 1 },
+      total: { revenue: 450_000, visited: 3, confirmedRevenue: 900_000, confirmed: 1, averageTicket: 225_000, visitsWithoutAmount: 1 },
     });
     expect(body.daily).toHaveLength(16);
     expect(body.daily[2]).toEqual({ date: '2026-12-03', revenue: 150_000, visited: 2, visitsWithoutAmount: 1 });

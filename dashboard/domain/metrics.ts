@@ -203,7 +203,7 @@ export function isVisited(row: AnalyticsRow, filter: AnalyticsFilter): boolean {
     && inAnalyticsRange(basisDateOf(row, filter.basis), filter);
 }
 
-function isConfirmedAwaitingVisit(row: AnalyticsRow, filter: AnalyticsFilter): boolean {
+export function isConfirmedAwaitingVisit(row: AnalyticsRow, filter: AnalyticsFilter): boolean {
   return row.status === 'confirmed' && isAnalyticsChannel(row.channel, filter.channel)
     && inAnalyticsRange(basisDateOf(row, filter.basis), filter);
 }

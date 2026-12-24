@@ -5,7 +5,7 @@ import { getDb, type Db } from '@/db/client';
 import { analyticsRows } from '@/db/repos/analytics';
 import { analyticsSeries } from '@/domain/analytics-series';
 import { kstDateOf } from '@/domain/kst';
-import { cards } from '@/domain/metrics';
+import { cards, isConfirmedAwaitingVisit } from '@/domain/metrics';
 import { resolvePeriod } from '@/domain/period';
 import { externalRevenueQuerySchema } from '@/domain/schemas/analytics';
 import { loadRevenueApiKey } from '@/lib/config';
@@ -31,7 +31,11 @@ export function createExternalRevenueRoute(deps: Partial<ExternalRevenueDeps> = 
     const { basis, channel } = query;
     const filter = { from, to, basis, channel };
     const input = { reservations: await analyticsRows(d.getDb(), from, to), cells: [], unnamed: [], beats: [] };
-    const { revenue, visited, averageTicket } = cards(input, filter);
+    const { revenue, visited, confirmed, averageTicket } = cards(input, filter);
+    // 예약 관리 화면의 매출은 방문완료(revenue)에 확정을 더한 값이라 확정 금액을 따로 낸다.
+    const confirmedRevenue = input.reservations
+      .filter((row) => isConfirmedAwaitingVisit(row, filter))
+      .reduce((sum, row) => sum + BigInt(row.amount ?? 0), 0n);
     const { series, notices } = analyticsSeries(input, filter, 'day', today);
 
     // 시트에서 바로 계산할 수 있게 금액을 숫자로 낸다.
@@ -40,6 +44,8 @@ export function createExternalRevenueRoute(deps: Partial<ExternalRevenueDeps> = 
       total: {
         revenue: Number(revenue),
         visited,
+        confirmedRevenue: Number(confirmedRevenue),
+        confirmed,
         averageTicket: averageTicket === null ? null : Number(averageTicket),
         visitsWithoutAmount: notices.visitsWithoutAmount,
       },

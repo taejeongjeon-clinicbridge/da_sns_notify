@@ -47,7 +47,7 @@ https://dashboard.example.com/api/auth/extension/callback?state=*
 | `basis` | `visit` 방문일, `registered` 등록일 | `visit` |
 | `channel` | `all`, `instagram_direct`, `wec` | `all` |
 
-매출은 분석 화면과 같이 방문완료 예약의 금액만 더한다. 분석 화면의 기본 기준은 등록일이므로 비교할 때 기준을 맞춘다.
+`total.revenue`는 분석 화면과 같이 방문완료 예약의 금액만 더한다. 분석 화면의 기본 기준은 등록일이므로 비교할 때 기준을 맞춘다. 확정 예약의 금액과 건수는 `total.confirmedRevenue`, `total.confirmed`에 따로 담는다. `basis=registered`일 때 `revenue + confirmedRevenue`가 예약 관리 화면(등록일 기준)의 매출과 같다.
 
 ## 4. 확장 프로그램과 배포 전 확인
 
