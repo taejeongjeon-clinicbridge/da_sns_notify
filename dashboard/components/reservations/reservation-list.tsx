@@ -50,8 +50,9 @@ function bookingLabel(row: Reservation) {
 
 function ChannelLabel({ channel }: { channel: Reservation['channel'] }) {
   const whatsapp = channel === 'wec';
+  const label = whatsapp ? '왓츠앱' : '인스타그램';
   return (
-    <span className="inline-flex items-center gap-1.5 align-middle">
+    <span className="relative inline-flex items-center gap-1.5 align-middle" title={label}>
       <svg width="18" height="18" viewBox="0 0 24 24" className={whatsapp ? undefined : styles.instagram} aria-hidden="true">
         {whatsapp ? <>
           <rect width="24" height="24" rx="6" fill="#20bf60" />
@@ -63,7 +64,7 @@ function ChannelLabel({ channel }: { channel: Reservation['channel'] }) {
           <circle cx="16.6" cy="7.5" r="1.1" fill="white" />
         </>}
       </svg>
-      {whatsapp ? '왓츠앱' : '인스타그램'}
+      <span className={styles.channelName}>{label}</span>
     </span>
   );
 }
@@ -136,7 +137,7 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
                 </button>
               </th>;
             })}
-            <th scope="col" className="text-center">처리</th>
+            <th scope="col" className="text-right">처리</th>
           </tr></thead>
           <tbody>
             {!result.rows.length && <tr><td colSpan={10} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
@@ -173,7 +174,7 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
                   <time dateTime={row.registeredAt}>{row.registeredDate} {TIME.format(new Date(row.registeredAt))}</time>
                 </button></td>
                 <td title={row.confirmedAt ? date : '희망 일시 '+date}>
-                  <span className={styles.fullDate}>{date}</span><span className={styles.shortDate}>{date.replace(/^\d{4}-/, '')}</span>
+                  {date}
                 </td>
                 <td title={late ? '응대 지연' : undefined}><ReservationStatus row={row} /></td>
                 <td className="text-right">

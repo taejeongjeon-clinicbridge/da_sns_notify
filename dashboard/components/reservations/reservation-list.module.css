@@ -24,27 +24,28 @@
 .table {
   table-layout: fixed;
   width: 100%;
-  min-width: 1080px;
+  min-width: 940px;
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .table th { background: #f7f9fc; color: #52617a; font-size: 12px; font-weight: 550; height: 42px; padding-inline: 16px; }
+/* 칸 너비 = 내용 너비 + 간격. 화면이 넓어지면 간격이 모든 칸에서 함께 늘어난다.
+   너비가 없는 닉네임과 고객명은 남는 폭을 반씩 갖는다. 고정 표에서 %를 섞은 계산은 auto가 되므로 cqi를 쓴다. */
+.table th { --gap: max(32px, (100cqi - 1200px) / 9); }
 .table th:nth-child(1) { width: 64px; }
+.table th:nth-child(4) { width: calc(66px + var(--gap)); }
+.table th:nth-child(5) { width: calc(84px + var(--gap)); }
+.table th:nth-child(6) { width: calc(122px + var(--gap)); }
+.table th:nth-child(7) { width: calc(126px + var(--gap)); }
+.table th:nth-child(8) { width: calc(64px + var(--gap)); }
+.table th:nth-child(9) { width: calc(88px + var(--gap)); }
+.table th:nth-child(10) { width: calc(114px + var(--gap)); }
 .sort { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; cursor: pointer; border-radius: 4px; }
 .sort svg { opacity: .45; }
 .sort:hover, .sort:focus-visible, .table th[aria-sort] .sort { color: #205ec9; }
 .sort:hover svg, .table th[aria-sort] svg { opacity: 1; }
-.table th:nth-child(2) { width: 16%; }
-.table th:nth-child(4) { width: 112px; }
-.table th:nth-child(5) { width: max(130px, 10%); }
-.table th:nth-child(6) { width: max(175px, 14%); }
-.table th:nth-child(7) { width: max(175px, 15%); }
-.table th:nth-child(8) { width: 100px; }
-.table th:nth-child(9) { width: 116px; }
-.table th:nth-child(10) { width: 144px; }
-.table th:nth-child(9), .row td:nth-child(9) { padding-left: 0; }
 .instagram { border-radius: 26%; background: linear-gradient(35deg, #ffcf55, #f83658 42%, #b528ae 70%, #515bd4); }
 .row { cursor: pointer; border-top: 1px solid #e9edf3; }
 .row:hover { background: #f9fbff; }
@@ -66,20 +67,35 @@
 .check { flex: none; display: inline-block; padding: 2px 8px; border-radius: 999px; background: #fff1e0; color: #945407; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 .settle { font-size: 13px; padding: 5px 12px; color: #1654c6; background: #edf4ff; font-weight: 600; border-radius: 6px; }
 .settle:hover { background: #dceaff; }
-.shortDate { display: none; }
-@container (max-width: 1260px) {
-  .table th,.row td { padding-inline: 7px; }
-  .table,.status { font-size: 13px; }
+@container (max-width: 1480px) {
+  .table th,.row td { padding-inline: 8px; }
+  .table th { --gap: max(14px, (100cqi - 1160px) / 8); }
   .table th:nth-child(1) { width: 48px; }
-  .table th:nth-child(2) { width: 14%; }
-  .table th:nth-child(4) { width: 82px; }
-  .table th:nth-child(5) { width: 104px; }
-  .table th:nth-child(6) { width: 142px; }
-  .table th:nth-child(7) { width: 142px; }
-  .table th:nth-child(8) { width: 82px; }
-  .table th:nth-child(9) { width: 96px; }
-  .table th:nth-child(10) { width: 134px; }
-  .name { gap: 4px; }
+  .table th:nth-child(4) { width: calc(68px + var(--gap)); }
+  .table th:nth-child(5) { width: calc(90px + var(--gap)); }
+  .table th:nth-child(6) { width: calc(118px + var(--gap)); }
+  .table th:nth-child(7) { width: calc(130px + var(--gap)); }
+  .table th:nth-child(8) { width: calc(68px + var(--gap)); }
+  .table th:nth-child(9) { width: calc(86px + var(--gap)); }
+  .table th:nth-child(10) { width: calc(118px + var(--gap)); }
+  .table,.status { font-size: 13px; }
   .name small { display: none; }
   .row td { height: 54px; }
+}
+/* 이름 칸을 지키려고 날짜와 시각을 두 줄로 놓고 채널은 아이콘만 보인다. */
+@container (max-width: 1180px) {
+  .table th,.row td { padding-inline: 6px; }
+  .table th { --gap: max(12px, (100cqi - 960px) / 9); }
+  .table th:nth-child(1) { width: 44px; }
+  .table th:nth-child(4) { width: calc(64px + var(--gap)); }
+  .table th:nth-child(5) { width: calc(44px + var(--gap)); }
+  .table th:nth-child(6) { width: calc(76px + var(--gap)); }
+  .table th:nth-child(7) { width: calc(84px + var(--gap)); }
+  .table th:nth-child(8) { width: calc(64px + var(--gap)); }
+  .table th:nth-child(9) { width: calc(84px + var(--gap)); }
+  .table th:nth-child(10) { width: calc(112px + var(--gap)); }
+  .table th:nth-child(7) .sort { white-space: normal; word-break: keep-all; line-height: 1.3; text-align: left; }
+  .row td:nth-child(6), .row td:nth-child(7) { white-space: normal; line-height: 1.4; }
+  .row td:nth-child(6) button { text-align: left; }
+  .channelName { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
