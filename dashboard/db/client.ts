@@ -112,14 +112,16 @@ export async function prepareDevReservations(db: Db): Promise<void> {
   let task = prepared.get(db);
   if (!task) {
     task = (async () => {
-      const { rows } = await sql<{ ready: boolean }>`
-        select exists(select 1 from information_schema.columns
-          where table_name = 'reservations' and column_name = 'companion') as ready
+      const { rows } = await sql<{ column_name: string }>`
+        select column_name from information_schema.columns where table_name = 'reservations'
       `.execute(db);
-      if (rows[0]?.ready) return;
       const { readFile } = await import('node:fs/promises');
-      const ddl = await readFile('db/migrations/0006_reservation_clinic.sql', 'utf8');
-      await sql.raw(ddl).execute(db);
+      for (const [column, file] of [
+        ['companion', '0006_reservation_clinic.sql'], ['needs_check', '0008_reservation_needs_check.sql'],
+      ]) {
+        if (rows.some((row) => row.column_name === column)) continue;
+        await sql.raw(await readFile(`db/migrations/${file}`, 'utf8')).execute(db);
+      }
     })();
     prepared.set(db, task);
     task.catch(() => prepared.delete(db));

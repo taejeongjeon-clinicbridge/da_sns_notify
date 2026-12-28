@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ANSWER_LABELS, FIELD_LABELS, GENDER_LABELS, INPUT_CLASS, REFERRAL_LABELS,
   ReservationField, ReservationFieldsEditor, fieldError, kstWall } from './reservation-fields';
 import { ClinicMessage, CopyText, preferredText } from './reservation-fields';
-import { nextStep, ReservationStatus } from './reservation-list';
+import { CheckBadge, nextStep, ReservationStatus } from './reservation-list';
 import { CHANNEL_LABELS } from './reservation-filters';
 import { kstWallToInstant } from '@/domain/kst';
 import { bookingMonthOf } from '@/domain/price-match';
@@ -24,7 +24,7 @@ const ACTION_LABELS = {
 const ORIGIN_LABELS = { web: '웹', inbox: '수신함', system: '자동' };
 const AUDIT_FIELDS: Record<string, string> = {
   ...FIELD_LABELS, channel: '채널', threadCustomerName: '메신저 닉네임', status: '상태', registeredAt: '등록일시', confirmedAt: '확정 일시',
-  visitDate: '방문일', cancelReason: '취소 사유', memo: '메모', amount: '금액', itemCount: '시술 줄 수',
+  visitDate: '방문일', cancelReason: '취소 사유', memo: '메모', amount: '금액', itemCount: '시술 줄 수', needsCheck: '확인 필요',
 };
 
 
@@ -44,6 +44,7 @@ function auditValue(key: string, value: unknown): string {
     return [REFERRAL_LABELS[category], raw].filter(Boolean).join(' · ');
   }
   if (typeof value === 'number' && key === 'amount') return won(value);
+  if (typeof value === 'boolean') return value ? '켜짐' : '꺼짐';
 
   const labels: Record<string, Readonly<Record<string, string>>> = {
     status: STATUS_LABELS, cancelReason: CANCEL_LABELS, channel: CHANNEL_LABELS,
@@ -363,6 +364,11 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
     });
   }
 
+  function toggleCheck() {
+    const needsCheck = !r.needsCheck;
+    void run(() => save('PATCH', '', { needsCheck }, needsCheck ? '확인 필요로 표시했습니다.' : '확인 필요 표시를 해제했습니다.'));
+  }
+
   const visitField = <ReservationField label="방문일" error={errors.visitDate}>
     {input => <input {...input} type="date" className={INPUT_CLASS} max={visit === r.visitDate && visit > today ? visit : today} value={visit} onChange={e => setVisit(e.target.value)} />}
   </ReservationField>;
@@ -386,13 +392,23 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
       <div className="space-y-5 px-5 pb-3 pt-5 sm:px-6">
         <section className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <h3 className="min-w-0 flex-1 break-words text-lg font-semibold">{r.nameKo || r.name}</h3>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="min-w-0 break-words text-lg font-semibold">{r.nameKo || r.name}</h3>
+              {r.needsCheck && <CheckBadge />}
+            </div>
             <CopyText text={name} label="이름 복사" />
             <ReservationStatus row={r} />
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
             {[r.nameKo ? r.name : '', r.nationality, r.visitKind, CHANNEL_LABELS[r.channel]].filter(Boolean).join(' · ')}
           </p>
+          <button type="button" role="switch" aria-checked={r.needsCheck} disabled={busy} onClick={toggleCheck}
+            className="group inline-flex items-center gap-2 rounded-sm py-1 text-[13px] font-medium disabled:opacity-60">
+            <span aria-hidden="true" className="h-5 w-9 rounded-full bg-slate-300 p-0.5 transition-colors group-aria-checked:bg-amber-600">
+              <span className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform group-aria-checked:translate-x-4" />
+            </span>
+            확인 필요
+          </button>
           <div className="flex items-center gap-2 text-[13px]">
             <span className="shrink-0 text-xs text-muted-foreground">닉네임</span>
             <bdi className="min-w-0 flex-1 break-all">{r.threadCustomerName?.trim() || <span className="text-muted-foreground">미입력</span>}</bdi>
@@ -449,6 +465,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
         {itemsLocked && <p role="alert" className="text-sm text-destructive">
           다른 곳에서 예약을 취소해 정산을 저장할 수 없습니다. 상세 화면을 다시 열어 주세요.
         </p>}
+        {error && (mode === 'overview' || mode === 'more') && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
         {!itemsLocked && <fieldset disabled={busy} className="flex gap-1.5">
           <Button variant="outline" size="sm" className="flex-1" onClick={() => setMode('edit')}>수정</Button>

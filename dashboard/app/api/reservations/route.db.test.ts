@@ -73,6 +73,7 @@ describe('POST /api/reservations', () => {
       autoVisited: false,
       everConfirmed: false,
       everVisited: false,
+      needsCheck: false,
       registeredAt: expect.any(String),
       registeredDate: kstDateOf(new Date(reservation.registeredAt)),
       createdBy: { id: creatorId, name: ACTOR },

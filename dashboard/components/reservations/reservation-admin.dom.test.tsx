@@ -31,7 +31,7 @@ const EMPTY_LIST: ReservationAdminListResponse = {
 const ROW: Reservation = {
   ...FIELDS, id: rid(1), source: 'web', channel: 'wec', assetId: null, threadId: null, threadCustomerName: null,
   status: 'reviewing', confirmedAt: null, visitDate: null, cancelReason: null, memo: '', items: [], amount: 0,
-  rawText: '', autoVisited: false, everConfirmed: false, everVisited: false, registeredAt: '2026-12-14T00:00:00.000Z',
+  rawText: '', autoVisited: false, everConfirmed: false, everVisited: false, needsCheck: false, registeredAt: '2026-12-14T00:00:00.000Z',
   registeredDate: '2026-12-14', bookingDate: FIELDS.preferred[0].date, updatedAt: '2026-12-14T00:00:00.000Z',
   createdBy: { id: rid(2), name: null },
 };
@@ -101,7 +101,7 @@ it('예약 관리 첫 화면에 기간 필터와 매출, 예약 현황이 표 �
   expect(controls.getByRole('button', { name: '금액 미입력 0' })).toBeTruthy();
   expect(controls.getByRole('button', { name: '응대 지연 0' })).toBeTruthy();
   expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent))
-    .toEqual(['NO', '닉네임', '고객명', '채널', '등록일시', '예약일시 / 방문일시', '상태', '매출', '처리']);
+    .toEqual(['NO', '닉네임', '고객명', '확인필요', '채널', '등록일시', '예약일시 / 방문일시', '상태', '매출', '처리']);
 });
 
 it('이번 달 방문일 통합으로 조회하고 등록일로 바꾸면 KST 오늘까지 조회한다', async () => {
@@ -411,4 +411,13 @@ it('매출 제목을 누르면 정렬 방향을 바꾸고 첫 페이지부터 �
       expect.objectContaining({ page: 1, sort: { column: 'amount', direction } })));
     expect(table.getByRole('columnheader', { name: '매출' }).getAttribute('aria-sort')).toBe(direction + 'ending');
   }
+});
+
+it('확인 필요로 표시한 예약에만 목록에 뱃지를 표시한다', async () => {
+  send.mockResolvedValue({ ...EMPTY_LIST, rows: [{ ...ROW, needsCheck: true }, { ...ROW, id: rid(3) }], total: 2 });
+  render(<ReservationAdmin />);
+  await screen.findAllByText('확인 필요');
+  const [, flagged, plain] = within(screen.getByRole('table')).getAllByRole('row');
+  expect(within(flagged).getAllByRole('cell')[3].textContent).toBe('확인 필요');
+  expect(within(plain).getAllByRole('cell')[3].textContent).toBe('');
 });

@@ -21,6 +21,10 @@ export function ReservationStatus({ row }: { row: Reservation }) {
   return <span className={styles.status} data-state={row.status}>{label}</span>;
 }
 
+export function CheckBadge() {
+  return <span className={styles.check} title="확인이 필요한 예약">확인 필요</span>;
+}
+
 export function nextStep(row: Reservation): { mode: DetailMode; label: string } | null {
   if (row.status === 'reviewing') return row.confirmedAt && row.amount !== null
     ? { mode: 'book', label: '예약 확정' } : { mode: 'schedule', label: '일정 확정' };
@@ -92,7 +96,7 @@ export function ReservationListControls({ tab, tabCounts, search, onSearch, onTa
 }
 
 const HEADERS: Record<AdminSort['column'], string> = {
-  no: 'NO', nickname: '닉네임', name: '고객명', channel: '채널',
+  no: 'NO', nickname: '닉네임', name: '고객명', check: '확인필요', channel: '채널',
   registered: '등록일시', booking: '예약일시 / 방문일시', status: '상태', amount: '매출',
 };
 
@@ -135,7 +139,7 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
             <th scope="col" className="text-center">처리</th>
           </tr></thead>
           <tbody>
-            {!result.rows.length && <tr><td colSpan={9} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
+            {!result.rows.length && <tr><td colSpan={10} className="h-28 text-center text-muted-foreground">조건에 맞는 예약이 없습니다. 기간이나 상태를 바꿔 보세요.</td></tr>}
             {result.rows.map((row, index) => {
               const nickname = row.threadCustomerName?.trim();
               const displayName = row.nameKo || row.name;
@@ -162,6 +166,7 @@ export function ReservationList({ result, today, sortLabel, sort, onSort, tab, s
                     </CopyInline>
                   </div>
                 </td>
+                <td>{row.needsCheck && <CheckBadge />}</td>
                 <td><ChannelLabel channel={row.channel} /></td>
                 <td className="text-muted-foreground"><button type="button" className="hover:text-primary hover:underline" title="등록일시 수정"
                   aria-haspopup="dialog" onClick={event => { event.stopPropagation(); onSelect(row.id, 'edit'); }}>

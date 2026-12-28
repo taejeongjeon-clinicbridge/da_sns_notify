@@ -37,6 +37,7 @@ const REVIEWING: Reservation = {
   autoVisited: false,
   everConfirmed: false,
   everVisited: false,
+  needsCheck: false,
   registeredAt: TODAY_START,
   registeredDate: TODAY,
   bookingDate: null,

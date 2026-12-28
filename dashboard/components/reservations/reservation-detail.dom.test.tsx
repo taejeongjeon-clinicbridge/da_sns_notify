@@ -20,6 +20,7 @@ const base: Reservation = {
   autoVisited: false,
   everConfirmed: false,
   everVisited: false,
+  needsCheck: false,
   bookingDate: '2026-12-20',
   updatedAt: '2026-12-16T05:00:00.000Z',
 };
@@ -293,4 +294,35 @@ it('등록일시를 한국 시간으로 수정하면 해당 시각만 전송한�
   submit('수정 저장');
   expect(api.send).toHaveBeenCalledExactlyOnceWith('PATCH', path, { registeredAt });
   expect(await screen.findByText('예약 정보를 저장했습니다.')).toBeTruthy();
+});
+
+it('확인 필요를 켜고 끄면 저장하고 이름 옆 뱃지와 변경 기록에 반영한다', async () => {
+  const handlers = await open();
+  const toggle = () => screen.getByRole('switch', { name: '확인 필요' });
+  const badge = () => screen.queryByTitle('확인이 필요한 예약');
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+  expect(badge()).toBeNull();
+
+  for (const on of [true, false]) {
+    const saved = { ...base, needsCheck: on };
+    vi.mocked(api.send).mockResolvedValueOnce({ reservation: saved });
+    continueWith(saved, [{
+      at: base.updatedAt, actorName: '담당자', actorKind: 'user', origin: 'web', action: 'fields_changed',
+      changes: { needsCheck: { old: !on, new: on } },
+    }]);
+    fireEvent.click(toggle());
+    await screen.findByText(on ? '확인 필요 꺼짐 → 켜짐' : '확인 필요 켜짐 → 꺼짐');
+    expect(api.send).toHaveBeenLastCalledWith('PATCH', path, { needsCheck: on });
+    expect(toggle().getAttribute('aria-checked')).toBe(String(on));
+    expect(badge() !== null).toBe(on);
+  }
+  expect(handlers.onSaved).toHaveBeenCalledTimes(2);
+});
+
+it('확인 필요 저장에 실패하면 이유를 보여 주고 스위치를 바꾸지 않는다', async () => {
+  await open();
+  vi.mocked(api.send).mockRejectedValueOnce(new ApiError('INTERNAL', 500, '저장하지 못했습니다.'));
+  fireEvent.click(screen.getByRole('switch', { name: '확인 필요' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('저장하지 못했습니다.');
+  expect(screen.getByRole('switch', { name: '확인 필요' }).getAttribute('aria-checked')).toBe('false');
 });

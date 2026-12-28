@@ -20,12 +20,13 @@ export interface AdminRow {
   preferred1At?: string | null;
   amount: number | null;
   cancelReason: CancelReason | null;
+  needsCheck: boolean;
 }
 
 export const ADMIN_TABS = ['all', ...STATUSES, 'no_amount', 'late'] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number];
 
-export const SORT_COLUMNS = ['no', 'nickname', 'name', 'channel', 'registered', 'booking', 'status', 'amount'] as const;
+export const SORT_COLUMNS = ['no', 'nickname', 'name', 'check', 'channel', 'registered', 'booking', 'status', 'amount'] as const;
 export type AdminSort = { column: typeof SORT_COLUMNS[number]; direction: 'asc' | 'desc' };
 
 export interface AdminFilter extends DateRange {
@@ -129,6 +130,7 @@ function sortValue(row: AdminRow, column: AdminSort['column']): string | number 
     case 'no': return null; // 기본 목록의 순번은 아래에서 정방향 또는 역방향으로 사용한다.
     case 'nickname': return row.threadCustomerName?.trim() || null;
     case 'name': return row.nameKo || row.name;
+    case 'check': return row.needsCheck ? 0 : 1; // 처음 누를 때 확인이 필요한 예약이 위로 온다.
     case 'channel': return row.channel === 'wec' ? '왓츠앱' : '인스타그램';
     case 'registered': return Date.parse(row.registeredAt);
     case 'booking': {

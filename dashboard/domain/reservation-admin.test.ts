@@ -19,6 +19,7 @@ function row(id: string, fields: Partial<AdminRow> = {}): AdminRow {
     preferred1Date: '2026-12-17',
     amount: null,
     cancelReason: null,
+    needsCheck: false,
     ...fields,
   };
 }
@@ -189,4 +190,12 @@ describe('예약 목록 열 정렬', () => {
       }
     }
   });
+});
+
+it('확인필요 열을 처음 누르면 확인이 필요한 예약부터 정렬한다', () => {
+  const rows = [row('plain'), row('flagged', { needsCheck: true })];
+  const ids = (direction: 'asc' | 'desc') =>
+    listPage(rows, { ...FILTER, tab: 'all', sort: { column: 'check', direction } }, TODAY).ids;
+  expect(ids('asc')).toEqual(['flagged', 'plain']);
+  expect(ids('desc')).toEqual(['plain', 'flagged']);
 });

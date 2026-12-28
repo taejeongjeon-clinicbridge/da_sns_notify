@@ -114,6 +114,7 @@ export const patchReservationSchema = z.strictObject({
   visitDate: dateSchema.nullable(),
   cancelReason: z.enum(CANCEL_REASONS).nullable(),
   memo: memoSchema,
+  needsCheck: z.boolean(),
 }).partial().extend(reservationIdSchema.shape);
 export type PatchReservation = z.infer<typeof patchReservationSchema>;
 
@@ -151,6 +152,7 @@ export type Reservation = ReservationFields & {
   autoVisited: boolean;
   everConfirmed: boolean;
   everVisited: boolean;
+  needsCheck: boolean;
   registeredAt: string;
   registeredDate: string;
   bookingDate: string | null;

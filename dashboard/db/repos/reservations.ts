@@ -8,7 +8,7 @@ import type { Db } from '../client';
 import type { ReservationsTable } from '../types';
 
 export type NewReservation = Omit<Reservation,
-  'status' | 'cancelReason' | 'autoVisited' | 'everConfirmed' | 'everVisited' | 'bookingDate' | 'createdBy' | 'updatedAt'
+  'status' | 'cancelReason' | 'autoVisited' | 'everConfirmed' | 'everVisited' | 'needsCheck' | 'bookingDate' | 'createdBy' | 'updatedAt'
 > & { createdBy: string };
 
 type ReservationRow = Selectable<ReservationsTable> & { creator_name: string | null };
@@ -72,6 +72,7 @@ function toColumns(r: Partial<Omit<Reservation, 'createdBy'>>): ReservationColum
     auto_visited: r.autoVisited,
     ever_confirmed: r.everConfirmed,
     ever_visited: r.everVisited,
+    needs_check: r.needsCheck,
   };
 }
 
@@ -118,6 +119,7 @@ function toReservation(row: ReservationRow): Reservation {
     autoVisited: row.auto_visited,
     everConfirmed: row.ever_confirmed,
     everVisited: row.ever_visited,
+    needsCheck: row.needs_check,
     registeredAt: row.registered_at.toISOString(),
     registeredDate: row.registered_date,
     bookingDate: bookingDateOf({
@@ -139,7 +141,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
   const rows = await db.selectFrom('reservations')
     .select([
       'id', 'channel', 'status', 'name', 'name_ko', 'thread_customer_name', 'phone_digits', 'registered_at', 'registered_date',
-      'confirmed_at', 'visit_date', 'preferred1_date', 'preferred1_at', 'amount', 'cancel_reason',
+      'confirmed_at', 'visit_date', 'preferred1_date', 'preferred1_at', 'amount', 'cancel_reason', 'needs_check',
     ])
     .execute();
 
@@ -159,6 +161,7 @@ export async function adminRows(db: Db): Promise<AdminRow[]> {
     preferred1At: row.preferred1_at?.toISOString() ?? null,
     amount: row.amount,
     cancelReason: row.cancel_reason,
+    needsCheck: row.needs_check,
   }));
 }
 

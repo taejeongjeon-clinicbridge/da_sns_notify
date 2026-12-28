@@ -90,6 +90,7 @@ export interface ReservationsTable {
   auto_visited: Generated<boolean>;
   ever_confirmed: Generated<boolean>;
   ever_visited: Generated<boolean>;
+  needs_check: Generated<boolean>;
   registered_at: Date;
   registered_date: string;
   created_by: ColumnType<string, string, never>;
