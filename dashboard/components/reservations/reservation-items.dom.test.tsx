@@ -24,7 +24,7 @@ function Editor({ bookingMonth = '2026-12', initial = [] }: { bookingMonth?: str
   return (
     <>
       <input aria-label="관심 시술" value={concerns} onChange={(event) => setConcerns(event.target.value)} />
-      <ReservationItemsEditor {...{ value, onChange, concerns, bookingMonth }} />
+      <ReservationItemsEditor {...{ value, onChange, concerns, bookingMonth, registeredDate: '2026-12-21' }} />
     </>
   );
 }
@@ -125,4 +125,45 @@ it('검색 결과를 누르면 바로 추가하고 같은 시술을 다시 선�
     expect((screen.getByLabelText('수량') as HTMLInputElement).value).toBe(String(qty));
     expect(screen.getByRole('status').textContent).toBe(qty === 1 ? '100,000원' : '200,000원');
   }
+});
+
+const manual: Item = { name: '기존 시술', unitPrice: 1000, qty: 1, eventMonth: null, custom: true, priceItemId: null };
+
+function mockSummary(summary: () => Promise<unknown>) {
+  vi.mocked(api.get).mockImplementation(((path: string) =>
+    path === '/api/reservations/summary' ? summary() : Promise.resolve({ items: [regular, event] })) as typeof api.get);
+}
+
+it('등록월 1일부터 등록일까지의 객단가를 반올림해 시술 목록 전체와 바꾼다', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  mockSummary(async () => ({ avgTicket: 333_333.5 }));
+  render(<Editor bookingMonth="2027-01" initial={[manual, manual]} />);
+  click('객단가 적용');
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(api.get).not.toHaveBeenCalledWith('/api/reservations/summary', expect.anything());
+  click('객단가 적용');
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('333,334원'));
+  expect(api.get).toHaveBeenCalledWith('/api/reservations/summary', {
+    from: '2026-12-01', to: '2026-12-21', basis: 'registered', channel: 'all',
+  });
+  expect((screen.getByLabelText('항목 이름') as HTMLInputElement).value).toBe('객단가');
+  expect((screen.getByLabelText('수량') as HTMLInputElement).value).toBe('1');
+});
+
+it('객단가가 없거나 조회에 실패하거나 그사이 편집하면 현재 시술을 유지한다', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  mockSummary(async () => ({ avgTicket: null }));
+  render(<Editor initial={[manual]} />);
+  click('객단가 적용');
+  expect((await screen.findByRole('alert')).textContent).toContain('매출이 발생한 예약이 없어');
+  mockSummary(async () => { throw new ApiError('NETWORK', 0, '연결하지 못했습니다.'); });
+  click('객단가 적용');
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('연결하지 못했습니다.'));
+  expect(screen.getByRole('status').textContent).toBe('1,000원');
+  let finish!: (summary: unknown) => void;
+  mockSummary(() => new Promise((resolve) => { finish = resolve; }));
+  click('객단가 적용');
+  input('수량', '2');
+  await act(async () => finish({ avgTicket: 5000 }));
+  expect(screen.getByRole('status').textContent).toBe('2,000원');
 });

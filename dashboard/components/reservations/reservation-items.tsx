@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { amountOf } from '@/domain/amount';
 import { copyPriceItem, matchItems, selectPriceRows } from '@/domain/price-match';
+import type { ReservationAdminSummary } from '@/domain/reservation-admin';
 import type { PriceItem } from '@/domain/schemas/price';
 import { putItemsSchema, type Item } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
@@ -46,6 +47,7 @@ type ItemsProps = {
   concerns: string;
   requestedTreatment?: string;
   bookingMonth: string;
+  registeredDate: string;
   onChange: (items: Item[]) => void;
   onSave?: () => void;
   savedAmount?: number | null;
@@ -55,7 +57,7 @@ type ItemsProps = {
 };
 
 export function ReservationItemsEditor({
-  value, concerns, requestedTreatment, bookingMonth, onChange, onSave, savedAmount, hint, disabled, error,
+  value, concerns, requestedTreatment, bookingMonth, registeredDate, onChange, onSave, savedAmount, hint, disabled, error,
 }: ItemsProps) {
   const suggestions = useId();
   const [open, setOpen] = useState(false);
@@ -66,6 +68,7 @@ export function ReservationItemsEditor({
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
   const [matching, setMatching] = useState(false);
+  const [averaging, setAveraging] = useState(false);
   const revision = useRef(0);
   const inFlight = useRef(false);
   const active = useRef(false);
@@ -79,7 +82,7 @@ export function ReservationItemsEditor({
 
   useLayoutEffect(() => {
     revision.current++;
-  }, [bookingMonth, concerns, value, disabled]);
+  }, [bookingMonth, registeredDate, concerns, value, disabled]);
 
   useEffect(() => {
     let current = true;
@@ -158,6 +161,37 @@ export function ReservationItemsEditor({
     } finally {
       inFlight.current = false;
       if (active.current) setMatching(false);
+    }
+  }
+
+  async function applyAverageTicket() {
+    if (inFlight.current
+      || (value.length > 0 && !window.confirm('현재 시술 목록 전체를 객단가로 바꿀까요?'))) return;
+    inFlight.current = true;
+    autoFill.current = false; // 늦게 온 가격표가 객단가를 덮어쓰지 않게 한다.
+    setAveraging(true);
+    setMessage('');
+    const started = revision.current;
+    try {
+      // 예약 관리의 객단가 카드와 같은 계산을 쓴다.
+      const { avgTicket } = await api.get<ReservationAdminSummary>('/api/reservations/summary', {
+        from: `${registeredDate.slice(0, 7)}-01`, to: registeredDate, basis: 'registered', channel: 'all',
+      });
+      if (!active.current || started !== revision.current) return;
+      if (avgTicket === null) {
+        setMessage('등록월 1일부터 등록일까지 매출이 발생한 예약이 없어 객단가를 적용할 수 없습니다.');
+        return;
+      }
+      change([{
+        name: '객단가', unitPrice: Math.round(avgTicket), qty: 1, eventMonth: null, custom: true, priceItemId: null,
+      }]);
+    } catch (error) {
+      if (active.current && started === revision.current) {
+        setMessage(error instanceof ApiError ? error.message : '객단가를 불러오지 못했습니다.');
+      }
+    } finally {
+      inFlight.current = false;
+      if (active.current) setAveraging(false);
     }
   }
 
@@ -263,10 +297,14 @@ export function ReservationItemsEditor({
           onClick={() => change([...value, { name: '', unitPrice: 0, qty: 1, eventMonth: null, custom: true, priceItemId: null }])}>
           직접 항목
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={matching} onClick={() => void match()}>
+        <Button type="button" variant="outline" size="sm" disabled={matching || averaging} onClick={() => void match()}>
           {matching ? '다시 찾는 중…' : '희망 시술로 다시 찾기'}
         </Button>
-        {onSave && <Button type="button" size="sm" disabled={!valid || !value.length || matching} onClick={onSave}>정산 저장</Button>}
+        <Button type="button" variant="outline" size="sm" disabled={matching || averaging}
+          title={`${registeredDate.slice(0, 7)}-01 ~ ${registeredDate} 등록 예약의 객단가`} onClick={() => void applyAverageTicket()}>
+          {averaging ? '객단가 계산 중…' : '객단가 적용'}
+        </Button>
+        {onSave && <Button type="button" size="sm" disabled={!valid || !value.length || matching || averaging} onClick={onSave}>정산 저장</Button>}
       </div>
       {!valid && <p className="text-xs text-destructive">항목 이름, 단가(-10억~10억 원), 수량(1~999)을 확인하세요.</p>}
       {message && <p role="alert" className="text-xs text-destructive">{message}</p>}

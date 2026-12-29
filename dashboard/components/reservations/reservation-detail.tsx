@@ -528,7 +528,7 @@ function ReservationEditor({ initial, path, today, canDelete, onSaved, onDeleted
           </ReservationField>}
           {mode === 'items' && <ReservationItemsEditor value={items} onChange={setItems} concerns={concerns}
             requestedTreatment={r.concerns?.trim() || r.concernsKo?.trim() || '미입력'}
-            bookingMonth={month} onSave={submit} disabled={busy || r.status === 'cancelled'}
+            bookingMonth={month} registeredDate={r.registeredDate} onSave={submit} disabled={busy || r.status === 'cancelled'}
             hint={r.budget ? '희망 예산 ' + r.budget : undefined} error={fieldError(errors, 'items')} />}
           {mode === 'schedule' && <>
             <h3 className="font-semibold">클리닉과 조율한 일시를 선택하세요.</h3>
