@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { summarize, type AdminFilter, type AdminRow } from '@/domain/reservation-admin';
 import type { PriceItem } from '@/domain/schemas/price';
 import type { Item } from '@/domain/schemas/reservation';
 import { api, ApiError } from '@/lib/client/api';
@@ -144,7 +145,7 @@ it('등록월 1일부터 등록일까지의 객단가를 반올림해 시술 목
   click('객단가 적용');
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('333,334원'));
   expect(api.get).toHaveBeenCalledWith('/api/reservations/summary', {
-    from: '2026-12-01', to: '2026-12-21', basis: 'registered', channel: 'all',
+    from: '2026-12-01', to: '2026-12-21', basis: 'booking', channel: 'all',
   });
   expect((screen.getByLabelText('항목 이름') as HTMLInputElement).value).toBe('객단가');
   expect((screen.getByLabelText('수량') as HTMLInputElement).value).toBe('1');
@@ -166,4 +167,22 @@ it('객단가가 없거나 조회에 실패하거나 그사이 편집하면 현�
   input('수량', '2');
   await act(async () => finish({ avgTicket: 5000 }));
   expect(screen.getByRole('status').textContent).toBe('2,000원');
+});
+
+it('등록일 뒤에 방문한 매출은 빼고, 지난달에 등록했어도 기간 안에 방문한 매출은 넣는다', async () => {
+  const visit = (id: string, registeredDate: string, visitDate: string, amount: number): AdminRow => ({
+    id, channel: 'wec', status: 'visited', name: id, threadCustomerName: null, phoneDigits: '',
+    registeredAt: `${registeredDate}T03:00:00Z`, registeredDate, confirmedAt: null, visitDate,
+    preferred1Date: null, amount, cancelReason: null, needsCheck: false,
+  });
+  const rows = [
+    visit('last-month', '2026-11-28', '2026-12-10', 100_000),
+    visit('on-last-day', '2026-12-20', '2026-12-21', 300_000),
+    visit('visited-later', '2026-12-20', '2026-12-27', 900_000),
+  ];
+  vi.mocked(api.get).mockImplementation((async (path: string, query?: unknown) =>
+    path === '/api/reservations/summary' ? summarize(rows, query as AdminFilter, '2026-12-29') : { items: [] }) as typeof api.get);
+  render(<Editor />);
+  click('객단가 적용');
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('200,000원'));
 });
