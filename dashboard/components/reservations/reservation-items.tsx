@@ -173,9 +173,9 @@ export function ReservationItemsEditor({
     setMessage('');
     const started = revision.current;
     try {
-      // 등록일은 기간의 끝을 정할 뿐이다. 그날까지 발생한 매출만 세도록 방문일로 모은다.
+      // 예약 관리에서 등록일 기준·통합으로 등록월 1일~등록일을 조회한 객단가 카드와 같은 금액이다.
       const { avgTicket } = await api.get<ReservationAdminSummary>('/api/reservations/summary', {
-        from: `${registeredDate.slice(0, 7)}-01`, to: registeredDate, basis: 'booking', channel: 'all',
+        from: `${registeredDate.slice(0, 7)}-01`, to: registeredDate, basis: 'registered', channel: 'all',
       });
       if (!active.current || started !== revision.current) return;
       if (avgTicket === null) {
@@ -301,7 +301,7 @@ export function ReservationItemsEditor({
           {matching ? '다시 찾는 중…' : '희망 시술로 다시 찾기'}
         </Button>
         <Button type="button" variant="outline" size="sm" disabled={matching || averaging}
-          title={`${registeredDate.slice(0, 7)}-01 ~ ${registeredDate} 방문일 기준 객단가`} onClick={() => void applyAverageTicket()}>
+          title={`${registeredDate.slice(0, 7)}-01 ~ ${registeredDate} 등록일 기준 객단가`} onClick={() => void applyAverageTicket()}>
           {averaging ? '객단가 계산 중…' : '객단가 적용'}
         </Button>
         {onSave && <Button type="button" size="sm" disabled={!valid || !value.length || matching || averaging} onClick={onSave}>정산 저장</Button>}
